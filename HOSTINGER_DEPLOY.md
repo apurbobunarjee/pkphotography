@@ -35,7 +35,9 @@ APP_URL=https://pkphotography.com
 # Strong random secret (generate via: openssl rand -hex 32)
 JWT_SECRET=replace-with-a-64-char-random-hex-secret
 
-# Hostinger MySQL Credentials
+# Hostinger MySQL Credentials (use Hostinger's auto-injected DATABASE_URL, OR DB_HOST/DB_NAME)
+DATABASE_URL=mysql://u123456789_pkuser:your-strong-mysql-password@127.0.0.1:3306/u123456789_pkphoto
+# Optional individual fallback variables if DATABASE_URL is not set:
 DB_HOST=127.0.0.1
 DB_PORT=3306
 DB_USER=u123456789_pkuser

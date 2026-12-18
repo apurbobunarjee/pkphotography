@@ -31,16 +31,82 @@ export const SEEDED_MEDIA = {
   outdoorForest: '/src/assets/images/story_outdoor_forest_1797575275641.jpg',
 } as const;
 
-async function createMysqlClient(): Promise<DbClient> {
+interface MysqlConnectionConfig {
+  host: string;
+  port: number;
+  user: string;
+  password: string;
+  database: string;
+  ssl?: mysql.SslOptions;
+  source: 'DATABASE_URL' | 'DB_HOST';
+}
+
+function resolveMysqlConfig(): MysqlConnectionConfig | null {
+  const rawUrl = (process.env.DATABASE_URL || '').trim();
+  if (rawUrl && /^(mysql2?|mariadb):\/\//i.test(rawUrl)) {
+    const normalizedUrl = rawUrl.replace(/^(mysql2?|mariadb):\/\//i, 'http://');
+    const parsed = new URL(normalizedUrl);
+    const database = decodeURIComponent(parsed.pathname.replace(/^\/+/, ''));
+    if (!parsed.hostname || !database) {
+      throw new Error('DATABASE_URL is missing a valid hostname or database name.');
+    }
+
+    const sslParam = (
+      parsed.searchParams.get('ssl') ||
+      parsed.searchParams.get('ssl-mode') ||
+      parsed.searchParams.get('sslmode') ||
+      ''
+    )
+      .trim()
+      .toLowerCase();
+
+    let ssl: mysql.SslOptions | undefined;
+    if (sslParam && sslParam !== 'false' && sslParam !== '0' && sslParam !== 'disabled') {
+      const rejectUnauthorizedParam = (parsed.searchParams.get('rejectUnauthorized') || '')
+        .trim()
+        .toLowerCase();
+      ssl = {
+        rejectUnauthorized: rejectUnauthorizedParam !== 'false' && rejectUnauthorizedParam !== '0',
+      };
+    }
+
+    return {
+      host: parsed.hostname,
+      port: parsed.port ? Number(parsed.port) : 3306,
+      user: decodeURIComponent(parsed.username),
+      password: decodeURIComponent(parsed.password),
+      database,
+      ssl,
+      source: 'DATABASE_URL',
+    };
+  }
+
+  if (process.env.DB_HOST && process.env.DB_NAME) {
+    return {
+      host: process.env.DB_HOST.trim(),
+      port: Number(process.env.DB_PORT || 3306),
+      user: process.env.DB_USER || '',
+      password: process.env.DB_PASSWORD || '',
+      database: process.env.DB_NAME.trim(),
+      source: 'DB_HOST',
+    };
+  }
+
+  return null;
+}
+
+async function createMysqlClient(config: MysqlConnectionConfig): Promise<DbClient> {
   const pool = mysql.createPool({
-    host: process.env.DB_HOST,
-    port: Number(process.env.DB_PORT || 3306),
-    user: process.env.DB_USER,
-    password: process.env.DB_PASSWORD,
-    database: process.env.DB_NAME,
+    host: config.host,
+    port: config.port,
+    user: config.user,
+    password: config.password,
+    database: config.database,
+    ...(config.ssl ? { ssl: config.ssl } : {}),
     waitForConnections: true,
     connectionLimit: 10,
     charset: 'utf8mb4',
+    dateStrings: true,
   });
 
   const conn = await pool.getConnection();
@@ -49,16 +115,19 @@ async function createMysqlClient(): Promise<DbClient> {
   return {
     mode: 'mysql',
     async query<T>(sql: string, params: SqlParam[] = []): Promise<T[]> {
-      const [rows] = await pool.execute(sql, params);
+      const [rows] =
+        params.length > 0 ? await pool.execute(sql, params) : await pool.query(sql);
       return rows as T[];
     },
     async queryOne<T>(sql: string, params: SqlParam[] = []): Promise<T | null> {
-      const [rows] = await pool.execute(sql, params);
+      const [rows] =
+        params.length > 0 ? await pool.execute(sql, params) : await pool.query(sql);
       const list = rows as T[];
       return list.length > 0 ? list[0] : null;
     },
     async execute(sql: string, params: SqlParam[] = []): Promise<QueryResult> {
-      const [result] = await pool.execute(sql, params);
+      const [result] =
+        params.length > 0 ? await pool.execute(sql, params) : await pool.query(sql);
       const info = result as mysql.ResultSetHeader;
       return {
         insertId: info.insertId,
@@ -556,7 +625,7 @@ async function runMigrations(db: DbClient): Promise<void> {
   await db.execute(`
     CREATE TABLE IF NOT EXISTS redirects (
       id ${autoInc},
-      from_path VARCHAR(220) NOT NULL UNIQUE,
+      from_path VARCHAR(190) NOT NULL UNIQUE,
       to_path VARCHAR(400) NOT NULL,
       status_code INT NOT NULL DEFAULT 301,
       hit_count INT NOT NULL DEFAULT 0,
@@ -2012,12 +2081,18 @@ export async function getDb(): Promise<DbClient> {
     return activeDb;
   }
 
-  const useMysql = Boolean(process.env.DB_HOST && process.env.DB_NAME);
-  if (useMysql) {
+  let mysqlConfig: MysqlConnectionConfig | null = null;
+  try {
+    mysqlConfig = resolveMysqlConfig();
+  } catch (err) {
+    console.error('[PK Photography DB] Invalid MySQL DATABASE_URL, falling back to SQLite:', err);
+  }
+
+  if (mysqlConfig) {
     try {
-      activeDb = await createMysqlClient();
+      activeDb = await createMysqlClient(mysqlConfig);
       console.log(
-        `[PK Photography DB] Connected to MySQL (${process.env.DB_HOST}/${process.env.DB_NAME})`
+        `[PK Photography DB] Connected to MySQL via ${mysqlConfig.source} (${mysqlConfig.host}:${mysqlConfig.port}/${mysqlConfig.database})`
       );
     } catch (err) {
       console.error('[PK Photography DB] MySQL connection failed, falling back to SQLite:', err);
