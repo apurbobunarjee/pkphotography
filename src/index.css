@@ -1,0 +1,55 @@
+@import "tailwindcss";
+
+:root {
+  --bg-main: #ffffff;
+  --bg-mist: #f6f6f3;
+  --bg-topbar: #000000;
+  --bg-drawer: #101010;
+  --text-primary: #141414;
+  --text-muted: #5f5f5a;
+  --border-subtle: #e3e3dd;
+  --gold-primary: #e9b949;
+  --gold-deep: #a97a1d;
+}
+
+@layer base {
+  html {
+    font-family: 'Hind Siliguri', 'Noto Sans Bengali', -apple-system, BlinkMacSystemFont, sans-serif;
+    color: var(--text-primary);
+    background-color: var(--bg-main);
+    scroll-behavior: smooth;
+  }
+
+  body {
+    margin: 0;
+    background-color: var(--bg-main);
+    color: var(--text-primary);
+    font-family: 'Hind Siliguri', 'Noto Sans Bengali', -apple-system, BlinkMacSystemFont, sans-serif;
+    line-height: 1.65;
+  }
+}
+
+/* Strictly English editorial display headings */
+.font-serif-en {
+  font-family: 'Playfair Display', Georgia, serif;
+}
+
+/* Strictly Bengali headings, package titles, and body text */
+.font-bn {
+  font-family: 'Hind Siliguri', 'Noto Sans Bengali', sans-serif;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -1,0 +1,1459 @@
+import type { Express, Request, Response } from 'express';
+import multer from 'multer';
+import { requireAuth } from './auth.ts';
+import type { DbClient } from './db.ts';
+import {
+  deleteMediaFiles,
+  isAllowedImageMime,
+  processUploadedImage,
+  safeDeleteUploadUrl,
+  saveWatermarkLogo,
+  type WatermarkConfig,
+  type WatermarkPosition,
+} from './mediaProcessor.ts';
+
+function sanitizeString(value: unknown, maxLen: number): string {
+  if (typeof value !== 'string') return '';
+  return value.trim().slice(0, maxLen);
+}
+
+function slugify(input: string): string {
+  const cleaned = input
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9\s-]/g, '')
+    .replace(/\s+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '');
+  return cleaned || `item-${Date.now()}`;
+}
+
+function isSafeLinkUrl(url: string): boolean {
+  if (!url) return true;
+  if (url.startsWith('/') && !url.startsWith('//')) return true;
+  if (url.startsWith('tel:') || url.startsWith('mailto:')) return true;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+function normalizeVideoEmbedUrl(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+    const host = parsed.hostname.toLowerCase();
+    if (host.includes('youtube.com')) {
+      const v = parsed.searchParams.get('v');
+      if (v && /^[a-zA-Z0-9_-]{6,20}$/.test(v)) {
+        return `https://www.youtube.com/embed/${v}`;
+      }
+      if (parsed.pathname.startsWith('/embed/')) {
+        return `https://www.youtube.com${parsed.pathname}`;
+      }
+    }
+    if (host === 'youtu.be') {
+      const id = parsed.pathname.slice(1).split('/')[0];
+      if (id && /^[a-zA-Z0-9_-]{6,20}$/.test(id)) {
+        return `https://www.youtube.com/embed/${id}`;
+      }
+    }
+    if (host.includes('vimeo.com')) {
+      const match = parsed.pathname.match(/\/(\d+)/);
+      if (match) {
+        return `https://player.vimeo.com/video/${match[1]}`;
+      }
+    }
+    return trimmed;
+  } catch {
+    return null;
+  }
+}
+
+function safeParseExif(raw: unknown): Record<string, string> | null {
+  if (!raw) return null;
+  if (typeof raw === 'object' && !Array.isArray(raw)) {
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+      if (typeof v === 'string' && v.trim()) {
+        out[k.slice(0, 40)] = v.trim().slice(0, 120);
+      }
+    }
+    return Object.keys(out).length > 0 ? out : null;
+  }
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw);
+      return safeParseExif(parsed);
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+const uploadBatch = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: 25 * 1024 * 1024, // 25MB per image
+    files: 100, // up to 100 images per bulk request
+  },
+  fileFilter: (_req, file, cb) => {
+    if (isAllowedImageMime(file.mimetype)) {
+      cb(null, true);
+    } else {
+      cb(new Error('Only JPG, PNG, WebP, and AVIF images are allowed.'));
+    }
+  },
+});
+
+const uploadSingle = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: 15 * 1024 * 1024,
+    files: 1,
+  },
+  fileFilter: (_req, file, cb) => {
+    if (isAllowedImageMime(file.mimetype)) {
+      cb(null, true);
+    } else {
+      cb(new Error('Only JPG, PNG, WebP, and AVIF images are allowed.'));
+    }
+  },
+});
+
+async function getWatermarkConfig(db: DbClient): Promise<WatermarkConfig> {
+  const row = await db.queryOne<Record<string, unknown>>(
+    'SELECT * FROM watermark_settings ORDER BY id ASC LIMIT 1'
+  );
+  if (!row) {
+    return {
+      enabled: false,
+      mode: 'text',
+      text: 'PK Photography',
+      logoUrl: '',
+      position: 'bottom-right',
+      opacity: 0.45,
+    };
+  }
+  const pos = String(row.position || 'bottom-right') as WatermarkPosition;
+  return {
+    enabled: Boolean(row.enabled),
+    mode: row.mode === 'logo' ? 'logo' : 'text',
+    text: String(row.text || 'PK Photography'),
+    logoUrl: String(row.logo_url || ''),
+    position: ['bottom-right', 'bottom-left', 'center', 'top-right'].includes(pos)
+      ? pos
+      : 'bottom-right',
+    opacity: Math.min(1, Math.max(0.1, Number(row.opacity) || 0.45)),
+  };
+}
+
+function mapCategoryRow(row: Record<string, unknown>) {
+  return {
+    id: Number(row.id),
+    name: String(row.name),
+    nameBn: String(row.name_bn || ''),
+    slug: String(row.slug),
+    parentId: row.parent_id !== null && row.parent_id !== undefined ? Number(row.parent_id) : null,
+    type: row.type === 'film' ? 'film' : 'photo',
+    description: String(row.description || ''),
+    sortOrder: Number(row.sort_order || 0),
+    isActive: Boolean(row.is_active),
+    createdAt: String(row.created_at || ''),
+  };
+}
+
+function mapMediaRow(row: Record<string, unknown>) {
+  return {
+    id: Number(row.id),
+    albumId: row.album_id !== null && row.album_id !== undefined ? Number(row.album_id) : null,
+    type: row.type === 'video' ? 'video' : 'image',
+    originalFilename: String(row.original_filename || ''),
+    thumbUrl: String(row.thumb_url),
+    mediumUrl: String(row.medium_url),
+    largeUrl: String(row.large_url),
+    videoEmbedUrl: row.video_embed_url ? String(row.video_embed_url) : null,
+    altText: String(row.alt_text || ''),
+    title: String(row.title || ''),
+    description: String(row.description || ''),
+    exif: safeParseExif(row.exif_json),
+    isWatermarked: Boolean(row.is_watermarked),
+    sortOrder: Number(row.sort_order || 0),
+    createdAt: String(row.created_at || ''),
+  };
+}
+
+function mapHeroRow(row: Record<string, unknown>) {
+  return {
+    id: Number(row.id),
+    mediaItemId:
+      row.media_item_id !== null && row.media_item_id !== undefined
+        ? Number(row.media_item_id)
+        : null,
+    imageUrl: String(row.image_url),
+    subtitle: String(row.subtitle || ''),
+    title: String(row.title || ''),
+    ctaText: String(row.cta_text || ''),
+    ctaLink: String(row.cta_link || ''),
+    sortOrder: Number(row.sort_order || 0),
+    isActive: Boolean(row.is_active),
+    createdAt: String(row.created_at || ''),
+  };
+}
+
+async function fetchHydratedAlbums(
+  db: DbClient,
+  options: {
+    onlyPublished?: boolean;
+    featuredOnly?: boolean;
+    categorySlug?: string;
+    typeFilter?: 'photo' | 'film' | '';
+  } = {}
+) {
+  const categories = (
+    await db.query<Record<string, unknown>>(
+      'SELECT * FROM categories ORDER BY sort_order ASC, id ASC'
+    )
+  ).map(mapCategoryRow);
+
+  const catById = new Map(categories.map((c) => [c.id, c]));
+
+  // Determine allowed category IDs if filtering by category slug (including child sub-categories)
+  let allowedCategoryIds: Set<number> | null = null;
+  if (options.categorySlug) {
+    const matched = categories.find((c) => c.slug === options.categorySlug);
+    if (!matched) {
+      return [];
+    }
+    allowedCategoryIds = new Set<number>([matched.id]);
+    // BFS for unlimited nested sub-categories
+    let expanded = true;
+    while (expanded) {
+      expanded = false;
+      for (const c of categories) {
+        if (c.parentId && allowedCategoryIds.has(c.parentId) && !allowedCategoryIds.has(c.id)) {
+          allowedCategoryIds.add(c.id);
+          expanded = true;
+        }
+      }
+    }
+  }
+
+  const whereParts: string[] = [];
+  const params: (string | number)[] = [];
+  if (options.onlyPublished) {
+    whereParts.push('is_published = 1');
+  }
+  if (options.featuredOnly) {
+    whereParts.push('is_featured = 1');
+  }
+  const whereClause = whereParts.length > 0 ? `WHERE ${whereParts.join(' AND ')}` : '';
+  const albumRows = await db.query<Record<string, unknown>>(
+    `SELECT * FROM albums ${whereClause} ORDER BY sort_order ASC, id DESC`,
+    params
+  );
+
+  const mediaRows = await db.query<Record<string, unknown>>(
+    'SELECT * FROM media_items ORDER BY sort_order ASC, id ASC'
+  );
+  const mediaByAlbum = new Map<number, ReturnType<typeof mapMediaRow>[]>();
+  const mediaById = new Map<number, ReturnType<typeof mapMediaRow>>();
+
+  for (const row of mediaRows) {
+    const item = mapMediaRow(row);
+    mediaById.set(item.id, item);
+    if (item.albumId !== null) {
+      const list = mediaByAlbum.get(item.albumId) || [];
+      list.push(item);
+      mediaByAlbum.set(item.albumId, list);
+    }
+  }
+
+  const hydrated = [];
+  for (const row of albumRows) {
+    const id = Number(row.id);
+    const categoryId =
+      row.category_id !== null && row.category_id !== undefined ? Number(row.category_id) : null;
+    const category = categoryId ? catById.get(categoryId) || null : null;
+
+    if (allowedCategoryIds && (!categoryId || !allowedCategoryIds.has(categoryId))) {
+      continue;
+    }
+    if (options.typeFilter && category && category.type !== options.typeFilter) {
+      continue;
+    }
+
+    const items = mediaByAlbum.get(id) || [];
+    const coverImageId =
+      row.cover_image_id !== null && row.cover_image_id !== undefined
+        ? Number(row.cover_image_id)
+        : null;
+    const coverMedia = (coverImageId ? mediaById.get(coverImageId) : null) || items[0] || null;
+
+    hydrated.push({
+      id,
+      title: String(row.title),
+      titleBn: String(row.title_bn || ''),
+      slug: String(row.slug),
+      categoryId,
+      categoryName: category?.name || 'Uncategorized',
+      categoryNameBn: category?.nameBn || '',
+      categorySlug: category?.slug || '',
+      categoryType: category?.type || 'photo',
+      coverImageId,
+      coverThumbUrl: coverMedia?.thumbUrl || '',
+      coverMediumUrl: coverMedia?.mediumUrl || '',
+      coverLargeUrl: coverMedia?.largeUrl || '',
+      eventDate: String(row.event_date || ''),
+      location: String(row.location || ''),
+      description: String(row.description || ''),
+      isFeatured: Boolean(row.is_featured),
+      isPublished: Boolean(row.is_published),
+      sortOrder: Number(row.sort_order || 0),
+      viewCount: Number(row.view_count || 0),
+      mediaCount: items.length,
+      previewMedia: items.slice(0, 6),
+      createdAt: String(row.created_at || ''),
+    });
+  }
+
+  return hydrated;
+}
+
+export function registerPortfolioRoutes(app: Express, db: DbClient): void {
+  /* ---------------- CATEGORIES ---------------- */
+  app.get('/api/categories', async (req, res) => {
+    try {
+      const type = sanitizeString(req.query.type, 20);
+      const rows =
+        type === 'photo' || type === 'film'
+          ? await db.query<Record<string, unknown>>(
+              'SELECT * FROM categories WHERE type = ? ORDER BY sort_order ASC, id ASC',
+              [type]
+            )
+          : await db.query<Record<string, unknown>>(
+              'SELECT * FROM categories ORDER BY sort_order ASC, id ASC'
+            );
+
+      const albumCounts = await db.query<{ category_id: number; cnt: number }>(
+        'SELECT category_id, COUNT(*) as cnt FROM albums WHERE category_id IS NOT NULL GROUP BY category_id'
+      );
+      const countMap = new Map(albumCounts.map((r) => [Number(r.category_id), Number(r.cnt)]));
+
+      const categories = rows.map((row) => ({
+        ...mapCategoryRow(row),
+        albumCount: countMap.get(Number(row.id)) || 0,
+      }));
+      res.json({ categories });
+    } catch (err) {
+      console.error('GET /api/categories error:', err);
+      res.status(500).json({ error: 'Failed to load categories.' });
+    }
+  });
+
+  app.post('/api/admin/categories', requireAuth, async (req, res) => {
+    try {
+      const name = sanitizeString(req.body?.name, 140);
+      const nameBn = sanitizeString(req.body?.nameBn ?? req.body?.name_bn, 180);
+      const rawSlug = sanitizeString(req.body?.slug, 140);
+      const type = req.body?.type === 'film' ? 'film' : 'photo';
+      const description = sanitizeString(req.body?.description, 1000);
+      const parentIdRaw = req.body?.parentId ?? req.body?.parent_id;
+      const parentId =
+        parentIdRaw !== null && parentIdRaw !== undefined && parentIdRaw !== ''
+          ? Number(parentIdRaw)
+          : null;
+      const sortOrder = Number.isFinite(Number(req.body?.sortOrder ?? req.body?.sort_order))
+        ? Number(req.body?.sortOrder ?? req.body?.sort_order)
+        : 0;
+      const isActive = req.body?.isActive === false || req.body?.is_active === 0 ? 0 : 1;
+
+      if (!name || name.length < 2) {
+        res.status(400).json({ error: 'Category name is required.' });
+        return;
+      }
+
+      if (parentId !== null && (!Number.isInteger(parentId) || parentId <= 0)) {
+        res.status(400).json({ error: 'Invalid parent category.' });
+        return;
+      }
+
+      let slug = slugify(rawSlug || name);
+      const existing = await db.queryOne<{ id: number }>(
+        'SELECT id FROM categories WHERE slug = ? LIMIT 1',
+        [slug]
+      );
+      if (existing) {
+        slug = `${slug}-${Date.now().toString().slice(-4)}`;
+      }
+
+      const result = await db.execute(
+        `INSERT INTO categories (name, name_bn, slug, parent_id, type, description, sort_order, is_active)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [name, nameBn, slug, parentId, type, description, sortOrder, isActive]
+      );
+
+      const created = await db.queryOne<Record<string, unknown>>(
+        'SELECT * FROM categories WHERE id = ?',
+        [Number(result.insertId)]
+      );
+      res.status(201).json({ category: created ? mapCategoryRow(created) : null });
+    } catch (err) {
+      console.error('POST /api/admin/categories error:', err);
+      res.status(500).json({ error: 'Failed to create category.' });
+    }
+  });
+
+  app.put('/api/admin/categories/:id', requireAuth, async (req, res) => {
+    try {
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id) || id <= 0) {
+        res.status(400).json({ error: 'Invalid category ID.' });
+        return;
+      }
+
+      const existing = await db.queryOne<Record<string, unknown>>(
+        'SELECT * FROM categories WHERE id = ?',
+        [id]
+      );
+      if (!existing) {
+        res.status(404).json({ error: 'Category not found.' });
+        return;
+      }
+
+      const name = sanitizeString(req.body?.name, 140) || String(existing.name);
+      const nameBn =
+        req.body?.nameBn !== undefined || req.body?.name_bn !== undefined
+          ? sanitizeString(req.body?.nameBn ?? req.body?.name_bn, 180)
+          : String(existing.name_bn || '');
+      const slug =
+        req.body?.slug !== undefined
+          ? slugify(sanitizeString(req.body?.slug, 140) || name)
+          : String(existing.slug);
+      const type =
+        req.body?.type === 'film' || req.body?.type === 'photo'
+          ? req.body.type
+          : String(existing.type);
+      const description =
+        req.body?.description !== undefined
+          ? sanitizeString(req.body?.description, 1000)
+          : String(existing.description || '');
+
+      let parentId: number | null =
+        existing.parent_id !== null && existing.parent_id !== undefined
+          ? Number(existing.parent_id)
+          : null;
+      if (req.body?.parentId !== undefined || req.body?.parent_id !== undefined) {
+        const rawParent = req.body?.parentId ?? req.body?.parent_id;
+        parentId =
+          rawParent !== null && rawParent !== '' && Number(rawParent) !== id
+            ? Number(rawParent)
+            : null;
+      }
+
+      const sortOrder =
+        req.body?.sortOrder !== undefined || req.body?.sort_order !== undefined
+          ? Number(req.body?.sortOrder ?? req.body?.sort_order) || 0
+          : Number(existing.sort_order || 0);
+      const isActive =
+        req.body?.isActive !== undefined || req.body?.is_active !== undefined
+          ? req.body?.isActive === false || req.body?.is_active === 0
+            ? 0
+            : 1
+          : Number(existing.is_active);
+
+      await db.execute(
+        `UPDATE categories
+         SET name = ?, name_bn = ?, slug = ?, parent_id = ?, type = ?, description = ?, sort_order = ?, is_active = ?
+         WHERE id = ?`,
+        [name, nameBn, slug, parentId, type, description, sortOrder, isActive, id]
+      );
+
+      const updated = await db.queryOne<Record<string, unknown>>(
+        'SELECT * FROM categories WHERE id = ?',
+        [id]
+      );
+      res.json({ category: updated ? mapCategoryRow(updated) : null });
+    } catch (err) {
+      console.error('PUT /api/admin/categories/:id error:', err);
+      res.status(500).json({ error: 'Failed to update category.' });
+    }
+  });
+
+  app.delete('/api/admin/categories/:id', requireAuth, async (req, res) => {
+    try {
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id) || id <= 0) {
+        res.status(400).json({ error: 'Invalid category ID.' });
+        return;
+      }
+      await db.execute('UPDATE categories SET parent_id = NULL WHERE parent_id = ?', [id]);
+      await db.execute('UPDATE albums SET category_id = NULL WHERE category_id = ?', [id]);
+      await db.execute('DELETE FROM categories WHERE id = ?', [id]);
+      res.json({ ok: true, id });
+    } catch (err) {
+      console.error('DELETE /api/admin/categories/:id error:', err);
+      res.status(500).json({ error: 'Failed to delete category.' });
+    }
+  });
+
+  /* ---------------- ALBUMS ---------------- */
+  app.get('/api/albums', async (req, res) => {
+    try {
+      const categorySlug = sanitizeString(req.query.category, 140);
+      const featuredOnly = req.query.featured === 'true' || req.query.featured === '1';
+      const typeParam = sanitizeString(req.query.type, 20);
+      const typeFilter = typeParam === 'photo' || typeParam === 'film' ? typeParam : '';
+
+      const albums = await fetchHydratedAlbums(db, {
+        onlyPublished: true,
+        featuredOnly,
+        categorySlug,
+        typeFilter,
+      });
+
+      res.json({ albums });
+    } catch (err) {
+      console.error('GET /api/albums error:', err);
+      res.status(500).json({ error: 'Failed to load albums.' });
+    }
+  });
+
+  app.get('/api/albums/:slug', async (req, res) => {
+    try {
+      const slug = sanitizeString(req.params.slug, 160);
+      const albumRow = await db.queryOne<Record<string, unknown>>(
+        'SELECT * FROM albums WHERE slug = ? AND is_published = 1 LIMIT 1',
+        [slug]
+      );
+      if (!albumRow) {
+        res.status(404).json({ error: 'Album not found.' });
+        return;
+      }
+
+      const albumId = Number(albumRow.id);
+      await db.execute('UPDATE albums SET view_count = view_count + 1 WHERE id = ?', [albumId]);
+
+      const category = albumRow.category_id
+        ? await db.queryOne<Record<string, unknown>>('SELECT * FROM categories WHERE id = ?', [
+            Number(albumRow.category_id),
+          ])
+        : null;
+
+      const mediaRows = await db.query<Record<string, unknown>>(
+        'SELECT * FROM media_items WHERE album_id = ? ORDER BY sort_order ASC, id ASC',
+        [albumId]
+      );
+      const mediaItems = mediaRows.map(mapMediaRow);
+      const coverId = albumRow.cover_image_id ? Number(albumRow.cover_image_id) : null;
+      const coverMedia = mediaItems.find((m) => m.id === coverId) || mediaItems[0] || null;
+
+      res.json({
+        album: {
+          id: albumId,
+          title: String(albumRow.title),
+          titleBn: String(albumRow.title_bn || ''),
+          slug: String(albumRow.slug),
+          categoryId: albumRow.category_id ? Number(albumRow.category_id) : null,
+          categoryName: category ? String(category.name) : 'Uncategorized',
+          categorySlug: category ? String(category.slug) : '',
+          categoryType: category && category.type === 'film' ? 'film' : 'photo',
+          coverImageId: coverId,
+          coverThumbUrl: coverMedia?.thumbUrl || '',
+          coverMediumUrl: coverMedia?.mediumUrl || '',
+          coverLargeUrl: coverMedia?.largeUrl || '',
+          eventDate: String(albumRow.event_date || ''),
+          location: String(albumRow.location || ''),
+          description: String(albumRow.description || ''),
+          isFeatured: Boolean(albumRow.is_featured),
+          isPublished: Boolean(albumRow.is_published),
+          viewCount: Number(albumRow.view_count || 0) + 1,
+          mediaItems,
+        },
+      });
+    } catch (err) {
+      console.error('GET /api/albums/:slug error:', err);
+      res.status(500).json({ error: 'Failed to load album.' });
+    }
+  });
+
+  app.get('/api/admin/albums', requireAuth, async (_req, res) => {
+    try {
+      const albums = await fetchHydratedAlbums(db, { onlyPublished: false });
+      res.json({ albums });
+    } catch (err) {
+      console.error('GET /api/admin/albums error:', err);
+      res.status(500).json({ error: 'Failed to load albums.' });
+    }
+  });
+
+  app.get('/api/admin/albums/:id', requireAuth, async (req, res) => {
+    try {
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id) || id <= 0) {
+        res.status(400).json({ error: 'Invalid album ID.' });
+        return;
+      }
+      const albumRow = await db.queryOne<Record<string, unknown>>(
+        'SELECT * FROM albums WHERE id = ? LIMIT 1',
+        [id]
+      );
+      if (!albumRow) {
+        res.status(404).json({ error: 'Album not found.' });
+        return;
+      }
+      const mediaRows = await db.query<Record<string, unknown>>(
+        'SELECT * FROM media_items WHERE album_id = ? ORDER BY sort_order ASC, id ASC',
+        [id]
+      );
+      res.json({
+        album: {
+          id,
+          title: String(albumRow.title),
+          titleBn: String(albumRow.title_bn || ''),
+          slug: String(albumRow.slug),
+          categoryId: albumRow.category_id ? Number(albumRow.category_id) : null,
+          coverImageId: albumRow.cover_image_id ? Number(albumRow.cover_image_id) : null,
+          eventDate: String(albumRow.event_date || ''),
+          location: String(albumRow.location || ''),
+          description: String(albumRow.description || ''),
+          isFeatured: Boolean(albumRow.is_featured),
+          isPublished: Boolean(albumRow.is_published),
+          sortOrder: Number(albumRow.sort_order || 0),
+          viewCount: Number(albumRow.view_count || 0),
+        },
+        mediaItems: mediaRows.map(mapMediaRow),
+      });
+    } catch (err) {
+      console.error('GET /api/admin/albums/:id error:', err);
+      res.status(500).json({ error: 'Failed to load album workspace.' });
+    }
+  });
+
+  app.post('/api/admin/albums', requireAuth, async (req, res) => {
+    try {
+      const title = sanitizeString(req.body?.title, 200);
+      const titleBn = sanitizeString(req.body?.titleBn ?? req.body?.title_bn, 220);
+      const rawSlug = sanitizeString(req.body?.slug, 160);
+      const categoryRaw = req.body?.categoryId ?? req.body?.category_id;
+      const categoryId =
+        categoryRaw !== null && categoryRaw !== undefined && categoryRaw !== ''
+          ? Number(categoryRaw)
+          : null;
+      const eventDate = sanitizeString(req.body?.eventDate ?? req.body?.event_date, 80);
+      const location = sanitizeString(req.body?.location, 180);
+      const description = sanitizeString(req.body?.description, 3000);
+      const isFeatured = req.body?.isFeatured || req.body?.is_featured ? 1 : 0;
+      const isPublished =
+        req.body?.isPublished === false || req.body?.is_published === 0 ? 0 : 1;
+
+      if (!title || title.length < 2) {
+        res.status(400).json({ error: 'Album title is required.' });
+        return;
+      }
+
+      let slug = slugify(rawSlug || title);
+      const existing = await db.queryOne<{ id: number }>(
+        'SELECT id FROM albums WHERE slug = ? LIMIT 1',
+        [slug]
+      );
+      if (existing) {
+        slug = `${slug}-${Date.now().toString().slice(-4)}`;
+      }
+
+      const maxRow = await db.queryOne<{ maxOrder: number }>(
+        'SELECT MAX(sort_order) as maxOrder FROM albums'
+      );
+      const nextSort = Number(maxRow?.maxOrder || 0) + 1;
+
+      const result = await db.execute(
+        `INSERT INTO albums
+          (title, title_bn, slug, category_id, cover_image_id, event_date, location, description, is_featured, is_published, sort_order, view_count)
+         VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, 0)`,
+        [
+          title,
+          titleBn,
+          slug,
+          categoryId,
+          eventDate,
+          location,
+          description,
+          isFeatured,
+          isPublished,
+          nextSort,
+        ]
+      );
+
+      res.status(201).json({ id: Number(result.insertId), slug });
+    } catch (err) {
+      console.error('POST /api/admin/albums error:', err);
+      res.status(500).json({ error: 'Failed to create album.' });
+    }
+  });
+
+  app.put('/api/admin/albums/:id', requireAuth, async (req, res) => {
+    try {
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id) || id <= 0) {
+        res.status(400).json({ error: 'Invalid album ID.' });
+        return;
+      }
+      const existing = await db.queryOne<Record<string, unknown>>(
+        'SELECT * FROM albums WHERE id = ?',
+        [id]
+      );
+      if (!existing) {
+        res.status(404).json({ error: 'Album not found.' });
+        return;
+      }
+
+      const title =
+        req.body?.title !== undefined
+          ? sanitizeString(req.body.title, 200) || String(existing.title)
+          : String(existing.title);
+      const titleBn =
+        req.body?.titleBn !== undefined || req.body?.title_bn !== undefined
+          ? sanitizeString(req.body?.titleBn ?? req.body?.title_bn, 220)
+          : String(existing.title_bn || '');
+      const slug =
+        req.body?.slug !== undefined
+          ? slugify(sanitizeString(req.body.slug, 160) || title)
+          : String(existing.slug);
+
+      let categoryId: number | null =
+        existing.category_id !== null && existing.category_id !== undefined
+          ? Number(existing.category_id)
+          : null;
+      if (req.body?.categoryId !== undefined || req.body?.category_id !== undefined) {
+        const rawCat = req.body?.categoryId ?? req.body?.category_id;
+        categoryId = rawCat !== null && rawCat !== '' ? Number(rawCat) : null;
+      }
+
+      const eventDate =
+        req.body?.eventDate !== undefined || req.body?.event_date !== undefined
+          ? sanitizeString(req.body?.eventDate ?? req.body?.event_date, 80)
+          : String(existing.event_date || '');
+      const location =
+        req.body?.location !== undefined
+          ? sanitizeString(req.body.location, 180)
+          : String(existing.location || '');
+      const description =
+        req.body?.description !== undefined
+          ? sanitizeString(req.body.description, 3000)
+          : String(existing.description || '');
+
+      const isFeatured =
+        req.body?.isFeatured !== undefined || req.body?.is_featured !== undefined
+          ? req.body?.isFeatured || req.body?.is_featured
+            ? 1
+            : 0
+          : Number(existing.is_featured);
+      const isPublished =
+        req.body?.isPublished !== undefined || req.body?.is_published !== undefined
+          ? req.body?.isPublished === false || req.body?.is_published === 0
+            ? 0
+            : 1
+          : Number(existing.is_published);
+
+      await db.execute(
+        `UPDATE albums
+         SET title = ?, title_bn = ?, slug = ?, category_id = ?, event_date = ?, location = ?, description = ?, is_featured = ?, is_published = ?
+         WHERE id = ?`,
+        [
+          title,
+          titleBn,
+          slug,
+          categoryId,
+          eventDate,
+          location,
+          description,
+          isFeatured,
+          isPublished,
+          id,
+        ]
+      );
+
+      res.json({ ok: true, id });
+    } catch (err) {
+      console.error('PUT /api/admin/albums/:id error:', err);
+      res.status(500).json({ error: 'Failed to update album.' });
+    }
+  });
+
+  app.post('/api/admin/albums/reorder', requireAuth, async (req, res) => {
+    try {
+      const items = Array.isArray(req.body?.items) ? req.body.items : [];
+      for (const entry of items) {
+        const id = Number(entry?.id);
+        const sortOrder = Number(entry?.sort_order ?? entry?.sortOrder);
+        if (Number.isInteger(id) && id > 0 && Number.isFinite(sortOrder)) {
+          await db.execute('UPDATE albums SET sort_order = ? WHERE id = ?', [sortOrder, id]);
+        }
+      }
+      res.json({ ok: true });
+    } catch (err) {
+      console.error('POST /api/admin/albums/reorder error:', err);
+      res.status(500).json({ error: 'Failed to reorder albums.' });
+    }
+  });
+
+  app.delete('/api/admin/albums/:id', requireAuth, async (req, res) => {
+    try {
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id) || id <= 0) {
+        res.status(400).json({ error: 'Invalid album ID.' });
+        return;
+      }
+
+      // Clean up every uploaded file belonging to this album from disk
+      const mediaRows = await db.query<Record<string, unknown>>(
+        'SELECT thumb_url, medium_url, large_url FROM media_items WHERE album_id = ?',
+        [id]
+      );
+      for (const row of mediaRows) {
+        deleteMediaFiles({
+          thumbUrl: String(row.thumb_url || ''),
+          mediumUrl: String(row.medium_url || ''),
+          largeUrl: String(row.large_url || ''),
+        });
+      }
+
+      await db.execute('DELETE FROM media_items WHERE album_id = ?', [id]);
+      await db.execute('DELETE FROM albums WHERE id = ?', [id]);
+      res.json({ ok: true, id });
+    } catch (err) {
+      console.error('DELETE /api/admin/albums/:id error:', err);
+      res.status(500).json({ error: 'Failed to delete album.' });
+    }
+  });
+
+  app.post('/api/admin/albums/:id/set-cover', requireAuth, async (req, res) => {
+    try {
+      const albumId = Number(req.params.id);
+      const mediaItemId = Number(req.body?.media_item_id ?? req.body?.mediaItemId);
+      if (!Number.isInteger(albumId) || albumId <= 0 || !Number.isInteger(mediaItemId) || mediaItemId <= 0) {
+        res.status(400).json({ error: 'Valid album ID and media item ID are required.' });
+        return;
+      }
+      const media = await db.queryOne<{ id: number }>(
+        'SELECT id FROM media_items WHERE id = ? AND album_id = ? LIMIT 1',
+        [mediaItemId, albumId]
+      );
+      if (!media) {
+        res.status(404).json({ error: 'Media item does not belong to this album.' });
+        return;
+      }
+      await db.execute('UPDATE albums SET cover_image_id = ? WHERE id = ?', [mediaItemId, albumId]);
+      res.json({ ok: true, albumId, coverImageId: mediaItemId });
+    } catch (err) {
+      console.error('POST /api/admin/albums/:id/set-cover error:', err);
+      res.status(500).json({ error: 'Failed to set album cover.' });
+    }
+  });
+
+  /* ---------------- BULK MEDIA UPLOAD & MANAGEMENT ---------------- */
+  app.post(
+    '/api/admin/albums/:id/upload',
+    requireAuth,
+    (req: Request, res: Response, next) => {
+      uploadBatch.array('files', 100)(req, res, (err) => {
+        if (err) {
+          res.status(400).json({ error: err.message || 'Upload validation failed.' });
+          return;
+        }
+        next();
+      });
+    },
+    async (req, res) => {
+      try {
+        const albumId = Number(req.params.id);
+        if (!Number.isInteger(albumId) || albumId <= 0) {
+          res.status(400).json({ error: 'Invalid album ID.' });
+          return;
+        }
+
+        const album = await db.queryOne<{ id: number; cover_image_id: number | null; title: string }>(
+          'SELECT id, cover_image_id, title FROM albums WHERE id = ? LIMIT 1',
+          [albumId]
+        );
+        if (!album) {
+          res.status(404).json({ error: 'Album not found.' });
+          return;
+        }
+
+        const files = (req.files as Express.Multer.File[]) || [];
+        if (files.length === 0) {
+          res.status(400).json({ error: 'No valid image files received.' });
+          return;
+        }
+
+        const watermarkConfig = await getWatermarkConfig(db);
+        const flagRaw = req.body?.applyWatermark;
+        const applyWatermark =
+          flagRaw !== undefined
+            ? flagRaw === 'true' || flagRaw === true || flagRaw === '1'
+            : watermarkConfig.enabled;
+
+        const maxRow = await db.queryOne<{ maxOrder: number }>(
+          'SELECT MAX(sort_order) as maxOrder FROM media_items WHERE album_id = ?',
+          [albumId]
+        );
+        let sortCursor = Number(maxRow?.maxOrder || 0);
+        const createdItems = [];
+        let firstInsertedId: number | null = null;
+
+        for (const file of files) {
+          sortCursor += 1;
+          const processed = await processUploadedImage(file.buffer, file.mimetype, {
+            applyWatermark,
+            watermark: watermarkConfig,
+          });
+
+          const baseName = file.originalname.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim();
+          const cleanTitle = baseName.slice(0, 180) || `${album.title} #${sortCursor}`;
+
+          const insertRes = await db.execute(
+            `INSERT INTO media_items
+              (album_id, type, original_filename, thumb_url, medium_url, large_url, video_embed_url, alt_text, title, description, exif_json, is_watermarked, sort_order)
+             VALUES (?, 'image', ?, ?, ?, ?, NULL, ?, ?, '', NULL, ?, ?)`,
+            [
+              albumId,
+              file.originalname.slice(0, 250),
+              processed.thumbUrl,
+              processed.mediumUrl,
+              processed.largeUrl,
+              cleanTitle,
+              cleanTitle,
+              processed.isWatermarked ? 1 : 0,
+              sortCursor,
+            ]
+          );
+
+          const insertedId = Number(insertRes.insertId || 0);
+          if (!firstInsertedId) firstInsertedId = insertedId;
+
+          const row = await db.queryOne<Record<string, unknown>>(
+            'SELECT * FROM media_items WHERE id = ?',
+            [insertedId]
+          );
+          if (row) {
+            createdItems.push({
+              ...mapMediaRow(row),
+              usedFallback: processed.usedFallback,
+            });
+          }
+        }
+
+        // Automatically set cover if the album didn't have one yet
+        if (!album.cover_image_id && firstInsertedId) {
+          await db.execute('UPDATE albums SET cover_image_id = ? WHERE id = ?', [
+            firstInsertedId,
+            albumId,
+          ]);
+        }
+
+        res.status(201).json({
+          uploadedCount: createdItems.length,
+          mediaItems: createdItems,
+        });
+      } catch (err) {
+        console.error('POST /api/admin/albums/:id/upload error:', err);
+        res.status(500).json({ error: 'Failed to process uploaded images.' });
+      }
+    }
+  );
+
+  // Add a YouTube/Vimeo film item to an album
+  app.post('/api/admin/albums/:id/video', requireAuth, async (req, res) => {
+    try {
+      const albumId = Number(req.params.id);
+      if (!Number.isInteger(albumId) || albumId <= 0) {
+        res.status(400).json({ error: 'Invalid album ID.' });
+        return;
+      }
+
+      const title = sanitizeString(req.body?.title, 200);
+      const rawEmbed = sanitizeString(req.body?.videoEmbedUrl ?? req.body?.video_embed_url, 400);
+      const posterUrl = sanitizeString(req.body?.posterUrl ?? req.body?.thumbUrl, 400);
+      const description = sanitizeString(req.body?.description, 1000);
+      const normalizedEmbed = normalizeVideoEmbedUrl(rawEmbed);
+
+      if (!title || !normalizedEmbed) {
+        res.status(400).json({ error: 'Film title and a valid YouTube or Vimeo URL are required.' });
+        return;
+      }
+      if (posterUrl && !isSafeLinkUrl(posterUrl)) {
+        res.status(400).json({ error: 'Invalid poster image URL.' });
+        return;
+      }
+
+      const fallbackPoster = posterUrl || '/src/assets/images/hero_couple_mandap_1797575275356.jpg';
+      const maxRow = await db.queryOne<{ maxOrder: number }>(
+        'SELECT MAX(sort_order) as maxOrder FROM media_items WHERE album_id = ?',
+        [albumId]
+      );
+      const nextSort = Number(maxRow?.maxOrder || 0) + 1;
+
+      const insertRes = await db.execute(
+        `INSERT INTO media_items
+          (album_id, type, original_filename, thumb_url, medium_url, large_url, video_embed_url, alt_text, title, description, exif_json, is_watermarked, sort_order)
+         VALUES (?, 'video', '', ?, ?, ?, ?, ?, ?, ?, NULL, 0, ?)`,
+        [
+          albumId,
+          fallbackPoster,
+          fallbackPoster,
+          fallbackPoster,
+          normalizedEmbed,
+          title,
+          title,
+          description,
+          nextSort,
+        ]
+      );
+
+      const created = await db.queryOne<Record<string, unknown>>(
+        'SELECT * FROM media_items WHERE id = ?',
+        [Number(insertRes.insertId)]
+      );
+      res.status(201).json({ mediaItem: created ? mapMediaRow(created) : null });
+    } catch (err) {
+      console.error('POST /api/admin/albums/:id/video error:', err);
+      res.status(500).json({ error: 'Failed to add film item.' });
+    }
+  });
+
+  app.put('/api/admin/media/:id', requireAuth, async (req, res) => {
+    try {
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id) || id <= 0) {
+        res.status(400).json({ error: 'Invalid media ID.' });
+        return;
+      }
+      const existing = await db.queryOne<Record<string, unknown>>(
+        'SELECT * FROM media_items WHERE id = ?',
+        [id]
+      );
+      if (!existing) {
+        res.status(404).json({ error: 'Media item not found.' });
+        return;
+      }
+
+      const title =
+        req.body?.title !== undefined
+          ? sanitizeString(req.body.title, 200)
+          : String(existing.title || '');
+      const altText =
+        req.body?.alt_text !== undefined || req.body?.altText !== undefined
+          ? sanitizeString(req.body?.alt_text ?? req.body?.altText, 260)
+          : String(existing.alt_text || '');
+      const description =
+        req.body?.description !== undefined
+          ? sanitizeString(req.body.description, 1500)
+          : String(existing.description || '');
+
+      let exifJson: string | null = existing.exif_json ? String(existing.exif_json) : null;
+      if (req.body?.exif_json !== undefined || req.body?.exif !== undefined) {
+        const parsed = safeParseExif(req.body?.exif_json ?? req.body?.exif);
+        exifJson = parsed ? JSON.stringify(parsed) : null;
+      }
+
+      await db.execute(
+        'UPDATE media_items SET title = ?, alt_text = ?, description = ?, exif_json = ? WHERE id = ?',
+        [title, altText, description, exifJson, id]
+      );
+
+      const updated = await db.queryOne<Record<string, unknown>>(
+        'SELECT * FROM media_items WHERE id = ?',
+        [id]
+      );
+      res.json({ mediaItem: updated ? mapMediaRow(updated) : null });
+    } catch (err) {
+      console.error('PUT /api/admin/media/:id error:', err);
+      res.status(500).json({ error: 'Failed to update media item.' });
+    }
+  });
+
+  app.post('/api/admin/media/reorder', requireAuth, async (req, res) => {
+    try {
+      const items = Array.isArray(req.body?.items) ? req.body.items : [];
+      for (const entry of items) {
+        const id = Number(entry?.id);
+        const sortOrder = Number(entry?.sort_order ?? entry?.sortOrder);
+        if (Number.isInteger(id) && id > 0 && Number.isFinite(sortOrder)) {
+          await db.execute('UPDATE media_items SET sort_order = ? WHERE id = ?', [sortOrder, id]);
+        }
+      }
+      res.json({ ok: true });
+    } catch (err) {
+      console.error('POST /api/admin/media/reorder error:', err);
+      res.status(500).json({ error: 'Failed to reorder media items.' });
+    }
+  });
+
+  app.delete('/api/admin/media/:id', requireAuth, async (req, res) => {
+    try {
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id) || id <= 0) {
+        res.status(400).json({ error: 'Invalid media ID.' });
+        return;
+      }
+      const existing = await db.queryOne<Record<string, unknown>>(
+        'SELECT * FROM media_items WHERE id = ?',
+        [id]
+      );
+      if (!existing) {
+        res.status(404).json({ error: 'Media item not found.' });
+        return;
+      }
+
+      deleteMediaFiles({
+        thumbUrl: String(existing.thumb_url || ''),
+        mediumUrl: String(existing.medium_url || ''),
+        largeUrl: String(existing.large_url || ''),
+      });
+
+      const albumId = existing.album_id ? Number(existing.album_id) : null;
+      await db.execute('UPDATE albums SET cover_image_id = NULL WHERE cover_image_id = ?', [id]);
+      await db.execute('DELETE FROM media_items WHERE id = ?', [id]);
+
+      // Promote next remaining photo to cover if cover was cleared
+      if (albumId) {
+        const album = await db.queryOne<{ cover_image_id: number | null }>(
+          'SELECT cover_image_id FROM albums WHERE id = ?',
+          [albumId]
+        );
+        if (album && !album.cover_image_id) {
+          const nextPhoto = await db.queryOne<{ id: number }>(
+            'SELECT id FROM media_items WHERE album_id = ? ORDER BY sort_order ASC, id ASC LIMIT 1',
+            [albumId]
+          );
+          if (nextPhoto) {
+            await db.execute('UPDATE albums SET cover_image_id = ? WHERE id = ?', [
+              Number(nextPhoto.id),
+              albumId,
+            ]);
+          }
+        }
+      }
+
+      res.json({ ok: true, id });
+    } catch (err) {
+      console.error('DELETE /api/admin/media/:id error:', err);
+      res.status(500).json({ error: 'Failed to delete media item.' });
+    }
+  });
+
+  /* ---------------- HERO SLIDES ---------------- */
+  app.get('/api/hero-slides', async (_req, res) => {
+    try {
+      const rows = await db.query<Record<string, unknown>>(
+        'SELECT * FROM hero_slides WHERE is_active = 1 ORDER BY sort_order ASC, id ASC'
+      );
+      res.json({ slides: rows.map(mapHeroRow) });
+    } catch (err) {
+      console.error('GET /api/hero-slides error:', err);
+      res.status(500).json({ error: 'Failed to load hero slides.' });
+    }
+  });
+
+  app.get('/api/admin/hero-slides', requireAuth, async (_req, res) => {
+    try {
+      const rows = await db.query<Record<string, unknown>>(
+        'SELECT * FROM hero_slides ORDER BY sort_order ASC, id ASC'
+      );
+      res.json({ slides: rows.map(mapHeroRow) });
+    } catch (err) {
+      console.error('GET /api/admin/hero-slides error:', err);
+      res.status(500).json({ error: 'Failed to load hero slides.' });
+    }
+  });
+
+  app.post(
+    '/api/admin/hero-slides',
+    requireAuth,
+    (req: Request, res: Response, next) => {
+      if (req.is('multipart/form-data')) {
+        uploadSingle.single('file')(req, res, (err) => {
+          if (err) {
+            res.status(400).json({ error: err.message || 'Image upload failed.' });
+            return;
+          }
+          next();
+        });
+      } else {
+        next();
+      }
+    },
+    async (req, res) => {
+      try {
+        let imageUrl = sanitizeString(req.body?.imageUrl ?? req.body?.image_url, 400);
+
+        if (req.file) {
+          const watermarkConfig = await getWatermarkConfig(db);
+          const processed = await processUploadedImage(req.file.buffer, req.file.mimetype, {
+            applyWatermark: false,
+            watermark: watermarkConfig,
+          });
+          imageUrl = processed.largeUrl;
+        }
+
+        const subtitle =
+          sanitizeString(req.body?.subtitle, 240) ||
+          'WEDDING PHOTOGRAPHY & CINEMATOGRAPHY - BANGLADESH';
+        const title =
+          sanitizeString(req.body?.title, 240) || 'Others Capture Images, We Capture Emotions';
+        const ctaText =
+          sanitizeString(req.body?.ctaText ?? req.body?.cta_text, 160) ||
+          'Book Your date — 01617-666229';
+        const ctaLink =
+          sanitizeString(req.body?.ctaLink ?? req.body?.cta_link, 300) || 'tel:01617666229';
+        const isActive =
+          req.body?.isActive === false || req.body?.isActive === 'false' || req.body?.is_active === 0
+            ? 0
+            : 1;
+
+        if (!imageUrl || !isSafeLinkUrl(imageUrl)) {
+          res.status(400).json({ error: 'A valid slide image upload or URL is required.' });
+          return;
+        }
+        if (!isSafeLinkUrl(ctaLink)) {
+          res.status(400).json({ error: 'CTA link must be a safe URL, path, or tel: link.' });
+          return;
+        }
+
+        const maxRow = await db.queryOne<{ maxOrder: number }>(
+          'SELECT MAX(sort_order) as maxOrder FROM hero_slides'
+        );
+        const nextSort = Number(maxRow?.maxOrder || 0) + 1;
+
+        const insertRes = await db.execute(
+          `INSERT INTO hero_slides (media_item_id, image_url, subtitle, title, cta_text, cta_link, sort_order, is_active)
+           VALUES (NULL, ?, ?, ?, ?, ?, ?, ?)`,
+          [imageUrl, subtitle, title, ctaText, ctaLink, nextSort, isActive]
+        );
+
+        const created = await db.queryOne<Record<string, unknown>>(
+          'SELECT * FROM hero_slides WHERE id = ?',
+          [Number(insertRes.insertId)]
+        );
+        res.status(201).json({ slide: created ? mapHeroRow(created) : null });
+      } catch (err) {
+        console.error('POST /api/admin/hero-slides error:', err);
+        res.status(500).json({ error: 'Failed to create hero slide.' });
+      }
+    }
+  );
+
+  app.put('/api/admin/hero-slides/:id', requireAuth, async (req, res) => {
+    try {
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id) || id <= 0) {
+        res.status(400).json({ error: 'Invalid slide ID.' });
+        return;
+      }
+      const existing = await db.queryOne<Record<string, unknown>>(
+        'SELECT * FROM hero_slides WHERE id = ?',
+        [id]
+      );
+      if (!existing) {
+        res.status(404).json({ error: 'Hero slide not found.' });
+        return;
+      }
+
+      const imageUrl =
+        req.body?.imageUrl !== undefined || req.body?.image_url !== undefined
+          ? sanitizeString(req.body?.imageUrl ?? req.body?.image_url, 400)
+          : String(existing.image_url);
+      const subtitle =
+        req.body?.subtitle !== undefined
+          ? sanitizeString(req.body.subtitle, 240)
+          : String(existing.subtitle || '');
+      const title =
+        req.body?.title !== undefined
+          ? sanitizeString(req.body.title, 240)
+          : String(existing.title || '');
+      const ctaText =
+        req.body?.ctaText !== undefined || req.body?.cta_text !== undefined
+          ? sanitizeString(req.body?.ctaText ?? req.body?.cta_text, 160)
+          : String(existing.cta_text || '');
+      const ctaLink =
+        req.body?.ctaLink !== undefined || req.body?.cta_link !== undefined
+          ? sanitizeString(req.body?.ctaLink ?? req.body?.cta_link, 300)
+          : String(existing.cta_link || '');
+      const isActive =
+        req.body?.isActive !== undefined || req.body?.is_active !== undefined
+          ? req.body?.isActive === false || req.body?.is_active === 0
+            ? 0
+            : 1
+          : Number(existing.is_active);
+
+      if (!isSafeLinkUrl(imageUrl) || !isSafeLinkUrl(ctaLink)) {
+        res.status(400).json({ error: 'Invalid image or CTA URL.' });
+        return;
+      }
+
+      await db.execute(
+        `UPDATE hero_slides
+         SET image_url = ?, subtitle = ?, title = ?, cta_text = ?, cta_link = ?, is_active = ?
+         WHERE id = ?`,
+        [imageUrl, subtitle, title, ctaText, ctaLink, isActive, id]
+      );
+
+      const updated = await db.queryOne<Record<string, unknown>>(
+        'SELECT * FROM hero_slides WHERE id = ?',
+        [id]
+      );
+      res.json({ slide: updated ? mapHeroRow(updated) : null });
+    } catch (err) {
+      console.error('PUT /api/admin/hero-slides/:id error:', err);
+      res.status(500).json({ error: 'Failed to update hero slide.' });
+    }
+  });
+
+  app.post('/api/admin/hero-slides/reorder', requireAuth, async (req, res) => {
+    try {
+      const items = Array.isArray(req.body?.items) ? req.body.items : [];
+      for (const entry of items) {
+        const id = Number(entry?.id);
+        const sortOrder = Number(entry?.sort_order ?? entry?.sortOrder);
+        if (Number.isInteger(id) && id > 0 && Number.isFinite(sortOrder)) {
+          await db.execute('UPDATE hero_slides SET sort_order = ? WHERE id = ?', [sortOrder, id]);
+        }
+      }
+      res.json({ ok: true });
+    } catch (err) {
+      console.error('POST /api/admin/hero-slides/reorder error:', err);
+      res.status(500).json({ error: 'Failed to reorder hero slides.' });
+    }
+  });
+
+  app.delete('/api/admin/hero-slides/:id', requireAuth, async (req, res) => {
+    try {
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id) || id <= 0) {
+        res.status(400).json({ error: 'Invalid slide ID.' });
+        return;
+      }
+      const existing = await db.queryOne<{ image_url: string }>(
+        'SELECT image_url FROM hero_slides WHERE id = ?',
+        [id]
+      );
+      if (existing?.image_url) {
+        safeDeleteUploadUrl(existing.image_url);
+      }
+      await db.execute('DELETE FROM hero_slides WHERE id = ?', [id]);
+      res.json({ ok: true, id });
+    } catch (err) {
+      console.error('DELETE /api/admin/hero-slides/:id error:', err);
+      res.status(500).json({ error: 'Failed to delete hero slide.' });
+    }
+  });
+
+  /* ---------------- WATERMARK SETTINGS ---------------- */
+  app.get('/api/admin/watermark-settings', requireAuth, async (_req, res) => {
+    try {
+      const settings = await getWatermarkConfig(db);
+      res.json({ settings });
+    } catch (err) {
+      console.error('GET /api/admin/watermark-settings error:', err);
+      res.status(500).json({ error: 'Failed to load watermark settings.' });
+    }
+  });
+
+  app.put('/api/admin/watermark-settings', requireAuth, async (req, res) => {
+    try {
+      const current = await getWatermarkConfig(db);
+      const enabled =
+        req.body?.enabled !== undefined ? (req.body.enabled ? 1 : 0) : current.enabled ? 1 : 0;
+      const mode = req.body?.mode === 'logo' ? 'logo' : 'text';
+      const text = sanitizeString(req.body?.text, 120) || current.text || 'PK Photography';
+      const logoUrl =
+        req.body?.logoUrl !== undefined || req.body?.logo_url !== undefined
+          ? sanitizeString(req.body?.logoUrl ?? req.body?.logo_url, 400)
+          : current.logoUrl;
+      const posRaw = sanitizeString(req.body?.position, 30);
+      const position: WatermarkPosition = ['bottom-right', 'bottom-left', 'center', 'top-right'].includes(
+        posRaw
+      )
+        ? (posRaw as WatermarkPosition)
+        : current.position;
+      const opacity = Math.min(1, Math.max(0.1, Number(req.body?.opacity) || current.opacity));
+
+      if (logoUrl && !isSafeLinkUrl(logoUrl)) {
+        res.status(400).json({ error: 'Invalid watermark logo URL.' });
+        return;
+      }
+
+      const existing = await db.queryOne<{ id: number }>(
+        'SELECT id FROM watermark_settings ORDER BY id ASC LIMIT 1'
+      );
+      if (existing) {
+        await db.execute(
+          `UPDATE watermark_settings
+           SET enabled = ?, mode = ?, text = ?, logo_url = ?, position = ?, opacity = ?
+           WHERE id = ?`,
+          [enabled, mode, text, logoUrl, position, opacity, Number(existing.id)]
+        );
+      } else {
+        await db.execute(
+          `INSERT INTO watermark_settings (enabled, mode, text, logo_url, position, opacity)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+          [enabled, mode, text, logoUrl, position, opacity]
+        );
+      }
+
+      const settings = await getWatermarkConfig(db);
+      res.json({ settings });
+    } catch (err) {
+      console.error('PUT /api/admin/watermark-settings error:', err);
+      res.status(500).json({ error: 'Failed to update watermark settings.' });
+    }
+  });
+
+  app.post(
+    '/api/admin/watermark-logo',
+    requireAuth,
+    (req: Request, res: Response, next) => {
+      uploadSingle.single('file')(req, res, (err) => {
+        if (err) {
+          res.status(400).json({ error: err.message || 'Logo upload failed.' });
+          return;
+        }
+        next();
+      });
+    },
+    async (req, res) => {
+      try {
+        if (!req.file) {
+          res.status(400).json({ error: 'Please upload a PNG or WebP logo file.' });
+          return;
+        }
+        const current = await getWatermarkConfig(db);
+        const logoUrl = await saveWatermarkLogo(req.file.buffer, req.file.mimetype);
+        if (current.logoUrl) {
+          safeDeleteUploadUrl(current.logoUrl);
+        }
+        const existing = await db.queryOne<{ id: number }>(
+          'SELECT id FROM watermark_settings ORDER BY id ASC LIMIT 1'
+        );
+        if (existing) {
+          await db.execute('UPDATE watermark_settings SET logo_url = ?, mode = ? WHERE id = ?', [
+            logoUrl,
+            'logo',
+            Number(existing.id),
+          ]);
+        }
+        const settings = await getWatermarkConfig(db);
+        res.status(201).json({ logoUrl, settings });
+      } catch (err) {
+        console.error('POST /api/admin/watermark-logo error:', err);
+        res.status(500).json({ error: 'Failed to upload watermark logo.' });
+      }
+    }
+  );
+}

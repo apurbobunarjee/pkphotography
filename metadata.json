@@ -1,0 +1,6 @@
+{
+  "name": "PK Photography — Wedding Photography & Cinematography",
+  "description": "Luxury wedding photography and cinematography brand based in Sreemangal, Bangladesh. Others capture images, we capture emotions.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

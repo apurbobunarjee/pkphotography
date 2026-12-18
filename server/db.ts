@@ -1,0 +1,2035 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import bcrypt from 'bcryptjs';
+import Database from 'better-sqlite3';
+import mysql from 'mysql2/promise';
+
+export type DbMode = 'mysql' | 'sqlite';
+export type SqlParam = string | number | boolean | null;
+
+export interface QueryResult {
+  insertId?: number;
+  affectedRows?: number;
+}
+
+export interface DbClient {
+  mode: DbMode;
+  query<T = Record<string, unknown>>(sql: string, params?: SqlParam[]): Promise<T[]>;
+  queryOne<T = Record<string, unknown>>(sql: string, params?: SqlParam[]): Promise<T | null>;
+  execute(sql: string, params?: SqlParam[]): Promise<QueryResult>;
+}
+
+let activeDb: DbClient | null = null;
+let initialized = false;
+
+export const SEEDED_MEDIA = {
+  heroBride: '/src/assets/images/hero_royal_bride_1797575270828.jpg',
+  heroMandap: '/src/assets/images/hero_couple_mandap_1797575275356.jpg',
+  heroHolud: '/src/assets/images/hero_gaye_holud_1797575275348.jpg',
+  sreemangalTea: '/src/assets/images/story_sreemangal_tea_1797575275648.jpg',
+  portraitCouple: '/src/assets/images/story_portrait_couple_1797575276804.jpg',
+  outdoorForest: '/src/assets/images/story_outdoor_forest_1797575275641.jpg',
+} as const;
+
+async function createMysqlClient(): Promise<DbClient> {
+  const pool = mysql.createPool({
+    host: process.env.DB_HOST,
+    port: Number(process.env.DB_PORT || 3306),
+    user: process.env.DB_USER,
+    password: process.env.DB_PASSWORD,
+    database: process.env.DB_NAME,
+    waitForConnections: true,
+    connectionLimit: 10,
+    charset: 'utf8mb4',
+  });
+
+  const conn = await pool.getConnection();
+  conn.release();
+
+  return {
+    mode: 'mysql',
+    async query<T>(sql: string, params: SqlParam[] = []): Promise<T[]> {
+      const [rows] = await pool.execute(sql, params);
+      return rows as T[];
+    },
+    async queryOne<T>(sql: string, params: SqlParam[] = []): Promise<T | null> {
+      const [rows] = await pool.execute(sql, params);
+      const list = rows as T[];
+      return list.length > 0 ? list[0] : null;
+    },
+    async execute(sql: string, params: SqlParam[] = []): Promise<QueryResult> {
+      const [result] = await pool.execute(sql, params);
+      const info = result as mysql.ResultSetHeader;
+      return {
+        insertId: info.insertId,
+        affectedRows: info.affectedRows,
+      };
+    },
+  };
+}
+
+function createSqliteClient(): DbClient {
+  const dataDir = path.resolve(process.cwd(), 'data');
+  if (!fs.existsSync(dataDir)) {
+    fs.mkdirSync(dataDir, { recursive: true });
+  }
+  const dbPath = path.join(dataDir, 'pkphotography.db');
+  const sqlite = new Database(dbPath);
+  sqlite.pragma('journal_mode = WAL');
+  sqlite.pragma('foreign_keys = ON');
+
+  return {
+    mode: 'sqlite',
+    async query<T>(sql: string, params: SqlParam[] = []): Promise<T[]> {
+      const stmt = sqlite.prepare(sql);
+      return stmt.all(...params) as T[];
+    },
+    async queryOne<T>(sql: string, params: SqlParam[] = []): Promise<T | null> {
+      const stmt = sqlite.prepare(sql);
+      const row = stmt.get(...params) as T | undefined;
+      return row ?? null;
+    },
+    async execute(sql: string, params: SqlParam[] = []): Promise<QueryResult> {
+      const stmt = sqlite.prepare(sql);
+      const info = stmt.run(...params);
+      return {
+        insertId: Number(info.lastInsertRowid),
+        affectedRows: info.changes,
+      };
+    },
+  };
+}
+
+async function ensureColumn(
+  db: DbClient,
+  table: string,
+  column: string,
+  sqliteDef: string,
+  mysqlDef: string
+): Promise<void> {
+  if (db.mode === 'sqlite') {
+    const cols = await db.query<{ name: string }>(`PRAGMA table_info(${table})`);
+    if (!cols.some((c) => c.name === column)) {
+      await db.execute(`ALTER TABLE ${table} ADD COLUMN ${column} ${sqliteDef}`);
+    }
+  } else {
+    const existing = await db.queryOne<{ cnt: number }>(
+      `SELECT COUNT(*) AS cnt FROM INFORMATION_SCHEMA.COLUMNS
+       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?`,
+      [table, column]
+    );
+    if (!existing || Number(existing.cnt) === 0) {
+      await db.execute(`ALTER TABLE ${table} ADD COLUMN ${column} ${mysqlDef}`);
+    }
+  }
+}
+
+async function runMigrations(db: DbClient): Promise<void> {
+  const autoInc =
+    db.mode === 'mysql' ? 'INT AUTO_INCREMENT PRIMARY KEY' : 'INTEGER PRIMARY KEY AUTOINCREMENT';
+  const textType = 'TEXT';
+  const floatType = db.mode === 'mysql' ? 'DOUBLE' : 'REAL';
+  const timestampDefault =
+    db.mode === 'mysql' ? 'TIMESTAMP DEFAULT CURRENT_TIMESTAMP' : "TEXT DEFAULT (datetime('now'))";
+
+  // Phase 1 Core Tables
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS users (
+      id ${autoInc},
+      name VARCHAR(120) NOT NULL,
+      email VARCHAR(190) NOT NULL UNIQUE,
+      password_hash VARCHAR(255) NOT NULL,
+      role VARCHAR(50) NOT NULL DEFAULT 'super_admin',
+      created_at ${timestampDefault}
+    )
+  `);
+
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS packages (
+      id ${autoInc},
+      slug VARCHAR(120) NOT NULL UNIQUE,
+      category VARCHAR(40) NOT NULL,
+      sub_category VARCHAR(40) NOT NULL,
+      title VARCHAR(200) NOT NULL,
+      subtitle VARCHAR(200) NOT NULL,
+      price_display VARCHAR(80) NOT NULL,
+      price_numeric INT NOT NULL,
+      team_summary VARCHAR(200) NOT NULL,
+      duration VARCHAR(120) NOT NULL,
+      highlights_json ${textType} NOT NULL,
+      deliverables_json ${textType} NOT NULL,
+      is_featured INT NOT NULL DEFAULT 0,
+      sort_order INT NOT NULL DEFAULT 0,
+      created_at ${timestampDefault}
+    )
+  `);
+
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS stories (
+      id ${autoInc},
+      slug VARCHAR(140) NOT NULL UNIQUE,
+      title VARCHAR(200) NOT NULL,
+      couple_names VARCHAR(160) NOT NULL,
+      location VARCHAR(160) NOT NULL,
+      event_type VARCHAR(80) NOT NULL,
+      event_date VARCHAR(60) NOT NULL,
+      cover_image VARCHAR(300) NOT NULL,
+      excerpt ${textType} NOT NULL,
+      story_body ${textType} NOT NULL,
+      gallery_json ${textType} NOT NULL,
+      is_featured INT NOT NULL DEFAULT 1,
+      sort_order INT NOT NULL DEFAULT 0,
+      created_at ${timestampDefault}
+    )
+  `);
+
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS bookings (
+      id ${autoInc},
+      inquiry_mode VARCHAR(30) NOT NULL,
+      shoot_types_json ${textType} NOT NULL,
+      event_date VARCHAR(60) NOT NULL,
+      package_interest VARCHAR(180) NOT NULL,
+      budget_range VARCHAR(100) NOT NULL,
+      client_name VARCHAR(160) NOT NULL,
+      phone VARCHAR(40) NOT NULL,
+      email VARCHAR(190) NOT NULL,
+      venue VARCHAR(240) NOT NULL,
+      notes ${textType} NOT NULL,
+      status VARCHAR(40) NOT NULL DEFAULT 'new',
+      created_at ${timestampDefault}
+    )
+  `);
+
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS careers (
+      id ${autoInc},
+      roles_json ${textType} NOT NULL,
+      applicant_name VARCHAR(160) NOT NULL,
+      phone VARCHAR(40) NOT NULL,
+      email VARCHAR(190) NOT NULL,
+      city VARCHAR(120) NOT NULL,
+      experience_years VARCHAR(60) NOT NULL,
+      portfolio_url VARCHAR(300) NOT NULL,
+      gear_summary VARCHAR(240) NOT NULL,
+      cover_note ${textType} NOT NULL,
+      status VARCHAR(40) NOT NULL DEFAULT 'pending',
+      created_at ${timestampDefault}
+    )
+  `);
+
+  // Phase 2 Portfolio & Gallery CMS Tables
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS categories (
+      id ${autoInc},
+      name VARCHAR(140) NOT NULL,
+      name_bn VARCHAR(180) NOT NULL DEFAULT '',
+      slug VARCHAR(140) NOT NULL UNIQUE,
+      parent_id INT NULL,
+      type VARCHAR(20) NOT NULL DEFAULT 'photo',
+      description ${textType} NOT NULL,
+      sort_order INT NOT NULL DEFAULT 0,
+      is_active INT NOT NULL DEFAULT 1,
+      created_at ${timestampDefault},
+      FOREIGN KEY (parent_id) REFERENCES categories(id) ON DELETE SET NULL
+    )
+  `);
+
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS albums (
+      id ${autoInc},
+      title VARCHAR(200) NOT NULL,
+      title_bn VARCHAR(220) NOT NULL DEFAULT '',
+      slug VARCHAR(160) NOT NULL UNIQUE,
+      category_id INT NULL,
+      cover_image_id INT NULL,
+      event_date VARCHAR(80) NOT NULL DEFAULT '',
+      location VARCHAR(180) NOT NULL DEFAULT '',
+      description ${textType} NOT NULL,
+      is_featured INT NOT NULL DEFAULT 0,
+      is_published INT NOT NULL DEFAULT 1,
+      sort_order INT NOT NULL DEFAULT 0,
+      view_count INT NOT NULL DEFAULT 0,
+      created_at ${timestampDefault},
+      FOREIGN KEY (category_id) REFERENCES categories(id) ON DELETE SET NULL
+    )
+  `);
+
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS media_items (
+      id ${autoInc},
+      album_id INT NULL,
+      type VARCHAR(20) NOT NULL DEFAULT 'image',
+      original_filename VARCHAR(255) NOT NULL DEFAULT '',
+      thumb_url VARCHAR(400) NOT NULL,
+      medium_url VARCHAR(400) NOT NULL,
+      large_url VARCHAR(400) NOT NULL,
+      video_embed_url VARCHAR(400) NULL,
+      alt_text VARCHAR(260) NOT NULL DEFAULT '',
+      title VARCHAR(200) NOT NULL DEFAULT '',
+      description ${textType} NOT NULL,
+      exif_json ${textType} NULL,
+      is_watermarked INT NOT NULL DEFAULT 0,
+      sort_order INT NOT NULL DEFAULT 0,
+      created_at ${timestampDefault},
+      FOREIGN KEY (album_id) REFERENCES albums(id) ON DELETE CASCADE
+    )
+  `);
+
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS hero_slides (
+      id ${autoInc},
+      media_item_id INT NULL,
+      image_url VARCHAR(400) NOT NULL,
+      subtitle VARCHAR(240) NOT NULL DEFAULT '',
+      title VARCHAR(240) NOT NULL DEFAULT '',
+      cta_text VARCHAR(160) NOT NULL DEFAULT '',
+      cta_link VARCHAR(300) NOT NULL DEFAULT '',
+      sort_order INT NOT NULL DEFAULT 0,
+      is_active INT NOT NULL DEFAULT 1,
+      created_at ${timestampDefault},
+      FOREIGN KEY (media_item_id) REFERENCES media_items(id) ON DELETE SET NULL
+    )
+  `);
+
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS watermark_settings (
+      id ${autoInc},
+      enabled INT NOT NULL DEFAULT 0,
+      mode VARCHAR(20) NOT NULL DEFAULT 'text',
+      text VARCHAR(120) NOT NULL DEFAULT 'PK Photography',
+      logo_url VARCHAR(400) NOT NULL DEFAULT '',
+      position VARCHAR(30) NOT NULL DEFAULT 'bottom-right',
+      opacity ${floatType} NOT NULL DEFAULT 0.45
+    )
+  `);
+
+  // Phase 3 Client Proofing & Private Galleries Tables
+  const dateTimeType = db.mode === 'mysql' ? 'DATETIME' : 'TEXT';
+
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS private_galleries (
+      id ${autoInc},
+      album_id INT NOT NULL,
+      client_name VARCHAR(160) NOT NULL,
+      client_email VARCHAR(190) NOT NULL DEFAULT '',
+      client_phone VARCHAR(40) NOT NULL DEFAULT '',
+      access_slug VARCHAR(160) NOT NULL UNIQUE,
+      password_hash VARCHAR(255) NOT NULL,
+      download_permission VARCHAR(40) NOT NULL DEFAULT 'none',
+      payment_cleared INT NOT NULL DEFAULT 0,
+      selection_limit INT NULL,
+      selection_status VARCHAR(30) NOT NULL DEFAULT 'open',
+      expires_at ${dateTimeType} NULL,
+      is_archived INT NOT NULL DEFAULT 0,
+      created_at ${timestampDefault},
+      updated_at ${timestampDefault},
+      FOREIGN KEY (album_id) REFERENCES albums(id) ON DELETE CASCADE
+    )
+  `);
+
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS proofing_selections (
+      id ${autoInc},
+      gallery_id INT NOT NULL,
+      media_item_id INT NOT NULL,
+      is_favorite INT NOT NULL DEFAULT 0,
+      is_selected INT NOT NULL DEFAULT 0,
+      updated_at ${timestampDefault},
+      UNIQUE (gallery_id, media_item_id),
+      FOREIGN KEY (gallery_id) REFERENCES private_galleries(id) ON DELETE CASCADE,
+      FOREIGN KEY (media_item_id) REFERENCES media_items(id) ON DELETE CASCADE
+    )
+  `);
+
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS proofing_comments (
+      id ${autoInc},
+      gallery_id INT NOT NULL,
+      media_item_id INT NOT NULL,
+      author_type VARCHAR(20) NOT NULL DEFAULT 'client',
+      author_name VARCHAR(140) NOT NULL,
+      comment_text ${textType} NOT NULL,
+      is_resolved INT NOT NULL DEFAULT 0,
+      created_at ${timestampDefault},
+      FOREIGN KEY (gallery_id) REFERENCES private_galleries(id) ON DELETE CASCADE,
+      FOREIGN KEY (media_item_id) REFERENCES media_items(id) ON DELETE CASCADE
+    )
+  `);
+
+  // Phase 4: Packages extensions, Add-Ons, Blocked Dates, Extended Bookings, Invoices & Careers notes
+  await ensureColumn(db, 'packages', 'title_bn', "TEXT NOT NULL DEFAULT ''", "VARCHAR(220) NOT NULL DEFAULT ''");
+  await ensureColumn(db, 'packages', 'tier', "TEXT NOT NULL DEFAULT 'Custom'", "VARCHAR(40) NOT NULL DEFAULT 'Custom'");
+  await ensureColumn(db, 'packages', 'currency', "TEXT NOT NULL DEFAULT 'BDT'", "VARCHAR(16) NOT NULL DEFAULT 'BDT'");
+  await ensureColumn(db, 'packages', 'coverage_hours', "TEXT NOT NULL DEFAULT ''", "VARCHAR(140) NOT NULL DEFAULT ''");
+  await ensureColumn(db, 'packages', 'is_active', 'INTEGER NOT NULL DEFAULT 1', 'INT NOT NULL DEFAULT 1');
+
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS package_addons (
+      id ${autoInc},
+      name VARCHAR(180) NOT NULL,
+      name_bn VARCHAR(200) NOT NULL DEFAULT '',
+      description ${textType} NOT NULL,
+      price_bdt INT NOT NULL DEFAULT 0,
+      is_active INT NOT NULL DEFAULT 1,
+      sort_order INT NOT NULL DEFAULT 0,
+      created_at ${timestampDefault}
+    )
+  `);
+
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS blocked_dates (
+      id ${autoInc},
+      event_date VARCHAR(20) NOT NULL UNIQUE,
+      booking_id INT NULL,
+      reason VARCHAR(40) NOT NULL DEFAULT 'manual_block',
+      note ${textType} NOT NULL,
+      created_at ${timestampDefault}
+    )
+  `);
+
+  await ensureColumn(db, 'bookings', 'booking_code', 'TEXT NULL', 'VARCHAR(40) NULL');
+  await ensureColumn(db, 'bookings', 'package_id', 'INTEGER NULL', 'INT NULL');
+  await ensureColumn(db, 'bookings', 'addons_json', 'TEXT NULL', 'TEXT NULL');
+  await ensureColumn(db, 'bookings', 'budget_bdt', 'INTEGER NULL', 'INT NULL');
+  await ensureColumn(db, 'bookings', 'total_amount_bdt', 'INTEGER NOT NULL DEFAULT 0', 'INT NOT NULL DEFAULT 0');
+  await ensureColumn(db, 'bookings', 'advance_amount_bdt', 'INTEGER NOT NULL DEFAULT 0', 'INT NOT NULL DEFAULT 0');
+  await ensureColumn(db, 'bookings', 'payment_status', "TEXT NOT NULL DEFAULT 'unpaid'", "VARCHAR(20) NOT NULL DEFAULT 'unpaid'");
+  await ensureColumn(db, 'bookings', 'admin_notes', "TEXT NOT NULL DEFAULT ''", "TEXT NULL");
+  await ensureColumn(db, 'bookings', 'contract_terms_version', "TEXT NOT NULL DEFAULT 'v1.0'", "VARCHAR(30) NOT NULL DEFAULT 'v1.0'");
+  await ensureColumn(db, 'bookings', 'invoice_number', 'TEXT NULL', 'VARCHAR(50) NULL');
+  await ensureColumn(db, 'bookings', 'invoice_emailed_at', 'TEXT NULL', 'VARCHAR(40) NULL');
+  await ensureColumn(db, 'bookings', 'updated_at', 'TEXT NULL', 'VARCHAR(40) NULL');
+
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS invoices (
+      id ${autoInc},
+      booking_id INT NOT NULL,
+      invoice_number VARCHAR(50) NOT NULL UNIQUE,
+      issued_at VARCHAR(40) NOT NULL,
+      subtotal_bdt INT NOT NULL DEFAULT 0,
+      discount_bdt INT NOT NULL DEFAULT 0,
+      total_bdt INT NOT NULL DEFAULT 0,
+      advance_bdt INT NOT NULL DEFAULT 0,
+      due_bdt INT NOT NULL DEFAULT 0,
+      contract_text ${textType} NOT NULL,
+      email_status VARCHAR(30) NOT NULL DEFAULT 'logged_preview',
+      created_at ${timestampDefault},
+      FOREIGN KEY (booking_id) REFERENCES bookings(id) ON DELETE CASCADE
+    )
+  `);
+
+  await ensureColumn(db, 'careers', 'admin_notes', "TEXT NOT NULL DEFAULT ''", 'TEXT NULL');
+
+  // Phase 5: E-Commerce Store, Coupons, Orders & Payment Gateway Settings
+  const decimalType = db.mode === 'mysql' ? 'DECIMAL(10,2)' : 'REAL';
+
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS store_products (
+      id ${autoInc},
+      media_item_id INT NULL,
+      title VARCHAR(200) NOT NULL,
+      title_bn VARCHAR(220) NOT NULL DEFAULT '',
+      slug VARCHAR(160) NOT NULL UNIQUE,
+      description ${textType} NOT NULL,
+      product_type VARCHAR(40) NOT NULL DEFAULT 'framed_print',
+      price_bdt INT NOT NULL DEFAULT 0,
+      price_usd ${decimalType} NULL,
+      variants_json ${textType} NOT NULL,
+      stock_qty INT NULL,
+      image_url VARCHAR(400) NOT NULL DEFAULT '',
+      is_active INT NOT NULL DEFAULT 1,
+      sort_order INT NOT NULL DEFAULT 0,
+      created_at ${timestampDefault},
+      FOREIGN KEY (media_item_id) REFERENCES media_items(id) ON DELETE SET NULL
+    )
+  `);
+
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS coupons (
+      id ${autoInc},
+      code VARCHAR(60) NOT NULL UNIQUE,
+      description VARCHAR(260) NOT NULL DEFAULT '',
+      discount_type VARCHAR(20) NOT NULL DEFAULT 'percent',
+      discount_value ${floatType} NOT NULL DEFAULT 0,
+      min_order_bdt INT NOT NULL DEFAULT 0,
+      max_uses INT NULL,
+      used_count INT NOT NULL DEFAULT 0,
+      starts_at ${dateTimeType} NULL,
+      expires_at ${dateTimeType} NULL,
+      is_active INT NOT NULL DEFAULT 1,
+      created_at ${timestampDefault}
+    )
+  `);
+
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS orders (
+      id ${autoInc},
+      order_code VARCHAR(50) NOT NULL UNIQUE,
+      customer_name VARCHAR(160) NOT NULL,
+      customer_email VARCHAR(190) NOT NULL DEFAULT '',
+      customer_phone VARCHAR(40) NOT NULL,
+      shipping_address ${textType} NOT NULL,
+      subtotal_bdt INT NOT NULL DEFAULT 0,
+      discount_bdt INT NOT NULL DEFAULT 0,
+      shipping_bdt INT NOT NULL DEFAULT 0,
+      total_bdt INT NOT NULL DEFAULT 0,
+      coupon_code VARCHAR(60) NULL,
+      currency VARCHAR(10) NOT NULL DEFAULT 'BDT',
+      payment_method VARCHAR(40) NOT NULL DEFAULT 'demo_sandbox',
+      payment_status VARCHAR(30) NOT NULL DEFAULT 'pending',
+      order_status VARCHAR(30) NOT NULL DEFAULT 'New',
+      gateway_tx_id VARCHAR(160) NULL,
+      created_at ${timestampDefault},
+      updated_at ${timestampDefault}
+    )
+  `);
+
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS order_items (
+      id ${autoInc},
+      order_id INT NOT NULL,
+      product_id INT NULL,
+      title VARCHAR(200) NOT NULL,
+      product_type VARCHAR(40) NOT NULL DEFAULT 'framed_print',
+      variant_label VARCHAR(120) NOT NULL DEFAULT '',
+      unit_price_bdt INT NOT NULL DEFAULT 0,
+      quantity INT NOT NULL DEFAULT 1,
+      line_total_bdt INT NOT NULL DEFAULT 0,
+      FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE,
+      FOREIGN KEY (product_id) REFERENCES store_products(id) ON DELETE SET NULL
+    )
+  `);
+
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS payment_gateway_settings (
+      id ${autoInc},
+      gateway_key VARCHAR(40) NOT NULL UNIQUE,
+      display_name VARCHAR(100) NOT NULL,
+      is_enabled INT NOT NULL DEFAULT 1,
+      is_sandbox INT NOT NULL DEFAULT 1,
+      updated_at ${timestampDefault}
+    )
+  `);
+
+  // Phase 6: Extend users table for RBAC (is_active, last_login_at)
+  await ensureColumn(db, 'users', 'is_active', 'INTEGER NOT NULL DEFAULT 1', 'INT NOT NULL DEFAULT 1');
+  await ensureColumn(db, 'users', 'last_login_at', 'TEXT NULL', 'DATETIME NULL');
+
+  // Phase 6: Blog / Journal, SEO Meta, Redirects, Site Settings & Notifications Log
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS blog_posts (
+      id ${autoInc},
+      title VARCHAR(220) NOT NULL,
+      title_bn VARCHAR(240) NOT NULL DEFAULT '',
+      slug VARCHAR(180) NOT NULL UNIQUE,
+      excerpt ${textType} NOT NULL,
+      content_html ${textType} NOT NULL,
+      cover_image_url VARCHAR(400) NOT NULL DEFAULT '',
+      author_name VARCHAR(120) NOT NULL DEFAULT 'PK Photography Editorial',
+      tags_json ${textType} NOT NULL,
+      meta_title VARCHAR(200) NOT NULL DEFAULT '',
+      meta_description VARCHAR(320) NOT NULL DEFAULT '',
+      og_image_url VARCHAR(400) NOT NULL DEFAULT '',
+      is_published INT NOT NULL DEFAULT 1,
+      published_at ${dateTimeType} NULL,
+      view_count INT NOT NULL DEFAULT 0,
+      created_at ${timestampDefault},
+      updated_at ${timestampDefault}
+    )
+  `);
+
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS seo_meta (
+      id ${autoInc},
+      page_path VARCHAR(160) NOT NULL UNIQUE,
+      meta_title VARCHAR(200) NOT NULL DEFAULT '',
+      meta_description VARCHAR(320) NOT NULL DEFAULT '',
+      og_title VARCHAR(200) NOT NULL DEFAULT '',
+      og_description VARCHAR(320) NOT NULL DEFAULT '',
+      og_image_url VARCHAR(400) NOT NULL DEFAULT '',
+      twitter_card_type VARCHAR(40) NOT NULL DEFAULT 'summary_large_image',
+      updated_at ${timestampDefault}
+    )
+  `);
+
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS redirects (
+      id ${autoInc},
+      from_path VARCHAR(220) NOT NULL UNIQUE,
+      to_path VARCHAR(400) NOT NULL,
+      status_code INT NOT NULL DEFAULT 301,
+      hit_count INT NOT NULL DEFAULT 0,
+      is_active INT NOT NULL DEFAULT 1,
+      created_at ${timestampDefault}
+    )
+  `);
+
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS site_settings (
+      id ${autoInc},
+      setting_key VARCHAR(100) NOT NULL UNIQUE,
+      setting_value ${textType} NOT NULL,
+      updated_at ${timestampDefault}
+    )
+  `);
+
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS notifications_log (
+      id ${autoInc},
+      event_type VARCHAR(40) NOT NULL,
+      title VARCHAR(200) NOT NULL,
+      message ${textType} NOT NULL,
+      channel VARCHAR(30) NOT NULL DEFAULT 'email',
+      status VARCHAR(30) NOT NULL DEFAULT 'logged_preview',
+      is_read INT NOT NULL DEFAULT 0,
+      created_at ${timestampDefault}
+    )
+  `);
+}
+
+async function seedInitialData(db: DbClient): Promise<void> {
+  // 1. Seed Super Admin if users table is empty
+  const existingAdmin = await db.queryOne<{ id: number }>(
+    'SELECT id FROM users WHERE role = ? LIMIT 1',
+    ['super_admin']
+  );
+
+  if (!existingAdmin) {
+    const adminEmail = (process.env.ADMIN_EMAIL || 'admin@pkphotography.com').trim().toLowerCase();
+    const initialPassword = process.env.ADMIN_PASSWORD || 'Admin@1234';
+    const hash = await bcrypt.hash(initialPassword, 10);
+    await db.execute(
+      'INSERT INTO users (name, email, password_hash, role) VALUES (?, ?, ?, ?)',
+      ['Bijoy Pk Joy', adminEmail, hash, 'super_admin']
+    );
+  }
+
+  // 2. Seed Packages if empty
+  const existingPackage = await db.queryOne<{ id: number }>('SELECT id FROM packages LIMIT 1');
+  if (!existingPackage) {
+    const seededPackages = [
+      {
+        slug: 'luxury-premium-diamond',
+        category: 'wedding',
+        sub_category: 'Premium',
+        title: 'লাক্সারি প্রিমিয়াম প্যাকেজ (Diamond)',
+        subtitle: 'সম্পূর্ণ বিবাহ উৎসব — ফ্ল্যাগশিপ টিম ও ডাবল-ক্যামেরা সিনেমাটোগ্রাফি',
+        price_display: '২,০০,০০০ BDT',
+        price_numeric: 200000,
+        team_summary: '৬ জন সিনিয়র সদস্য (৩ ফটোগ্রাফার + ৩ সিনেমাটোগ্রাফার)',
+        duration: '৩ দিন (হলুদ, বিবাহ ও বৌভাত / রিসেপশন)',
+        highlights: [
+          'প্রধান ফটোগ্রাফার হিসেবে ফাউন্ডার/সিনিয়র লিড কভারেজ',
+          '৩টি ইভেন্টে আনলিমিটেড হাই-রেজোলিউশন র-ফটোগ্রাফি',
+          'ড্রোন এরিয়াল শট ও ডুয়াল জিম্বাল ৪কে সিনেমাটোগ্রাফি',
+          'কমপ্লিমেন্টারি প্রি অথবা পোস্ট ওয়েডিং আউটডোর সেশন',
+          'প্রিমিয়াম লেদার-বাউন্ড লাক্সারি ফটোবুক (২টি)',
+        ],
+        deliverables: [
+          '২৫০+ স্পেশাল এডিটেড ও কালার-গ্রেডেড সিগনেচার পোর্ট্রেট',
+          'সম্পূর্ণ আনলিমিটেড ইভেন্ট ফটো আর্কাইভ (পেনড্রাইভ + ক্লাউড)',
+          '৪–৬ মিনিটের সিনেমাটিক হাইলাইট ট্রেলার (4K)',
+          '৪৫–৬০ মিনিটের সম্পূর্ণ ডকুমেন্টারি ওয়েডিং ফিল্ম',
+          '২টি প্রিমিয়াম ১২×১৮ ইঞ্চি ম্যাট-লেমিনেটেড ফ্রেমড প্রিন্ট',
+        ],
+        is_featured: 1,
+        sort_order: 1,
+      },
+      {
+        slug: 'luxury-premium-gold',
+        category: 'wedding',
+        sub_category: 'Premium',
+        title: 'লাক্সারি প্রিমিয়াম প্যাকেজ (Gold)',
+        subtitle: 'হলুদ ও বিবাহ অনুষ্ঠানের জন্য পূর্ণাঙ্গ সিগনেচার কভারেজ',
+        price_display: '১,৫০,০০০ BDT',
+        price_numeric: 150000,
+        team_summary: '৫ জন অভিজ্ঞ সদস্য (৩ ফটোগ্রাফার + ২ সিনেমাটোগ্রাফার)',
+        duration: '২ দিন (গায়ে হলুদ + বিবাহ / রিসেপশন)',
+        highlights: [
+          'সিনিয়র ফটোগ্রাফার ও ডেডিকেটেড ব্রাইডাল পোর্ট্রেট সেশন',
+          'প্রতি ইভেন্টে সর্বোচ্চ ৮ ঘণ্টা নির্বিঘ্ন কভারেজ',
+          'সিনেমাটিক জিম্বাল ৪কে ভিডিওগ্রাফি ও সাউন্ড ডিজাইন',
+          'কমপ্লিমেন্টারি কাপল মিনি আউটডোর পোর্ট্রেট সেশন',
+          'লাক্সারি হ্যান্ডক্রাফ্টেড ফটোবুক অ্যালবাম (১টি)',
+        ],
+        deliverables: [
+          '১৮০+ স্পেশাল এডিটেড ও কালার-গ্রেডেড ছবি',
+          'সকল বাছাইকৃত ইভেন্ট ছবি (হাই-রেজোলিউশন ডিজিটাল)',
+          '৩–৫ মিনিটের সিনেমাটিক টিজার ও হাইলাইট ফিল্ম',
+          '৩০–৪৫ মিনিটের পূর্ণাঙ্গ ওয়েডিং ফিল্ম',
+          '১টি প্রিমিয়াম ১২×১৮ ইঞ্চি ফ্রেমড পোর্ট্রেট',
+        ],
+        is_featured: 0,
+        sort_order: 2,
+      },
+      {
+        slug: 'luxury-premium-silver',
+        category: 'wedding',
+        sub_category: 'Premium',
+        title: 'লাক্সারি প্রিমিয়াম প্যাকেজ (Silver)',
+        subtitle: 'ইন্টিমেট ও মার্জিত বিবাহ অনুষ্ঠানের জন্য এক্সক্লুসিভ প্যাকেজ',
+        price_display: '১,২০,০০০ BDT',
+        price_numeric: 120000,
+        team_summary: '৪ জন দক্ষ সদস্য (২ ফটোগ্রাফার + ২ সিনেমাটোগ্রাফার)',
+        duration: '২ দিন (হলুদ + বিবাহ অথবা রিসেপশন)',
+        highlights: [
+          '২ জন সিনিয়র ফটোগ্রাফার দ্বারা ক্যান্ডিড ও ট্র্যাডিশনাল কভারেজ',
+          '২ জন সিনেমাটোগ্রাফার দ্বারা সিনেমাটিক স্টোরিটেলিং',
+          'ইভেন্টে ডেডিকেটেড পোর্ট্রেট লাইটিং সেটআপ',
+          'প্রিমিয়াম ফিনিশ ফটোবুক (১টি — ৬০ পেজ)',
+          'কাস্টম অনলাইন প্রুফিং গ্যালারি অ্যাক্সেস',
+        ],
+        deliverables: [
+          '১৪০+ স্পেশাল এডিটেড সিগনেচার ছবি',
+          'সকল বাছাইকৃত হাই-রেজোলিউশন ছবি ডিজিটাল ডেলিভারি',
+          '৩–৪ মিনিটের সিনেমাটিক হাইলাইট ট্রেলার',
+          '২৫–৩৫ মিনিটের সম্পূর্ণ ওয়েডিং ভিডিও',
+          '১০০ কপি ৪R প্রিমিয়াম ম্যাট প্রিন্ট',
+        ],
+        is_featured: 0,
+        sort_order: 3,
+      },
+      {
+        slug: 'sonaton-royal-utsab',
+        category: 'wedding',
+        sub_category: 'Sonaton',
+        title: 'সনাতন রাজকীয় উৎসব প্যাকেজ',
+        subtitle: 'গায়ে হলুদ, শুভদৃষ্টি, সাতপাক ও বৌভাতের পরিপূর্ণ ঐতিহ্যবাহী কভারেজ',
+        price_display: '১,৬৫,০০০ BDT',
+        price_numeric: 165000,
+        team_summary: '৫ জন সদস্য (৩ ফটোগ্রাফার + ২ সিনেমাটোগ্রাফার)',
+        duration: '৩ দিন (অধিবাস/হলুদ + বিবাহ লগ্ন + বৌভাত)',
+        highlights: [
+          'আশীর্বাদ, গায়ে হলুদ, মালাবদল ও সিঁদুরদানের প্রতিটি আবেগঘন মুহূর্ত',
+          'রাতের লগ্ন ও মাঙ্গলিক আচার-অনুষ্ঠানের পূর্ণাঙ্গ কভারেজ',
+          'ড্রোন শট (ভেন্যু অনুমোদন সাপেক্ষে) ও ৪কে সিনেমাটোগ্রাফি',
+          'প্রিমিয়াম হ্যান্ডমেড অ্যালবাম (২টি)',
+        ],
+        deliverables: [
+          '২০০+ স্পেশাল রিটাচড পোর্ট্রেট ও রিচুয়াল ফটো',
+          'সকল ইভেন্ট ফটো পেনড্রাইভে সংরক্ষিত',
+          '৫ মিনিটের সিনেমাটিক ওয়েডিং ট্রেলার',
+          'সম্পূর্ণ বিবাহ ও বৌভাতের ডকুমেন্টারি ফিল্ম',
+        ],
+        is_featured: 1,
+        sort_order: 4,
+      },
+      {
+        slug: 'sonaton-signature-biye',
+        category: 'wedding',
+        sub_category: 'Sonaton',
+        title: 'সনাতন সিগনেচার বিবাহ প্যাকেজ',
+        subtitle: 'গায়ে হলুদ ও মূল বিবাহ লগ্নের জন্য সৃজনশীল ডকুমেন্টারি টিম',
+        price_display: '১,১০,০০০ BDT',
+        price_numeric: 110000,
+        team_summary: '৪ জন সদস্য (২ ফটোগ্রাফার + ২ সিনেমাটোগ্রাফার)',
+        duration: '২ দিন (গায়ে হলুদ + বিবাহ)',
+        highlights: [
+          'সিনিয়র ফটোগ্রাফার দ্বারা ক্যান্ডিড ও ব্রাইডাল পোর্ট্রেট',
+          'সিনেমাটিক রিচুয়াল স্টোরিটেলিং ভিডিও',
+          'ভেন্যু স্পেশাল পোর্ট্রেট লাইটিং সেটআপ',
+          '১টি প্রিমিয়াম অ্যালবাম (৬০ পেজ)',
+        ],
+        deliverables: [
+          '১৩০+ স্পেশাল এডিটেড ছবি',
+          'সকল বাছাইকৃত ছবি ডিজিটাল আর্কাইভ',
+          '৩–৪ মিনিটের সিনেমাটিক হাইলাইট',
+          '৩০ মিনিটের ফুল ওয়েডিং ফিল্ম',
+        ],
+        is_featured: 0,
+        sort_order: 5,
+      },
+      {
+        slug: 'sonaton-classic-day',
+        category: 'wedding',
+        sub_category: 'Sonaton',
+        title: 'সনাতন ক্লাসিক একদিনের প্যাকেজ',
+        subtitle: 'বিবাহ অথবা বৌভাতের একটি দিনের জন্য সম্পূর্ণ ফটো ও সিনেমাটোগ্রাফি',
+        price_display: '৬৫,০০০ BDT',
+        price_numeric: 65000,
+        team_summary: '৩ জন সদস্য (২ ফটোগ্রাফার + ১ সিনেমাটোগ্রাফার)',
+        duration: '১ দিন (সর্বোচ্চ ৮ ঘণ্টা কভারেজ)',
+        highlights: [
+          'কাপল পোর্ট্রেট ও পারিবারিক ফরমাল ছবি',
+          'সিনেমাটিক হাইলাইট রিল ও ফুল ইভেন্ট ভিডিও',
+          '৮০ কপি প্রিমিয়াম ৪R প্রিন্ট বক্স',
+        ],
+        deliverables: [
+          '৮০+ স্পেশাল এডিটেড ছবি',
+          'সম্পূর্ণ হাই-রেজোলিউশন গ্যালারি',
+          '৩ মিনিটের সিনেমাটিক হাইলাইট',
+          '২০ মিনিটের ফুল ইভেন্ট ভিডিও',
+        ],
+        is_featured: 0,
+        sort_order: 6,
+      },
+      {
+        slug: 'muslim-royal-nikah-walima',
+        category: 'wedding',
+        sub_category: 'Muslim',
+        title: 'মুসলিম রাজকীয় নিকাহ ও ওয়ালিমা প্যাকেজ',
+        subtitle: 'মেহেদী, আকদ/নিকাহ ও ওয়ালিমার পরিপূর্ণ লাক্সারি ফটো ও ফিল্ম কভারেজ',
+        price_display: '১,৭৫,০০০ BDT',
+        price_numeric: 175000,
+        team_summary: '৫ জন সদস্য (৩ ফটোগ্রাফার + ২ সিনেমাটোগ্রাফার)',
+        duration: '৩ দিন (হলুদ/মেহেদী + আকদ/বিবাহ + ওয়ালিমা)',
+        highlights: [
+          'ফিমেল ফটোগ্রাফার অপশন (আগাম বুকিং সাপেক্ষে)',
+          'আকদ, কবুল ও দোয়া মুহূর্তের আবেগঘন ক্যান্ডিড স্টোরিটেলিং',
+          'ডুয়াল ক্যামেরা ৪কে সিনেমাটোগ্রাফি ও ভয়েস-ওভার ন্যারেটিভ',
+          '২টি প্রিমিয়াম লেদার অ্যালবাম ও ২টি ফ্রেমড পোর্ট্রেট',
+        ],
+        deliverables: [
+          '২২০+ স্পেশাল এডিটেড ছবি',
+          'আনলিমিটেড সিলেক্টেড ইভেন্ট ফটো ডেলিভারি',
+          '৫ মিনিটের সিগনেচার সিনেমাটিক ট্রেলার',
+          '৪৫–৫৫ মিনিটের সম্পূর্ণ ওয়েডিং ফিল্ম',
+        ],
+        is_featured: 1,
+        sort_order: 7,
+      },
+      {
+        slug: 'muslim-signature-nikah',
+        category: 'wedding',
+        sub_category: 'Muslim',
+        title: 'মুসলিম সিগনেচার নিকাহ প্যাকেজ',
+        subtitle: 'গায়ে হলুদ ও বিবাহ বা ওয়ালিমার জন্য সিনিয়র ক্রিয়েটিভ টিম',
+        price_display: '১,১৫,০০০ BDT',
+        price_numeric: 115000,
+        team_summary: '৪ জন সদস্য (২ ফটোগ্রাফার + ২ সিনেমাটোগ্রাফার)',
+        duration: '২ দিন (হলুদ + বিবাহ / ওয়ালিমা)',
+        highlights: [
+          'ব্রাইড ও গ্রুম গেটিং-রেডি স্পেশাল সেশন',
+          'আকদ ও স্টেজ পোর্ট্রেটের জন্য ডেডিকেটেড স্টুডিও লাইটিং',
+          'সিনেমাটিক হাইলাইট ট্রেলার + ফুল ডকুমেন্টারি ভিডিও',
+          '১টি প্রিমিয়াম লাক্সারি অ্যালবাম',
+        ],
+        deliverables: [
+          '১৫০+ স্পেশাল এডিটেড সিগনেচার ছবি',
+          'সম্পূর্ণ হাই-রেজোলিউশন ডিজিটাল ডেলিভারি',
+          '৩–৪ মিনিটের সিনেমাটিক টিজার',
+          '৩০–৪০ মিনিটের ফুল ইভেন্ট ফিল্ম',
+        ],
+        is_featured: 0,
+        sort_order: 8,
+      },
+      {
+        slug: 'muslim-intimate-akd',
+        category: 'wedding',
+        sub_category: 'Muslim',
+        title: 'ইন্টিমেট আকদ ও রিসেপশন প্যাকেজ',
+        subtitle: 'একদিনের মার্জিত আকদ অথবা ওয়ালিমার জন্য পরিপূর্ণ প্যাকেজ',
+        price_display: '৭০,০০০ BDT',
+        price_numeric: 70000,
+        team_summary: '৩ জন সদস্য (২ ফটোগ্রাফার + ১ সিনেমাটোগ্রাফার)',
+        duration: '১ দিন (সর্বোচ্চ ৭ ঘণ্টা কভারেজ)',
+        highlights: [
+          'সিনিয়র ক্যান্ডিড ও পোর্ট্রেট ফটোগ্রাফি',
+          '৪কে সিনেমাটিক হাইলাইট রিল ও ইভেন্ট ডকুমেন্টেশন',
+          'প্রিমিয়াম গিফট বক্স ও ৮০ কপি ৪R প্রিন্ট',
+        ],
+        deliverables: [
+          '৯০+ স্পেশাল এডিটেড ছবি',
+          'সম্পূর্ণ বাছাইকৃত ডিজিটাল গ্যালারি',
+          '৩ মিনিটের সিনেমাটিক হাইলাইট',
+          '২০–২৫ মিনিটের সম্পূর্ণ ভিডিও',
+        ],
+        is_featured: 0,
+        sort_order: 9,
+      },
+      {
+        slug: 'outdoor-pre-post-premium',
+        category: 'outdoor',
+        sub_category: 'প্রি ওয়েডিং / পোস্ট ওয়েডিং',
+        title: 'Premium',
+        subtitle: 'শ্রীমঙ্গল চা-বাগান, লাউয়াছড়া বা রিসোর্টে পূর্ণাঙ্গ প্রি/পোস্ট ওয়েডিং অভিজ্ঞতা',
+        price_display: '২০,০০০ BDT',
+        price_numeric: 20000,
+        team_summary: '৩ জন সদস্য (১ সিনিয়র ফটোগ্রাফার + ১ সিনেমাটোগ্রাফার + ১ অ্যাসিস্ট্যান্ট)',
+        duration: 'হাফ ডে / গোল্ডেন আওয়ার (সর্বোচ্চ ৫ ঘণ্টা · ২টি আউটফিট চেঞ্জ)',
+        highlights: [
+          'শ্রীমঙ্গলের চা-বাগান, রিসোর্ট অথবা প্রাকৃতিক লোকেশন গাইডেন্স',
+          'আনলিমিটেড ফটোশুট এবং ২টি কনসেপ্ট/আউটফিট স্টাইলিং',
+          '৪কে সিনেমাটিক কাপল প্রোমো ফিল্ম (২–৩ মিনিট)',
+          'প্রফেশনাল আউটডোর রিফ্লেক্টর ও স্ট্রোব লাইটিং সাপোর্ট',
+        ],
+        deliverables: [
+          '৭০+ স্পেশাল এডিটেড ও কালার-গ্রেডেড সিগনেচার পোর্ট্রেট',
+          'সকল বাছাইকৃত ছবি হাই-রেজোলিউশন ডিজিটাল ডেলিভারি',
+          '২–৩ মিনিটের সিনেমাটিক কাপল মিউজিক ফিল্ম',
+          '১টি ১২×১৮ ইঞ্চি প্রিমিয়াম ল্যামিনেটেড ফ্রেম প্রিন্ট',
+        ],
+        is_featured: 1,
+        sort_order: 10,
+      },
+      {
+        slug: 'outdoor-pre-post-special',
+        category: 'outdoor',
+        sub_category: 'প্রি ওয়েডিং / পোস্ট ওয়েডিং',
+        title: 'SPECIAL PACKAGE',
+        subtitle: 'গোল্ডেন আওয়ার কাপল ফটোগ্রাফি — প্রাকৃতিক আলোয় আবেগঘন ফ্রেম',
+        price_display: '১৫,০০০ BDT',
+        price_numeric: 15000,
+        team_summary: '২ জন সদস্য (১ সিনিয়র ফটোগ্রাফার + ১ লাইটিং অ্যাসিস্ট্যান্ট)',
+        duration: '৩–৪ ঘণ্টা গোল্ডেন আওয়ার সেশন (১–২টি লোকেশন)',
+        highlights: [
+          'সিনিয়র ফটোগ্রাফারের তত্ত্বাবধানে কাপল পোজিং ও স্টোরিটেলিং',
+          'শ্রীমঙ্গল ও মৌলভীবাজারের নির্বাচিত সিনিক স্পট নির্বাচন',
+          'আনলিমিটেড ক্লিক ও প্রাকৃতিক কালার-টোন এডিটিং',
+        ],
+        deliverables: [
+          '৫০+ স্পেশাল রিটাচড ও কালার-গ্রেডেড ছবি',
+          'সকল বাছাইকৃত হাই-রেজোলিউশন ফটো গ্যালারি',
+          '১ মিনিটের সোশ্যাল মিডিয়া শর্ট রিল',
+          '৩০ কপি ৪R ম্যাট ফিনিশ প্রিন্ট',
+        ],
+        is_featured: 0,
+        sort_order: 11,
+      },
+    ];
+
+    for (const pkg of seededPackages) {
+      await db.execute(
+        `INSERT INTO packages
+          (slug, category, sub_category, title, subtitle, price_display, price_numeric, team_summary, duration, highlights_json, deliverables_json, is_featured, sort_order)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          pkg.slug,
+          pkg.category,
+          pkg.sub_category,
+          pkg.title,
+          pkg.subtitle,
+          pkg.price_display,
+          pkg.price_numeric,
+          pkg.team_summary,
+          pkg.duration,
+          JSON.stringify(pkg.highlights),
+          JSON.stringify(pkg.deliverables),
+          pkg.is_featured,
+          pkg.sort_order,
+        ]
+      );
+    }
+  }
+
+  // 3. Seed legacy stories table (Phase 1 compatibility)
+  const existingStory = await db.queryOne<{ id: number }>('SELECT id FROM stories LIMIT 1');
+  if (!existingStory) {
+    const seededStories = [
+      {
+        slug: 'purnima-full-story',
+        title: 'Purnima Full Story',
+        couple_names: 'Purnima',
+        location: 'Sreemangal, Moulvibazar',
+        event_type: 'Bridal & Wedding',
+        event_date: 'November 2025',
+        cover_image: SEEDED_MEDIA.heroBride,
+        excerpt: 'Candlelit Banarasi silk, quiet anticipation before the shubhodrishti, and timeless heritage portraiture.',
+        story_body:
+          'Set amidst the warm lantern glow of a winter evening in Sreemangal, Purnima’s bridal story unfolded with unhurried grace. From the quiet rustle of crimson silk and heirloom gold jewelry to the emotional embrace of family elders, our team documented every glance with quiet documentary restraint.',
+        gallery: [SEEDED_MEDIA.heroBride, SEEDED_MEDIA.portraitCouple, SEEDED_MEDIA.heroMandap],
+        sort_order: 1,
+      },
+      {
+        slug: 'gitesh-and-purnima-full-story',
+        title: 'Gitesh & Purnima Full Story',
+        couple_names: 'Gitesh & Purnima',
+        location: 'Grand Sultan Resort, Sreemangal',
+        event_type: 'Luxury Reception',
+        event_date: 'December 2025',
+        cover_image: SEEDED_MEDIA.heroMandap,
+        excerpt: 'An enchanting evening reception beneath jasmine chandeliers and warm amber lights in the heart of Sylhet.',
+        story_body:
+          'Under a canopy of white jasmine and thousands of warm fairy lights, Gitesh and Purnima celebrated their union surrounded by loved ones from across Bangladesh. Captured across three days of rituals and festivities, this full story blends grand architectural frames with unscripted laughter.',
+        gallery: [SEEDED_MEDIA.heroMandap, SEEDED_MEDIA.heroBride, SEEDED_MEDIA.sreemangalTea],
+        sort_order: 2,
+      },
+      {
+        slug: 'plabon-wedding-story',
+        title: 'Plabon Wedding Story',
+        couple_names: 'Plabon & Family',
+        location: 'Moulvibazar Town',
+        event_type: 'Gaye Holud & Biye',
+        event_date: 'January 2026',
+        cover_image: SEEDED_MEDIA.heroHolud,
+        excerpt: 'Cascading marigolds, vibrant turmeric rituals, and joyful folk rhythms echoing into twilight.',
+        story_body:
+          'Plabon’s wedding celebrations burst to life with the unmistakable warmth of a classic Bengali Gaye Holud. Surrounded by marigold garlands, golden silk, and generations dancing together, our photographers and cinematographers stayed right in the heartbeat of the celebration.',
+        gallery: [SEEDED_MEDIA.heroHolud, SEEDED_MEDIA.portraitCouple, SEEDED_MEDIA.outdoorForest],
+        sort_order: 3,
+      },
+      {
+        slug: 'shawon-and-jui-full-story',
+        title: 'Shawon & Jui Full Story',
+        couple_names: 'Shawon & Jui',
+        location: 'Finlay Tea Estate, Sreemangal',
+        event_type: 'Pre-Wedding Outdoor',
+        event_date: 'February 2026',
+        cover_image: SEEDED_MEDIA.sreemangalTea,
+        excerpt: 'Dawn mist rolling over emerald tea hills as golden sunlight broke across Sreemangal.',
+        story_body:
+          'We set out at 5:30 AM to catch the first silver mist lifting over Sreemangal’s tea gardens. Shawon and Jui walked along quiet estate trails while soft morning sunbeams gilded the hills—creating an ethereal pre-wedding collection rooted deeply in the natural poetry of our hometown.',
+        gallery: [SEEDED_MEDIA.sreemangalTea, SEEDED_MEDIA.outdoorForest, SEEDED_MEDIA.heroMandap],
+        sort_order: 4,
+      },
+      {
+        slug: 'amio-wedding-story',
+        title: 'Amio Wedding Story',
+        couple_names: 'Amio & Partner',
+        location: 'Sylhet City',
+        event_type: 'Intimate Ceremony',
+        event_date: 'February 2026',
+        cover_image: SEEDED_MEDIA.portraitCouple,
+        excerpt: 'Intimate fine-art portraits focused on quiet closeness, intricate mehendi, and enduring vows.',
+        story_body:
+          'In the stillness between bustling wedding rituals, we stole fifteen quiet minutes with Amio for a candlelit fine-art portrait session. Stripping away distractions left only raw emotion, subtle gold shimmer, and the timeless connection that defines PK Photography.',
+        gallery: [SEEDED_MEDIA.portraitCouple, SEEDED_MEDIA.heroBride, SEEDED_MEDIA.heroHolud],
+        sort_order: 5,
+      },
+      {
+        slug: 'pritom-and-mukta-full-story',
+        title: 'Pritom & Mukta Full Story',
+        couple_names: 'Pritom & Mukta',
+        location: 'Lawachara Sanctuary, Sreemangal',
+        event_type: 'Post-Wedding Outdoor',
+        event_date: 'March 2026',
+        cover_image: SEEDED_MEDIA.outdoorForest,
+        excerpt: 'Shafts of afternoon sunlight piercing emerald rainforest canopy against crimson bridal silk.',
+        story_body:
+          'After the whirlwind of their three-day wedding, Pritom and Mukta returned in full bridal attire for an editorial post-wedding session beneath the towering canopy of Sylhet’s rainforest. Dramatic golden sunbeams and deep emerald shadows turned every frame into living cinema.',
+        gallery: [SEEDED_MEDIA.outdoorForest, SEEDED_MEDIA.sreemangalTea, SEEDED_MEDIA.heroMandap],
+        sort_order: 6,
+      },
+    ];
+
+    for (const story of seededStories) {
+      await db.execute(
+        `INSERT INTO stories
+          (slug, title, couple_names, location, event_type, event_date, cover_image, excerpt, story_body, gallery_json, is_featured, sort_order)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          story.slug,
+          story.title,
+          story.couple_names,
+          story.location,
+          story.event_type,
+          story.event_date,
+          story.cover_image,
+          story.excerpt,
+          story.story_body,
+          JSON.stringify(story.gallery),
+          1,
+          story.sort_order,
+        ]
+      );
+    }
+  }
+
+  // 4. Seed Watermark Settings
+  const existingWatermark = await db.queryOne<{ id: number }>(
+    'SELECT id FROM watermark_settings LIMIT 1'
+  );
+  if (!existingWatermark) {
+    await db.execute(
+      `INSERT INTO watermark_settings (enabled, mode, text, logo_url, position, opacity)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [0, 'text', 'PK Photography', '', 'bottom-right', 0.45]
+    );
+  }
+
+  // 5. Seed CMS Categories (with parent/sub-category hierarchy)
+  const existingCategory = await db.queryOne<{ id: number }>('SELECT id FROM categories LIMIT 1');
+  if (!existingCategory) {
+    const insertCat = async (
+      name: string,
+      nameBn: string,
+      slug: string,
+      parentId: number | null,
+      type: 'photo' | 'film',
+      description: string,
+      sortOrder: number
+    ): Promise<number> => {
+      const res = await db.execute(
+        `INSERT INTO categories (name, name_bn, slug, parent_id, type, description, sort_order, is_active)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 1)`,
+        [name, nameBn, slug, parentId, type, description, sortOrder]
+      );
+      return Number(res.insertId || 0);
+    };
+
+    const weddingId = await insertCat(
+      'Wedding',
+      'বিবাহ',
+      'wedding',
+      null,
+      'photo',
+      'Full Bangladeshi wedding ceremonies, bridal portraiture, and family rituals.',
+      1
+    );
+    await insertCat(
+      'Gaye Holud',
+      'গায়ে হলুদ',
+      'gaye-holud',
+      weddingId,
+      'photo',
+      'Vibrant marigold and turmeric ceremonies filled with music and joy.',
+      2
+    );
+    await insertCat(
+      'Reception',
+      'রিসেপশন ও বৌভাত',
+      'reception',
+      weddingId,
+      'photo',
+      'Evening receptions, floral stages, and heirloom couple portraiture.',
+      3
+    );
+    await insertCat(
+      'Pre & Post Wedding Outdoor',
+      'প্রি ও পোস্ট ওয়েডিং আউটডোর',
+      'pre-post-wedding-outdoor',
+      null,
+      'photo',
+      'Golden-hour couple stories in Sreemangal tea gardens, Lawachara, and resorts.',
+      4
+    );
+    await insertCat(
+      'Indoor Events',
+      'ইনডোর ইভেন্টস',
+      'indoor-events',
+      null,
+      'photo',
+      'Candlelit indoor ceremonies, Nikah, and heritage hall celebrations.',
+      5
+    );
+    await insertCat(
+      'Outdoor Events',
+      'আউটডোর ইভেন্টস',
+      'outdoor-events',
+      null,
+      'photo',
+      'Open-air courtyards, garden weddings, and twilight festivities.',
+      6
+    );
+    await insertCat(
+      'Portrait',
+      'পোর্ট্রেট',
+      'portrait',
+      null,
+      'photo',
+      'Fine-art bridal, couple, and editorial studio portraiture.',
+      7
+    );
+    await insertCat(
+      'Product',
+      'প্রোডাক্ট ফটোগ্রাফি',
+      'product',
+      null,
+      'photo',
+      'Luxury jewelry, bridal attire, and commercial product photography.',
+      8
+    );
+    await insertCat(
+      'Corporate',
+      'কর্পোরেট ইভেন্ট',
+      'corporate',
+      null,
+      'photo',
+      'Conferences, resort hospitality showcases, and brand documentation.',
+      9
+    );
+
+    const filmsRootId = await insertCat(
+      'Wedding Films',
+      'ওয়েডিং সিনেমা',
+      'wedding-films',
+      null,
+      'film',
+      '4K cinematic wedding trailers, highlights, and documentary films.',
+      10
+    );
+    await insertCat(
+      'Indoor Event Films',
+      'ইনডোর ফিল্ম',
+      'indoor-event-films',
+      filmsRootId,
+      'film',
+      'Evening receptions and bridal monochrome cinema stories.',
+      11
+    );
+    await insertCat(
+      'Pre & Post Wedding Films',
+      'আউটডোর কাপল ফিল্ম',
+      'pre-post-wedding-films',
+      filmsRootId,
+      'film',
+      'Aerial drone and gimbal couple music films in Sreemangal.',
+      12
+    );
+  }
+
+  // 6. Seed CMS Albums & Media Items connecting all 6 Homepage Featured Stories + Film Albums
+  const existingAlbum = await db.queryOne<{ id: number }>('SELECT id FROM albums LIMIT 1');
+  if (!existingAlbum) {
+    const catRows = await db.query<{ id: number; slug: string }>('SELECT id, slug FROM categories');
+    const catBySlug = new Map(catRows.map((c) => [c.slug, Number(c.id)]));
+
+    const seededAlbums = [
+      {
+        title: 'Purnima Full Story',
+        titleBn: 'পূর্ণিমা — ব্রাইডাল ও বিবাহ গল্প',
+        slug: 'purnima-full-story',
+        categorySlug: 'indoor-events',
+        eventDate: 'November 2025',
+        location: 'Sreemangal, Moulvibazar',
+        description:
+          'Set amidst the warm lantern glow of a winter evening in Sreemangal, Purnima’s bridal story unfolded with unhurried grace. From the quiet rustle of crimson silk and heirloom gold jewelry to the emotional embrace of family elders, our team documented every glance with quiet documentary restraint.',
+        isFeatured: 1,
+        sortOrder: 1,
+        media: [
+          {
+            type: 'image' as const,
+            url: SEEDED_MEDIA.heroBride,
+            title: 'Candlelit Banarasi Portrait',
+            alt: 'Bengali bride in crimson Banarasi silk saree under warm candlelight',
+            exif: { camera: 'Sony A7R V', lens: '50mm f/1.2 GM', aperture: 'f/1.4', shutter: '1/200s', iso: '640' },
+          },
+          {
+            type: 'image' as const,
+            url: SEEDED_MEDIA.portraitCouple,
+            title: 'Quiet Stillness Before Vows',
+            alt: 'Intimate portrait of bride and groom touching foreheads',
+            exif: { camera: 'Sony A7R V', lens: '85mm f/1.4 GM', aperture: 'f/1.6', shutter: '1/160s', iso: '800' },
+          },
+          {
+            type: 'image' as const,
+            url: SEEDED_MEDIA.heroMandap,
+            title: 'Evening Reception Entrance',
+            alt: 'Couple beneath jasmine chandelier arch',
+            exif: { camera: 'Sony A7 IV', lens: '35mm f/1.4 GM', aperture: 'f/1.8', shutter: '1/250s', iso: '1000' },
+          },
+        ],
+      },
+      {
+        title: 'Gitesh & Purnima Full Story',
+        titleBn: 'গীতেশ ও পূর্ণিমা — রিসেপশন গল্প',
+        slug: 'gitesh-and-purnima-full-story',
+        categorySlug: 'reception',
+        eventDate: 'December 2025',
+        location: 'Grand Sultan Resort, Sreemangal',
+        description:
+          'Under a canopy of white jasmine and thousands of warm fairy lights, Gitesh and Purnima celebrated their union surrounded by loved ones from across Bangladesh. Captured across three days of rituals and festivities, this full story blends grand architectural frames with unscripted laughter.',
+        isFeatured: 1,
+        sortOrder: 2,
+        media: [
+          {
+            type: 'image' as const,
+            url: SEEDED_MEDIA.heroMandap,
+            title: 'Jasmine Chandelier Reception',
+            alt: 'Gitesh and Purnima beneath jasmine floral chandelier arch',
+            exif: { camera: 'Sony A7R V', lens: '35mm f/1.4 GM', aperture: 'f/1.8', shutter: '1/250s', iso: '800' },
+          },
+          {
+            type: 'image' as const,
+            url: SEEDED_MEDIA.heroBride,
+            title: 'Heirloom Bridal Glow',
+            alt: 'Bridal portrait in crimson and antique gold silk',
+            exif: { camera: 'Sony A7R V', lens: '50mm f/1.2 GM', aperture: 'f/1.4', shutter: '1/200s', iso: '640' },
+          },
+          {
+            type: 'image' as const,
+            url: SEEDED_MEDIA.sreemangalTea,
+            title: 'Morning Walk in Sreemangal',
+            alt: 'Couple walking through misty emerald tea garden',
+            exif: { camera: 'Sony A7 IV', lens: '50mm f/1.2 GM', aperture: 'f/2.0', shutter: '1/1000s', iso: '160' },
+          },
+        ],
+      },
+      {
+        title: 'Plabon Wedding Story',
+        titleBn: 'প্লাবন — গায়ে হলুদ ও বিবাহ উৎসব',
+        slug: 'plabon-wedding-story',
+        categorySlug: 'gaye-holud',
+        eventDate: 'January 2026',
+        location: 'Moulvibazar Town',
+        description:
+          'Plabon’s wedding celebrations burst to life with the unmistakable warmth of a classic Bengali Gaye Holud. Surrounded by marigold garlands, golden silk, and generations dancing together, our photographers and cinematographers stayed right in the heartbeat of the celebration.',
+        isFeatured: 1,
+        sortOrder: 3,
+        media: [
+          {
+            type: 'image' as const,
+            url: SEEDED_MEDIA.heroHolud,
+            title: 'Marigold Twilight Gaye Holud',
+            alt: 'Joyful Bengali couple laughing during Gaye Holud ceremony',
+            exif: { camera: 'Sony A7 IV', lens: '35mm f/1.4 GM', aperture: 'f/2.0', shutter: '1/320s', iso: '500' },
+          },
+          {
+            type: 'image' as const,
+            url: SEEDED_MEDIA.portraitCouple,
+            title: 'Mehendi & Evening Vows',
+            alt: 'Close-up fine-art wedding couple portrait',
+            exif: { camera: 'Sony A7R V', lens: '85mm f/1.4 GM', aperture: 'f/1.4', shutter: '1/200s', iso: '640' },
+          },
+          {
+            type: 'image' as const,
+            url: SEEDED_MEDIA.outdoorForest,
+            title: 'Golden Sunbeams',
+            alt: 'Post-wedding couple in rainforest sunbeams',
+            exif: { camera: 'Sony A7R V', lens: '35mm f/1.4 GM', aperture: 'f/2.0', shutter: '1/640s', iso: '250' },
+          },
+        ],
+      },
+      {
+        title: 'Shawon & Jui Full Story',
+        titleBn: 'শাওন ও জুঁই — শ্রীমঙ্গল চা-বাগান প্রি-ওয়েডিং',
+        slug: 'shawon-and-jui-full-story',
+        categorySlug: 'pre-post-wedding-outdoor',
+        eventDate: 'February 2026',
+        location: 'Finlay Tea Estate, Sreemangal',
+        description:
+          'We set out at 5:30 AM to catch the first silver mist lifting over Sreemangal’s tea gardens. Shawon and Jui walked along quiet estate trails while soft morning sunbeams gilded the hills—creating an ethereal pre-wedding collection rooted deeply in the natural poetry of our hometown.',
+        isFeatured: 1,
+        sortOrder: 4,
+        media: [
+          {
+            type: 'image' as const,
+            url: SEEDED_MEDIA.sreemangalTea,
+            title: 'Emerald Tea Hills at Dawn',
+            alt: 'Bangladeshi couple walking through misty Sreemangal tea gardens at sunrise',
+            exif: { camera: 'Sony A7R V', lens: '50mm f/1.2 GM', aperture: 'f/2.2', shutter: '1/1250s', iso: '100' },
+          },
+          {
+            type: 'image' as const,
+            url: SEEDED_MEDIA.outdoorForest,
+            title: 'Canopy Light in Sylhet',
+            alt: 'Couple framed by golden forest sunbeams',
+            exif: { camera: 'Sony A7R V', lens: '35mm f/1.4 GM', aperture: 'f/2.0', shutter: '1/800s', iso: '200' },
+          },
+          {
+            type: 'image' as const,
+            url: SEEDED_MEDIA.heroMandap,
+            title: 'Celebration Night',
+            alt: 'Couple standing beneath evening floral lights',
+            exif: { camera: 'Sony A7 IV', lens: '35mm f/1.4 GM', aperture: 'f/1.8', shutter: '1/250s', iso: '1000' },
+          },
+        ],
+      },
+      {
+        title: 'Amio Wedding Story',
+        titleBn: 'অমিয় — ইন্টিমেট ফাইন-আর্ট পোর্ট্রেট',
+        slug: 'amio-wedding-story',
+        categorySlug: 'portrait',
+        eventDate: 'February 2026',
+        location: 'Sylhet City',
+        description:
+          'In the stillness between bustling wedding rituals, we stole fifteen quiet minutes with Amio for a candlelit fine-art portrait session. Stripping away distractions left only raw emotion, subtle gold shimmer, and the timeless connection that defines PK Photography.',
+        isFeatured: 1,
+        sortOrder: 5,
+        media: [
+          {
+            type: 'image' as const,
+            url: SEEDED_MEDIA.portraitCouple,
+            title: 'Velvet Twilight Vows',
+            alt: 'Fine-art intimate wedding portrait with mehendi hands and warm candlelight',
+            exif: { camera: 'Sony A7R V', lens: '85mm f/1.4 GM', aperture: 'f/1.4', shutter: '1/200s', iso: '640' },
+          },
+          {
+            type: 'image' as const,
+            url: SEEDED_MEDIA.heroBride,
+            title: 'Royal Crimson Portrait',
+            alt: 'Bengali bride in traditional silk and gold jewelry',
+            exif: { camera: 'Sony A7R V', lens: '50mm f/1.2 GM', aperture: 'f/1.4', shutter: '1/200s', iso: '500' },
+          },
+          {
+            type: 'image' as const,
+            url: SEEDED_MEDIA.heroHolud,
+            title: 'Golden Marigold Evening',
+            alt: 'Joyful Holud laughter beneath string lights',
+            exif: { camera: 'Sony A7 IV', lens: '35mm f/1.4 GM', aperture: 'f/2.0', shutter: '1/320s', iso: '500' },
+          },
+        ],
+      },
+      {
+        title: 'Pritom & Mukta Full Story',
+        titleBn: 'প্রীতম ও মুক্তা — লাউয়াছড়া পোস্ট-ওয়েডিং',
+        slug: 'pritom-and-mukta-full-story',
+        categorySlug: 'outdoor-events',
+        eventDate: 'March 2026',
+        location: 'Lawachara Sanctuary, Sreemangal',
+        description:
+          'After the whirlwind of their three-day wedding, Pritom and Mukta returned in full bridal attire for an editorial post-wedding session beneath the towering canopy of Sylhet’s rainforest. Dramatic golden sunbeams and deep emerald shadows turned every frame into living cinema.',
+        isFeatured: 1,
+        sortOrder: 6,
+        media: [
+          {
+            type: 'image' as const,
+            url: SEEDED_MEDIA.outdoorForest,
+            title: 'Sunbeams in Lawachara',
+            alt: 'Bangladeshi couple standing beneath golden rainforest sunbeams',
+            exif: { camera: 'Sony A7R V', lens: '35mm f/1.4 GM', aperture: 'f/2.0', shutter: '1/640s', iso: '200' },
+          },
+          {
+            type: 'image' as const,
+            url: SEEDED_MEDIA.sreemangalTea,
+            title: 'Misty Morning Trail',
+            alt: 'Couple hand-in-hand in Sreemangal tea estate',
+            exif: { camera: 'Sony A7 IV', lens: '50mm f/1.2 GM', aperture: 'f/2.2', shutter: '1/1000s', iso: '125' },
+          },
+          {
+            type: 'image' as const,
+            url: SEEDED_MEDIA.heroMandap,
+            title: 'Reception Chandelier',
+            alt: 'Evening wedding reception couple portrait',
+            exif: { camera: 'Sony A7 IV', lens: '35mm f/1.4 GM', aperture: 'f/1.8', shutter: '1/250s', iso: '1000' },
+          },
+        ],
+      },
+      {
+        title: 'Gitesh & Purnima — 4K Wedding Cinema',
+        titleBn: 'গীতেশ ও পূর্ণিমা — ৪কে ওয়েডিং সিনেমা',
+        slug: 'gitesh-purnima-cinema-film',
+        categorySlug: 'indoor-event-films',
+        eventDate: 'December 2025',
+        location: 'Grand Sultan Resort, Sreemangal',
+        description:
+          'Multi-camera 4K wedding highlight film weaving live ceremonial blessings, ambient orchestral scoring, and candlelight cinematography.',
+        isFeatured: 0,
+        sortOrder: 7,
+        media: [
+          {
+            type: 'video' as const,
+            url: SEEDED_MEDIA.heroMandap,
+            videoEmbedUrl: 'https://www.youtube.com/embed/dQw4w9WgXcQ',
+            title: 'Official Reception Trailer (4K)',
+            alt: 'Gitesh and Purnima 4K wedding highlight film cover',
+            exif: { camera: 'Sony FX3', lens: '35mm f/1.4 GM', aperture: 'f/1.8', shutter: '1/50s', iso: '800' },
+          },
+          {
+            type: 'video' as const,
+            url: SEEDED_MEDIA.heroBride,
+            videoEmbedUrl: 'https://www.youtube.com/embed/dQw4w9WgXcQ',
+            title: 'Bridal Monograph Teaser',
+            alt: 'Bridal cinematography highlight frame',
+            exif: { camera: 'Sony FX3', lens: '50mm f/1.2 GM', aperture: 'f/1.4', shutter: '1/50s', iso: '800' },
+          },
+        ],
+      },
+      {
+        title: 'Sreemangal Tea Valley — Outdoor Cinema',
+        titleBn: 'শ্রীমঙ্গল চা-বাগান — আউটডোর সিনেমা',
+        slug: 'sreemangal-outdoor-cinema',
+        categorySlug: 'pre-post-wedding-films',
+        eventDate: 'February 2026',
+        location: 'Sreemangal & Lawachara',
+        description:
+          'Aerial drone and gimbal couple music films shot during golden sunrise across Sreemangal’s emerald tea estates and tropical forest canopy.',
+        isFeatured: 0,
+        sortOrder: 8,
+        media: [
+          {
+            type: 'video' as const,
+            url: SEEDED_MEDIA.sreemangalTea,
+            videoEmbedUrl: 'https://www.youtube.com/embed/dQw4w9WgXcQ',
+            title: 'Mist Over Sreemangal (4K Promo)',
+            alt: 'Pre-wedding outdoor cinema still in Sreemangal tea gardens',
+            exif: { camera: 'Sony FX3 + Mavic 3 Pro', lens: '24-70mm GM II', aperture: 'f/2.8', shutter: '1/100s', iso: '200' },
+          },
+          {
+            type: 'video' as const,
+            url: SEEDED_MEDIA.outdoorForest,
+            videoEmbedUrl: 'https://www.youtube.com/embed/dQw4w9WgXcQ',
+            title: 'Lawachara Sunbeams (Post-Wedding Film)',
+            alt: 'Post-wedding cinema still in tropical forest',
+            exif: { camera: 'Sony FX3', lens: '35mm f/1.4 GM', aperture: 'f/2.0', shutter: '1/100s', iso: '400' },
+          },
+        ],
+      },
+    ];
+
+    for (const album of seededAlbums) {
+      const categoryId = catBySlug.get(album.categorySlug) ?? null;
+      const albumRes = await db.execute(
+        `INSERT INTO albums
+          (title, title_bn, slug, category_id, cover_image_id, event_date, location, description, is_featured, is_published, sort_order, view_count)
+         VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, 1, ?, 0)`,
+        [
+          album.title,
+          album.titleBn,
+          album.slug,
+          categoryId,
+          album.eventDate,
+          album.location,
+          album.description,
+          album.isFeatured,
+          album.sortOrder,
+        ]
+      );
+      const albumId = Number(albumRes.insertId || 0);
+      let firstMediaId: number | null = null;
+
+      for (let i = 0; i < album.media.length; i++) {
+        const m = album.media[i];
+        const mediaRes = await db.execute(
+          `INSERT INTO media_items
+            (album_id, type, original_filename, thumb_url, medium_url, large_url, video_embed_url, alt_text, title, description, exif_json, is_watermarked, sort_order)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
+          [
+            albumId,
+            m.type,
+            path.basename(m.url),
+            m.url,
+            m.url,
+            m.url,
+            'videoEmbedUrl' in m ? m.videoEmbedUrl : null,
+            m.alt,
+            m.title,
+            album.description,
+            JSON.stringify(m.exif),
+            i + 1,
+          ]
+        );
+        if (i === 0) {
+          firstMediaId = Number(mediaRes.insertId || 0);
+        }
+      }
+
+      if (firstMediaId) {
+        await db.execute('UPDATE albums SET cover_image_id = ? WHERE id = ?', [
+          firstMediaId,
+          albumId,
+        ]);
+      }
+    }
+  }
+
+  // 7. Seed Homepage Hero Slides
+  const existingSlide = await db.queryOne<{ id: number }>('SELECT id FROM hero_slides LIMIT 1');
+  if (!existingSlide) {
+    const defaultHeroSlides = [
+      {
+        imageUrl: SEEDED_MEDIA.heroBride,
+        subtitle: 'WEDDING PHOTOGRAPHY & CINEMATOGRAPHY - BANGLADESH',
+        title: 'Others Capture Images, We Capture Emotions',
+        ctaText: 'Book Your date — 01617-666229',
+        ctaLink: 'tel:01617666229',
+        sortOrder: 1,
+      },
+      {
+        imageUrl: SEEDED_MEDIA.heroMandap,
+        subtitle: 'GRAND RECEPTION & CINEMA — SYLHET & SREEMANGAL',
+        title: 'Others Capture Images, We Capture Emotions',
+        ctaText: 'Book Your date — 01617-666229',
+        ctaLink: 'tel:01617666229',
+        sortOrder: 2,
+      },
+      {
+        imageUrl: SEEDED_MEDIA.heroHolud,
+        subtitle: 'GAYE HOLUD & HERITAGE RITUALS — BANGLADESH',
+        title: 'Others Capture Images, We Capture Emotions',
+        ctaText: 'Book Your date — 01617-666229',
+        ctaLink: 'tel:01617666229',
+        sortOrder: 3,
+      },
+      {
+        imageUrl: SEEDED_MEDIA.sreemangalTea,
+        subtitle: 'PRE-WEDDING OUTDOOR — SREEMANGAL TEA VALLEY',
+        title: 'Others Capture Images, We Capture Emotions',
+        ctaText: 'Book Your date — 01617-666229',
+        ctaLink: 'tel:01617666229',
+        sortOrder: 4,
+      },
+      {
+        imageUrl: SEEDED_MEDIA.outdoorForest,
+        subtitle: 'POST-WEDDING CINEMA — LAWACHARA SANCTUARY',
+        title: 'Others Capture Images, We Capture Emotions',
+        ctaText: 'Book Your date — 01617-666229',
+        ctaLink: 'tel:01617666229',
+        sortOrder: 5,
+      },
+    ];
+
+    for (const slide of defaultHeroSlides) {
+      await db.execute(
+        `INSERT INTO hero_slides
+          (media_item_id, image_url, subtitle, title, cta_text, cta_link, sort_order, is_active)
+         VALUES (NULL, ?, ?, ?, ?, ?, ?, 1)`,
+        [
+          slide.imageUrl,
+          slide.subtitle,
+          slide.title,
+          slide.ctaText,
+          slide.ctaLink,
+          slide.sortOrder,
+        ]
+      );
+    }
+  }
+
+  // 8. Backfill tier/coverage_hours/title_bn on existing seeded packages
+  const pkgRows = await db.query<Record<string, unknown>>(
+    'SELECT id, slug, title, duration, tier, coverage_hours FROM packages'
+  );
+  for (const row of pkgRows) {
+    const id = Number(row.id);
+    const slug = String(row.slug || '');
+    const title = String(row.title || '');
+    let tier = String(row.tier || 'Custom');
+    if (tier === 'Custom') {
+      if (slug.includes('diamond') || title.includes('Diamond')) tier = 'Diamond';
+      else if (slug.includes('gold') || title.includes('Gold') || slug.includes('royal')) tier = 'Gold';
+      else if (slug.includes('silver') || title.includes('Silver') || slug.includes('signature')) tier = 'Silver';
+      else if (slug.includes('special') || title.includes('SPECIAL') || slug.includes('outdoor')) tier = 'Special';
+    }
+    const cov = String(row.coverage_hours || '') || String(row.duration || '');
+    if (tier !== String(row.tier || '') || cov !== String(row.coverage_hours || '')) {
+      await db.execute(
+        'UPDATE packages SET tier = ?, coverage_hours = ? WHERE id = ?',
+        [tier, cov, id]
+      );
+    }
+  }
+
+  // 9. Seed Package Add-Ons if empty
+  const existingAddon = await db.queryOne<{ id: number }>('SELECT id FROM package_addons LIMIT 1');
+  if (!existingAddon) {
+    const seededAddons = [
+      {
+        name: 'Drone Shot / Aerial Coverage',
+        nameBn: 'ড্রোন শট / এরিয়াল কভারেজ',
+        description: '4K cinematic aerial venue & couple footage (subject to venue clearance).',
+        priceBdt: 12000,
+        sortOrder: 1,
+      },
+      {
+        name: 'Extra Hour Coverage',
+        nameBn: 'অতিরিক্ত ঘণ্টা কভারেজ',
+        description: 'Extend lead photographer & cinematographer coverage per additional hour.',
+        priceBdt: 4000,
+        sortOrder: 2,
+      },
+      {
+        name: 'Premium Photo Album Print (12x36)',
+        nameBn: 'প্রিমিয়াম ফটো অ্যালবাম প্রিন্ট (১২×৩৬)',
+        description: 'Handcrafted luxury leather-bound layflat photobook (60 pages).',
+        priceBdt: 15000,
+        sortOrder: 3,
+      },
+      {
+        name: 'Same-Day Highlight Edit',
+        nameBn: 'সেইম-ডে হাইলাইট এডিট',
+        description: 'Express edited highlight reel ready to screen at your evening reception.',
+        priceBdt: 18000,
+        sortOrder: 4,
+      },
+      {
+        name: 'Additional Photographer',
+        nameBn: 'অতিরিক্ত সিনিয়র ফটোগ্রাফার',
+        description: 'Dedicated senior candid photographer for large guest lists or parallel rituals.',
+        priceBdt: 8000,
+        sortOrder: 5,
+      },
+    ];
+
+    for (const addon of seededAddons) {
+      await db.execute(
+        `INSERT INTO package_addons (name, name_bn, description, price_bdt, is_active, sort_order)
+         VALUES (?, ?, ?, ?, 1, ?)`,
+        [addon.name, addon.nameBn, addon.description, addon.priceBdt, addon.sortOrder]
+      );
+    }
+  }
+
+  // 10. Backfill booking_code on any Phase 1 bookings missing one
+  const bookingsMissingCode = await db.query<{ id: number; created_at: string }>(
+    "SELECT id, created_at FROM bookings WHERE booking_code IS NULL OR booking_code = ''"
+  );
+  for (const b of bookingsMissingCode) {
+    const yr = String(b.created_at || '').slice(0, 4) || String(new Date().getFullYear());
+    const code = `PK-${yr}-${String(Number(b.id)).padStart(4, '0')}`;
+    await db.execute('UPDATE bookings SET booking_code = ? WHERE id = ?', [code, Number(b.id)]);
+  }
+
+  // 11. Seed Phase 5 Store Products (4 curated studio editions)
+  const existingProduct = await db.queryOne<{ id: number }>(
+    'SELECT id FROM store_products LIMIT 1'
+  );
+  if (!existingProduct) {
+    const seededProducts = [
+      {
+        title: 'Sreemangal Tea Garden Mist — Framed Print',
+        titleBn: 'শ্রীমঙ্গল চা-বাগানের কুয়াশা — ফ্রেমড প্রিন্ট',
+        slug: 'sreemangal-tea-garden-mist-framed-print',
+        description:
+          'Archival museum-grade matte fine-art print mounted inside a handcrafted matte-black gallery frame with subtle gold inner fillet. Captured at dawn over Sreemangal tea hills.',
+        productType: 'framed_print',
+        priceBdt: 4500,
+        priceUsd: 42,
+        variants: [
+          { label: '12x18" Gallery Frame', priceDeltaBdt: 0 },
+          { label: '16x24" Statement Frame', priceDeltaBdt: 1800 },
+          { label: '24x36" Exhibition Frame', priceDeltaBdt: 4200 },
+        ],
+        stockQty: 25,
+        imageUrl: SEEDED_MEDIA.sreemangalTea,
+        sortOrder: 1,
+      },
+      {
+        title: 'Royal Bengali Bridal Portrait — Canvas',
+        titleBn: 'রাজকীয় বাঙালি কনে পোর্ট্রেট — গ্যালারি ক্যানভাস',
+        slug: 'royal-bengali-bridal-portrait-canvas',
+        description:
+          'Hand-stretched archival cotton canvas celebrating timeless crimson Banarasi silk and candlelit Bengali heritage artistry, finished with UV-protective satin varnish.',
+        productType: 'canvas',
+        priceBdt: 6200,
+        priceUsd: 58,
+        variants: [
+          { label: '16x24" Stretched Canvas', priceDeltaBdt: 0 },
+          { label: '20x30" Grand Canvas', priceDeltaBdt: 2500 },
+          { label: '24x36" Masterpiece Canvas', priceDeltaBdt: 4800 },
+        ],
+        stockQty: 18,
+        imageUrl: SEEDED_MEDIA.heroBride,
+        sortOrder: 2,
+      },
+      {
+        title: 'Monsoon Lawachhara Fine Art — Digital Download',
+        titleBn: 'বর্ষার লাউয়াছড়া ফাইন আর্ট — ডিজিটাল ডাউনলোড',
+        slug: 'monsoon-lawachhara-fine-art-digital',
+        description:
+          'Instant full-resolution collector digital edition captured beneath the golden sunbeams of Lawachhara rainforest. Licensed for personal large-format wall printing and displays.',
+        productType: 'digital_download',
+        priceBdt: 1800,
+        priceUsd: 18,
+        variants: [
+          { label: '4K Print-Ready High-Res File', priceDeltaBdt: 0 },
+          { label: 'Studio Master Collector Edition', priceDeltaBdt: 1200 },
+        ],
+        stockQty: null,
+        imageUrl: SEEDED_MEDIA.outdoorForest,
+        sortOrder: 3,
+      },
+      {
+        title: 'Heirloom Velvet Wedding Album Box',
+        titleBn: 'হেইরলুম ভেলভেট ওয়েডিং অ্যালবাম বক্স',
+        slug: 'heirloom-velvet-wedding-album-box',
+        description:
+          'Bespoke black velvet presentation box with gold foil embossing, housing a layflat Italian-paper wedding photobook crafted by PK Photography print artisans.',
+        productType: 'album_box',
+        priceBdt: 14500,
+        priceUsd: 135,
+        variants: [
+          { label: '12x18" Classic (40 Pages)', priceDeltaBdt: 0 },
+          { label: '12x36" Luxury Layflat (60 Pages)', priceDeltaBdt: 5500 },
+        ],
+        stockQty: 15,
+        imageUrl: SEEDED_MEDIA.heroMandap,
+        sortOrder: 4,
+      },
+    ];
+
+    for (const p of seededProducts) {
+      await db.execute(
+        `INSERT INTO store_products
+          (media_item_id, title, title_bn, slug, description, product_type, price_bdt, price_usd, variants_json, stock_qty, image_url, is_active, sort_order)
+         VALUES (NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+        [
+          p.title,
+          p.titleBn,
+          p.slug,
+          p.description,
+          p.productType,
+          p.priceBdt,
+          p.priceUsd,
+          JSON.stringify(p.variants),
+          p.stockQty,
+          p.imageUrl,
+          p.sortOrder,
+        ]
+      );
+    }
+  }
+
+  // 12. Seed Sample Welcome Coupon
+  const existingCoupon = await db.queryOne<{ id: number }>(
+    'SELECT id FROM coupons WHERE code = ? LIMIT 1',
+    ['PKWELCOME10']
+  );
+  if (!existingCoupon) {
+    await db.execute(
+      `INSERT INTO coupons (code, description, discount_type, discount_value, min_order_bdt, max_uses, used_count, starts_at, expires_at, is_active)
+       VALUES (?, ?, 'percent', 10, 1000, 500, 0, NULL, NULL, 1)`,
+      ['PKWELCOME10', 'Welcome 10% off on PK Photography Store prints & digital editions']
+    );
+  }
+
+  // 13. Seed 5 Payment Gateways (SSLCommerz, bKash, Nagad, Stripe, PayPal)
+  const existingGw = await db.queryOne<{ id: number }>(
+    'SELECT id FROM payment_gateway_settings LIMIT 1'
+  );
+  if (!existingGw) {
+    const gateways = [
+      { key: 'sslcommerz', name: 'SSLCommerz (Cards, Mobile Banking & NetBanking)' },
+      { key: 'bkash', name: 'bKash Payment' },
+      { key: 'nagad', name: 'Nagad Payment' },
+      { key: 'stripe', name: 'Stripe (International Credit / Debit Card)' },
+      { key: 'paypal', name: 'PayPal (International Express)' },
+    ];
+    for (const gw of gateways) {
+      await db.execute(
+        `INSERT INTO payment_gateway_settings (gateway_key, display_name, is_enabled, is_sandbox)
+         VALUES (?, ?, 1, 1)`,
+        [gw.key, gw.name]
+      );
+    }
+  }
+
+  // 14. Seed Phase 6 Site Settings defaults
+  const defaultSettings: Array<[string, string]> = [
+    ['brand_name', 'PK Photography'],
+    ['brand_name_bn', 'পিকে ফটোগ্রাফি'],
+    ['phone', '+880 1617-666229'],
+    ['email', 'hello@pkphotography.com'],
+    ['address', 'Sreemangal, Moulvibazar, Sylhet Division, Bangladesh'],
+    ['facebook_url', 'https://www.facebook.com/pkphotography.bd'],
+    ['instagram_url', 'https://www.instagram.com/pkphotography.bd'],
+    ['youtube_url', 'https://www.youtube.com/@pkphotographybd'],
+    ['whatsapp_number', '8801617666229'],
+    ['logo_url', ''],
+    ['favicon_url', ''],
+    ['right_click_protection', 'false'],
+    ['download_protection', 'false'],
+    [
+      'robots_txt',
+      'User-agent: *\nAllow: /\nDisallow: /admin/\nDisallow: /api/\nSitemap: /sitemap.xml\nSitemap: /image-sitemap.xml\n',
+    ],
+    ['ga4_measurement_id', ''],
+    ['meta_pixel_id', ''],
+    ['gsc_verification_code', ''],
+    ['custom_header_scripts', ''],
+    ['custom_footer_scripts', ''],
+    ['email_notifications_enabled', 'true'],
+    [
+      'whatsapp_alert_template',
+      'Hello from PK Photography (পিকে ফটোগ্রাফি)! Regarding: {{title}} — {{message}}',
+    ],
+  ];
+
+  for (const [key, value] of defaultSettings) {
+    const existing = await db.queryOne<{ id: number }>(
+      'SELECT id FROM site_settings WHERE setting_key = ? LIMIT 1',
+      [key]
+    );
+    if (!existing) {
+      await db.execute(
+        'INSERT INTO site_settings (setting_key, setting_value) VALUES (?, ?)',
+        [key, value]
+      );
+    }
+  }
+
+  // 15. Seed Phase 6 Default SEO Meta Records
+  const defaultSeoPages = [
+    {
+      path: '/',
+      title: 'PK Photography (পিকে ফটোগ্রাফি) — Luxury Wedding Photography & Cinematography',
+      description:
+        'Premier Bangladeshi wedding photography and 4K cinematography studio based in Sreemangal, Sylhet. Others capture images, we capture emotions.',
+      ogImage: SEEDED_MEDIA.heroBride,
+    },
+    {
+      path: '/about',
+      title: 'About PK Photography — Our Founders, Craft & Sreemangal Heritage',
+      description:
+        'Meet the founders and artistic storytellers behind PK Photography in Sreemangal, capturing heartfelt Bengali weddings across Bangladesh.',
+      ogImage: SEEDED_MEDIA.portraitCouple,
+    },
+    {
+      path: '/packages',
+      title: 'Wedding & Outdoor Photography Packages — PK Photography Bangladesh',
+      description:
+        'Explore transparent BDT wedding, Gaye Holud, reception, and Sreemangal pre/post-wedding outdoor photography & cinematography packages.',
+      ogImage: SEEDED_MEDIA.heroMandap,
+    },
+    {
+      path: '/services',
+      title: 'Wedding Photography & 4K Cinematography Services — PK Photography',
+      description:
+        'Curated indoor ceremonies, tea-estate pre-wedding shoots, bridal portraiture, and 4K wedding films across Sreemangal, Sylhet, and Dhaka.',
+      ogImage: SEEDED_MEDIA.heroHolud,
+    },
+    {
+      path: '/stories',
+      title: 'Featured Wedding Stories & Couple Monographs — PK Photography',
+      description:
+        'Browse real Bengali wedding stories, Gaye Holud celebrations, and Sreemangal tea garden couple sessions documented by PK Photography.',
+      ogImage: SEEDED_MEDIA.sreemangalTea,
+    },
+    {
+      path: '/store',
+      title: 'Fine Art Print & Digital Store — PK Photography',
+      description:
+        'Order museum-grade framed prints, gallery canvases, heirloom velvet wedding album boxes, and instant high-resolution digital art.',
+      ogImage: SEEDED_MEDIA.outdoorForest,
+    },
+    {
+      path: '/journal',
+      title: 'Wedding Photography Journal & Sreemangal Guides — PK Photography',
+      description:
+        'Bilingual Bengali and English wedding planning guides, Sreemangal pre-wedding location tips, and cinematography insights from PK Photography.',
+      ogImage: SEEDED_MEDIA.sreemangalTea,
+    },
+    {
+      path: '/why-us',
+      title: 'Why Choose PK Photography — Wedding FAQs & Studio Promise',
+      description:
+        'Discover why couples across Sylhet, Dhaka, and Sreemangal trust PK Photography for timeless wedding photography, delivery timelines, and FAQs.',
+      ogImage: SEEDED_MEDIA.heroBride,
+    },
+    {
+      path: '/book',
+      title: 'Book Your Wedding Date — PK Photography Sreemangal',
+      description:
+        'Check live wedding date availability, customize add-ons, and reserve PK Photography for your upcoming celebration in Bangladesh.',
+      ogImage: SEEDED_MEDIA.heroMandap,
+    },
+    {
+      path: '/career',
+      title: 'Careers at PK Photography — Join Our Sreemangal Creative Studio',
+      description:
+        'Apply to join PK Photography as a wedding photographer, cinematographer, colorist, or album designer in Sreemangal & Sylhet.',
+      ogImage: SEEDED_MEDIA.outdoorForest,
+    },
+  ];
+
+  for (const item of defaultSeoPages) {
+    const exists = await db.queryOne<{ id: number }>(
+      'SELECT id FROM seo_meta WHERE page_path = ? LIMIT 1',
+      [item.path]
+    );
+    if (!exists) {
+      await db.execute(
+        `INSERT INTO seo_meta
+          (page_path, meta_title, meta_description, og_title, og_description, og_image_url, twitter_card_type)
+         VALUES (?, ?, ?, ?, ?, ?, 'summary_large_image')`,
+        [item.path, item.title, item.description, item.title, item.description, item.ogImage]
+      );
+    }
+  }
+
+  // 16. Seed Phase 6 Bilingual Journal Articles (2 curated posts)
+  const existingPost = await db.queryOne<{ id: number }>('SELECT id FROM blog_posts LIMIT 1');
+  if (!existingPost) {
+    const nowIso = new Date().toISOString().slice(0, 19).replace('T', ' ');
+    const seededPosts = [
+      {
+        title: 'Sreemangal Pre-Wedding Shoot Guide: Tea Estates, Mist & Golden Hour',
+        titleBn: 'শ্রীমঙ্গলে প্রি-ওয়েডিং শুট গাইড: চা-বাগান, কুয়াশা ও গোল্ডেন আওয়ার',
+        slug: 'sreemangal-pre-wedding-shoot-guide',
+        excerpt:
+          'Plan an unforgettable outdoor couple session in the tea capital of Bangladesh—from Finlay Tea Estate sunrise trails to Lawachara rainforest sunbeams.',
+        contentHtml: `
+<p>Nestled in the emerald hills of Moulvibazar, <strong>Sreemangal</strong> offers Bangladesh’s most poetic backdrop for pre-wedding and post-wedding storytelling. Between dawn mist drifting over rolling tea gardens and shafts of afternoon light piercing the Lawachara canopy, every hour writes a distinct mood.</p>
+<h2>১. সেরা সময় ও আলোর পরিকল্পনা (Best Light &amp; Timing)</h2>
+<p>চা-বাগানের সোনালি সকাল ধরতে ভোর ৫:৩০ থেকে ৮:৩০ পর্যন্ত সময়টি সবচেয়ে আদর্শ। এই সময়ে হালকা কুয়াশা ও নরম সূর্যরশ্মি প্রতিটি ফ্রেমে সিনেম্যাটিক গভীরতা আনে। বিকেলের গোল্ডেন আওয়ারে (৩:৩০ – ৫:১৫) লাউয়াছড়া বা রিসোর্ট লনে উষ্ণ টোন পাওয়া যায়।</p>
+<h2>2. Curated Wardrobe &amp; Color Palette</h2>
+<ul>
+  <li><strong>Emerald Tea Gardens:</strong> Ivory, champagne gold, deep crimson Banarasi, or pastel rose stand out effortlessly against deep green foliage.</li>
+  <li><strong>Lawachara Rainforest Canopy:</strong> Warm mustard, heirloom maroon, or classic black-and-gold silhouettes create dramatic editorial contrast.</li>
+</ul>
+<blockquote>“Others capture images, we capture emotions — let the unhurried calm of Sreemangal slow your wedding week into timeless art.”</blockquote>
+<h2>3. Permits, Comfort &amp; Studio Logistics</h2>
+<p>Our Sreemangal studio coordinates estate permissions, comfortable transport between locations, and portable reflector/strobe lighting so you can focus purely on each other while we document every glance in 4K and high-resolution stills.</p>
+        `.trim(),
+        coverImageUrl: SEEDED_MEDIA.sreemangalTea,
+        authorName: 'Bijoy Pk Joy',
+        tags: ['Sreemangal', 'Pre-Wedding', 'Outdoor Guide', 'বাংলা'],
+        metaTitle: 'Sreemangal Pre-Wedding Shoot Guide — PK Photography Bangladesh',
+        metaDescription:
+          'Complete Bengali & English guide to planning a luxury pre-wedding shoot in Sreemangal tea gardens and Lawachara rainforest with PK Photography.',
+        ogImageUrl: SEEDED_MEDIA.sreemangalTea,
+        viewCount: 42,
+      },
+      {
+        title: 'How to Choose Your Wedding Photography & Cinematography Package',
+        titleBn: 'আপনার বিবাহের ফটোগ্রাফি ও সিনেমাটোগ্রাফি প্যাকেজ কীভাবে বাছাই করবেন',
+        slug: 'how-to-choose-wedding-cinematography-package',
+        excerpt:
+          'A practical checklist for Bangladeshi couples comparing crew size, multi-day Gaye Holud & Reception coverage, 4K cinema deliverables, and heirloom photobooks.',
+        contentHtml: `
+<p>Selecting the right wedding photography and cinematography team is one of the few wedding decisions whose value grows every decade. Before comparing BDT package prices, start with how your celebrations unfold across days and guest counts.</p>
+<h2>১. ইভেন্ট সংখ্যা ও অতিথি অনুপাত (Event Days &amp; Crew Ratio)</h2>
+<p>গায়ে হলুদ, মূল বিবাহ (সনাতন বা মুসলিম নিকাহ) এবং বৌভাত/রিসেপশনে অতিথি সংখ্যা ৩০০-এর বেশি হলে অন্তত ২ জন ফটোগ্রাফার ও ২ জন সিনেমাটোগ্রাফার থাকা জরুরি—যাতে একদিকে ক্যান্ডিড আবেগ এবং অন্যদিকে পরিবার ও মঞ্চের নিখুঁত ফ্রেম একই সাথে ধারণ করা যায়।</p>
+<h2>2. What Truly Separates a Luxury Package</h2>
+<ul>
+  <li><strong>Dual-System Backup &amp; Color Science:</strong> Dual-slot cameras, calibrated prime lenses, and consistent skin-tone grading across candlelit venues.</li>
+  <li><strong>Sound-Driven 4K Wedding Cinema:</strong> Recording live vows, blessings, and ambient music elevates a highlight film into an heirloom documentary.</li>
+  <li><strong>Tactile Archival Prints:</strong> Ensure your package includes a handcrafted layflat leather or velvet photobook so your memories live beyond screens.</li>
+</ul>
+<h2>3. Booking Early for Peak Winter Season</h2>
+<p>In Sylhet, Sreemangal, and Dhaka, peak November–February wedding dates often book 4 to 8 months in advance. Use our live availability calendar on the <strong>Book Us</strong> page to lock your date with transparent pricing and custom add-ons like drone coverage or same-day edits.</p>
+        `.trim(),
+        coverImageUrl: SEEDED_MEDIA.heroMandap,
+        authorName: 'PK Photography Editorial',
+        tags: ['Wedding Planning', 'Cinematography', 'Packages', 'বাংলা'],
+        metaTitle: 'How to Choose Your Wedding Photography & Cinematography Package — PK Photography',
+        metaDescription:
+          'Learn how Bangladeshi couples choose the right wedding photography crew size, 4K cinematography deliverables, and BDT package tiers.',
+        ogImageUrl: SEEDED_MEDIA.heroMandap,
+        viewCount: 31,
+      },
+    ];
+
+    for (const post of seededPosts) {
+      await db.execute(
+        `INSERT INTO blog_posts
+          (title, title_bn, slug, excerpt, content_html, cover_image_url, author_name, tags_json, meta_title, meta_description, og_image_url, is_published, published_at, view_count, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`,
+        [
+          post.title,
+          post.titleBn,
+          post.slug,
+          post.excerpt,
+          post.contentHtml,
+          post.coverImageUrl,
+          post.authorName,
+          JSON.stringify(post.tags),
+          post.metaTitle,
+          post.metaDescription,
+          post.ogImageUrl,
+          nowIso,
+          post.viewCount,
+          nowIso,
+        ]
+      );
+    }
+  }
+}
+
+export async function getDb(): Promise<DbClient> {
+  if (activeDb && initialized) {
+    return activeDb;
+  }
+
+  const useMysql = Boolean(process.env.DB_HOST && process.env.DB_NAME);
+  if (useMysql) {
+    try {
+      activeDb = await createMysqlClient();
+      console.log(
+        `[PK Photography DB] Connected to MySQL (${process.env.DB_HOST}/${process.env.DB_NAME})`
+      );
+    } catch (err) {
+      console.error('[PK Photography DB] MySQL connection failed, falling back to SQLite:', err);
+      activeDb = createSqliteClient();
+    }
+  } else {
+    activeDb = createSqliteClient();
+    console.log('[PK Photography DB] Running in local SQLite mode (data/pkphotography.db)');
+  }
+
+  await runMigrations(activeDb);
+  await seedInitialData(activeDb);
+  initialized = true;
+  return activeDb;
+}

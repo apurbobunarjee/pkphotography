@@ -1,0 +1,425 @@
+import { ArrowLeft, Calendar, Eye, Search, Tag, User } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import { ResilientImage } from '../components/ResilientImage';
+import { useSiteSettings } from '../context/SiteSettingsContext';
+import type { BlogPostRecord } from '../types/cms';
+
+function formatPublishedDate(raw: string | null): string {
+  if (!raw) return '';
+  const d = new Date(raw.replace(' ', 'T'));
+  if (Number.isNaN(d.getTime())) return raw.slice(0, 10);
+  return d.toLocaleDateString('en-US', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+}
+
+/* =========================================================
+   PUBLIC JOURNAL LISTING (/journal)
+   ========================================================= */
+export function JournalPage() {
+  const [posts, setPosts] = useState<BlogPostRecord[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [activeTag, setActiveTag] = useState<string>('all');
+  const [query, setQuery] = useState('');
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    fetch('/api/journal')
+      .then((r) => r.json())
+      .then((data) => {
+        if (!cancelled) setPosts(Array.isArray(data?.posts) ? data.posts : []);
+      })
+      .catch(() => {
+        if (!cancelled) setPosts([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const allTags = useMemo(() => {
+    const set = new Set<string>();
+    for (const p of posts) {
+      for (const t of p.tags) set.add(t);
+    }
+    return Array.from(set);
+  }, [posts]);
+
+  const filteredPosts = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return posts.filter((p) => {
+      if (activeTag !== 'all' && !p.tags.includes(activeTag)) return false;
+      if (!q) return true;
+      return (
+        p.title.toLowerCase().includes(q) ||
+        p.titleBn.toLowerCase().includes(q) ||
+        p.excerpt.toLowerCase().includes(q)
+      );
+    });
+  }, [posts, activeTag, query]);
+
+  return (
+    <div className="bg-white text-[#141414]">
+      {/* Dark Editorial Header */}
+      <section className="bg-[#101010] text-white border-b border-white/10">
+        <div className="max-w-[1160px] mx-auto px-4 sm:px-8 py-16 sm:py-20 space-y-4">
+          <p className="text-xs uppercase tracking-[0.26em] text-[#E9B949]">
+            PK Photography · Editorial Journal
+          </p>
+          <h1 className="font-serif-en text-4xl sm:text-5xl text-white">
+            Wedding Stories, Sreemangal Guides &amp; Craft Notes
+          </h1>
+          <p className="font-bn text-base text-white/75 max-w-2xl leading-relaxed">
+            শ্রীমঙ্গলের প্রি-ওয়েডিং লোকেশন, বিবাহের ফটোগ্রাফি ও সিনেমাটোগ্রাফি পরিকল্পনা এবং
+            আমাদের স্টুডিওর অভিজ্ঞতা নিয়ে বাংলা ও ইংরেজি আর্টিকেল।
+          </p>
+        </div>
+      </section>
+
+      {/* Filter & Search Bar */}
+      <section className="border-b border-[#E3E3DD] bg-[#F6F6F3]">
+        <div className="max-w-[1160px] mx-auto px-4 sm:px-8 py-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+            <button
+              type="button"
+              onClick={() => setActiveTag('all')}
+              className={`py-1 text-xs uppercase tracking-[0.16em] border-b-2 transition-colors cursor-pointer ${
+                activeTag === 'all'
+                  ? 'border-[#A97A1D] text-[#141414] font-semibold'
+                  : 'border-transparent text-[#5F5F5A] hover:text-[#141414]'
+              }`}
+            >
+              All Articles
+            </button>
+            {allTags.map((tag) => (
+              <button
+                key={tag}
+                type="button"
+                onClick={() => setActiveTag(tag)}
+                className={`py-1 text-xs tracking-wide border-b-2 transition-colors cursor-pointer ${
+                  activeTag === tag
+                    ? 'border-[#A97A1D] text-[#141414] font-semibold'
+                    : 'border-transparent text-[#5F5F5A] hover:text-[#141414]'
+                }`}
+              >
+                {tag}
+              </button>
+            ))}
+          </div>
+
+          <div className="relative w-full md:w-72">
+            <Search className="w-4 h-4 text-[#5F5F5A] absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search journal..."
+              className="w-full bg-white border border-[#E3E3DD] pl-9 pr-3 py-2 text-xs focus:outline-none focus:border-[#A97A1D]"
+            />
+          </div>
+        </div>
+      </section>
+
+      {/* Articles Grid */}
+      <section className="max-w-[1160px] mx-auto px-4 sm:px-8 py-14 sm:py-18">
+        {loading ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-10">
+            {[1, 2].map((n) => (
+              <div key={n} className="border border-[#E3E3DD] p-6 animate-pulse space-y-4">
+                <div className="aspect-[16/10] bg-[#F6F6F3]" />
+                <div className="h-6 bg-[#F6F6F3] w-3/4" />
+                <div className="h-4 bg-[#F6F6F3] w-full" />
+              </div>
+            ))}
+          </div>
+        ) : filteredPosts.length === 0 ? (
+          <div className="text-center py-20 border border-[#E3E3DD] bg-[#F6F6F3]">
+            <p className="font-serif-en text-2xl text-[#141414]">No matching journal articles</p>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTag('all');
+                setQuery('');
+              }}
+              className="mt-4 px-5 py-2.5 bg-[#101010] text-white text-xs uppercase tracking-[0.16em] hover:bg-[#A97A1D] cursor-pointer"
+            >
+              Reset Filter
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-10">
+            {filteredPosts.map((post) => (
+              <article
+                key={post.id}
+                className="border border-[#E3E3DD] bg-white flex flex-col justify-between group"
+              >
+                <div>
+                  <Link
+                    to={`/journal/${encodeURIComponent(post.slug)}`}
+                    className="block aspect-[16/10] bg-[#101010] overflow-hidden"
+                  >
+                    <ResilientImage
+                      src={post.coverImageUrl}
+                      alt={post.title}
+                      className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+                    />
+                  </Link>
+
+                  <div className="p-6 sm:p-8 space-y-3.5">
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#5F5F5A]">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Calendar className="w-3.5 h-3.5 text-[#A97A1D]" />
+                        {formatPublishedDate(post.publishedAt || post.createdAt)}
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <User className="w-3.5 h-3.5 text-[#A97A1D]" />
+                        {post.authorName}
+                      </span>
+                      <span className="inline-flex items-center gap-1 tabular-nums">
+                        <Eye className="w-3.5 h-3.5 text-[#A97A1D]" />
+                        {post.viewCount}
+                      </span>
+                    </div>
+
+                    <Link
+                      to={`/journal/${encodeURIComponent(post.slug)}`}
+                      className="block space-y-1.5"
+                    >
+                      <h2 className="font-serif-en text-2xl text-[#141414] group-hover:text-[#A97A1D] transition-colors leading-snug">
+                        {post.title}
+                      </h2>
+                      {post.titleBn && (
+                        <p className="font-bn text-sm text-[#5F5F5A]">{post.titleBn}</p>
+                      )}
+                    </Link>
+
+                    <p className="text-sm text-[#5F5F5A] leading-relaxed line-clamp-3">
+                      {post.excerpt}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="px-6 sm:px-8 pb-6 sm:pb-7 pt-3 border-t border-[#E3E3DD]/70 flex items-center justify-between gap-4">
+                  <div className="flex flex-wrap gap-2 text-[11px] text-[#5F5F5A]">
+                    {post.tags.slice(0, 3).map((t) => (
+                      <span key={t} className="inline-flex items-center gap-1">
+                        <Tag className="w-3 h-3 text-[#A97A1D]" />
+                        {t}
+                      </span>
+                    ))}
+                  </div>
+                  <Link
+                    to={`/journal/${encodeURIComponent(post.slug)}`}
+                    className="text-xs uppercase tracking-[0.18em] font-semibold text-[#141414] hover:text-[#A97A1D] transition-colors shrink-0"
+                  >
+                    Read Article →
+                  </Link>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
+
+/* =========================================================
+   PUBLIC JOURNAL ARTICLE READER (/journal/:slug)
+   ========================================================= */
+export function JournalPostPage() {
+  const { slug } = useParams<{ slug: string }>();
+  const { setPageSeoOverride } = useSiteSettings();
+  const [post, setPost] = useState<BlogPostRecord | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [notFound, setNotFound] = useState(false);
+
+  useEffect(() => {
+    if (!slug) return;
+    let cancelled = false;
+    setLoading(true);
+    setNotFound(false);
+
+    fetch(`/api/journal/${encodeURIComponent(slug)}`)
+      .then(async (res) => {
+        if (!res.ok) throw new Error('Not found');
+        const data = await res.json();
+        return data.post as BlogPostRecord;
+      })
+      .then((loaded) => {
+        if (cancelled) return;
+        setPost(loaded);
+        setPageSeoOverride({
+          title: loaded.metaTitle || `${loaded.title} — PK Photography Journal`,
+          description: loaded.metaDescription || loaded.excerpt,
+          ogTitle: loaded.metaTitle || loaded.title,
+          ogDescription: loaded.metaDescription || loaded.excerpt,
+          ogImageUrl: loaded.ogImageUrl || loaded.coverImageUrl,
+          ogType: 'article',
+          jsonLd: {
+            '@context': 'https://schema.org',
+            '@type': 'Article',
+            headline: loaded.title,
+            alternativeHeadline: loaded.titleBn || undefined,
+            description: loaded.metaDescription || loaded.excerpt,
+            image: loaded.coverImageUrl
+              ? `${window.location.origin}${loaded.coverImageUrl.startsWith('/') ? '' : '/'}${loaded.coverImageUrl}`
+              : undefined,
+            author: {
+              '@type': 'Person',
+              name: loaded.authorName,
+            },
+            publisher: {
+              '@type': 'Organization',
+              name: 'PK Photography',
+            },
+            datePublished: loaded.publishedAt || loaded.createdAt,
+            dateModified: loaded.updatedAt || loaded.publishedAt || loaded.createdAt,
+          },
+        });
+      })
+      .catch(() => {
+        if (!cancelled) setNotFound(true);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [slug, setPageSeoOverride]);
+
+  if (loading) {
+    return (
+      <div className="max-w-[820px] mx-auto px-4 sm:px-8 py-24 text-center text-sm text-[#5F5F5A]">
+        Loading article...
+      </div>
+    );
+  }
+
+  if (notFound || !post) {
+    return (
+      <div className="max-w-[760px] mx-auto px-4 sm:px-8 py-24 text-center space-y-4">
+        <h1 className="font-serif-en text-3xl text-[#141414]">Article Not Found</h1>
+        <p className="text-sm text-[#5F5F5A]">
+          This journal entry may have been unpublished or moved.
+        </p>
+        <Link
+          to="/journal"
+          className="inline-block mt-2 px-6 py-3 bg-[#101010] text-white text-xs uppercase tracking-[0.18em] hover:bg-[#A97A1D]"
+        >
+          Back to Journal
+        </Link>
+      </div>
+    );
+  }
+
+  return (
+    <article className="bg-white text-[#141414]">
+      <header className="bg-[#101010] text-white border-b border-white/10">
+        <div className="max-w-[880px] mx-auto px-4 sm:px-8 py-14 sm:py-18 space-y-5">
+          <Link
+            to="/journal"
+            className="inline-flex items-center gap-2 text-xs uppercase tracking-[0.2em] text-[#E9B949] hover:text-white transition-colors"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            PK Photography Journal
+          </Link>
+
+          <h1 className="font-serif-en text-3xl sm:text-5xl text-white leading-tight">
+            {post.title}
+          </h1>
+
+          {post.titleBn && (
+            <p className="font-bn text-lg sm:text-xl text-[#E9B949]/95 leading-relaxed">
+              {post.titleBn}
+            </p>
+          )}
+
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-white/70 pt-2">
+            <span className="inline-flex items-center gap-1.5">
+              <User className="w-3.5 h-3.5 text-[#E9B949]" />
+              {post.authorName}
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <Calendar className="w-3.5 h-3.5 text-[#E9B949]" />
+              {formatPublishedDate(post.publishedAt || post.createdAt)}
+            </span>
+            <span className="inline-flex items-center gap-1.5 tabular-nums">
+              <Eye className="w-3.5 h-3.5 text-[#E9B949]" />
+              {post.viewCount} views
+            </span>
+          </div>
+        </div>
+      </header>
+
+      {post.coverImageUrl && (
+        <div className="max-w-[960px] mx-auto px-4 sm:px-8 -mt-8 sm:-mt-10 relative z-10">
+          <div className="aspect-[16/9] bg-[#101010] border border-[#E3E3DD] overflow-hidden shadow-sm">
+            <ResilientImage
+              src={post.coverImageUrl}
+              alt={post.title}
+              className="w-full h-full object-cover"
+              loading="eager"
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Sanitized Bilingual Editorial Body */}
+      <div className="max-w-[780px] mx-auto px-4 sm:px-8 py-12 sm:py-16">
+        <div
+          className="font-bn text-base sm:text-[17px] leading-[1.9] text-[#222220] space-y-5
+            [&_h2]:font-serif-en [&_h2]:text-2xl [&_h2]:text-[#141414] [&_h2]:pt-6 [&_h2]:pb-1 [&_h2]:border-b [&_h2]:border-[#E3E3DD]
+            [&_h3]:font-serif-en [&_h3]:text-xl [&_h3]:text-[#141414] [&_h3]:pt-4
+            [&_ul]:list-disc [&_ul]:pl-6 [&_ul]:space-y-2
+            [&_ol]:list-decimal [&_ol]:pl-6 [&_ol]:space-y-2
+            [&_blockquote]:border-l-2 [&_blockquote]:border-[#A97A1D] [&_blockquote]:pl-5 [&_blockquote]:py-2 [&_blockquote]:italic [&_blockquote]:text-[#141414] [&_blockquote]:bg-[#F6F6F3]
+            [&_a]:text-[#A97A1D] [&_a]:underline [&_a:hover]:text-[#141414]
+            [&_img]:w-full [&_img]:border [&_img]:border-[#E3E3DD] [&_img]:my-6"
+          dangerouslySetInnerHTML={{ __html: post.contentHtml }}
+        />
+
+        {post.tags.length > 0 && (
+          <div className="mt-12 pt-6 border-t border-[#E3E3DD] flex flex-wrap items-center gap-3 text-xs text-[#5F5F5A]">
+            <span className="uppercase tracking-[0.16em] text-[#141414] font-semibold">Tags:</span>
+            {post.tags.map((tag) => (
+              <span
+                key={tag}
+                className="px-2.5 py-1 bg-[#F6F6F3] border border-[#E3E3DD] text-[#141414]"
+              >
+                {tag}
+              </span>
+            ))}
+          </div>
+        )}
+
+        {/* Studio CTA */}
+        <div className="mt-12 bg-[#101010] text-white p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
+          <div className="space-y-1.5">
+            <p className="text-[11px] uppercase tracking-[0.22em] text-[#E9B949]">
+              Reserve Your Wedding Dates
+            </p>
+            <h2 className="font-serif-en text-2xl text-white">
+              Planning a Wedding or Sreemangal Shoot?
+            </h2>
+          </div>
+          <Link
+            to="/book"
+            className="px-6 py-3 bg-[#E9B949] text-black text-xs uppercase tracking-[0.18em] font-semibold hover:bg-white transition-colors shrink-0 text-center"
+          >
+            Check Date Availability
+          </Link>
+        </div>
+      </div>
+    </article>
+  );
+}
