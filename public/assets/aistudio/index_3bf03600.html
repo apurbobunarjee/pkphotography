@@ -1,0 +1,2509 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="light" />
+<meta name="description" content="PK Photography — Wedding Photography & Cinematography in Bangladesh. Based in Sreemangal since 2016. Weddings, Gaye Holud, outdoor shoots, birthdays and corporate events." />
+<link rel="icon" href="data:," />
+<title>PK Photography — Wedding Photography & Cinematography, Bangladesh</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,500;0,700;0,800;0,900;1,500;1,600;1,700;1,800;1,900&family=Hind+Siliguri:wght@300;400;500;600;700&family=Noto+Sans+Bengali:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+<style>
+  :root{
+    --ink:#141414;
+    --black:#000000;
+    --paper:#ffffff;
+    --mist:#f6f6f3;
+    --line:#e3e3dd;
+    --muted:#5f5f5a;
+    --gold:#a97a1d;
+    --gold-soft:#f4ecd9;
+    --panel:#101010;
+    --header-h:72px;
+    --serif:"Playfair Display",serif;
+    --sans:"Hind Siliguri",system-ui,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  html,body{overflow-x:clip}
+  body{
+    margin:0;font-family:var(--sans);background:var(--paper);color:var(--ink);
+    line-height:1.65;padding-top:var(--header-h);
+    padding-bottom:max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px));
+  }
+  img{display:block;max-width:100%}
+  a{color:inherit}
+  button,input,textarea,select{font:inherit}
+  .wrap{width:min(1180px,100% - 40px);margin-inline:auto}
+  .wrap-narrow{width:min(820px,100% - 40px);margin-inline:auto}
+  .serif{font-family:var(--serif)}
+  .bn{font-family:"Noto Sans Bengali","Hind Siliguri",sans-serif}
+  .bn-year{font-family:"Noto Sans Bengali","Hind Siliguri",sans-serif;font-size:1.3em;font-weight:800;color:#000000;letter-spacing:.015em;line-height:1;white-space:nowrap;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+
+  /* ---------- Page switching ---------- */
+  [data-page]{display:none}
+  [data-page].active-page{display:block;animation:pageIn .55s cubic-bezier(.22,.85,.3,1) both}
+  @keyframes pageIn{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:translateY(0)}}
+
+  @media (prefers-reduced-motion: reduce){
+    [data-page].active-page{animation:none}
+  }
+
+  /* ---------- Header : fixed black bar ---------- */
+  .topbar{
+    position:fixed;inset:0 0 auto 0;z-index:70;height:var(--header-h);
+    background:var(--black);color:#fff;
+  }
+  .topbar-in{
+    height:100%;width:min(1400px,100% - 32px);margin-inline:auto;
+    display:flex;align-items:center;gap:14px;
+  }
+  .brand{display:flex;align-items:center;text-decoration:none;min-height:48px}
+  .brand-logo{height:54px;width:auto;filter:invert(1)}
+  .top-actions{margin-left:auto;display:flex;align-items:center;gap:4px}
+  .top-actions a{
+    width:42px;height:42px;display:inline-grid;place-items:center;border-radius:50%;
+    color:#fff;text-decoration:none;
+  }
+  .top-actions a:hover{color:#e8c877}
+  .top-actions svg{width:19px;height:19px;fill:currentColor}
+  .top-actions svg.stroke-icon{fill:none}
+  .burger{
+    width:46px;height:46px;margin-left:6px;background:none;border:none;cursor:pointer;
+    display:grid;place-items:center;color:#fff;
+  }
+  .burger svg{width:27px;height:27px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round}
+  .burger:hover{color:#e8c877}
+
+  /* ---------- Slide-in menu panel ---------- */
+  .menu-overlay{
+    position:fixed;inset:0;z-index:78;background:rgba(0,0,0,.55);
+    opacity:0;pointer-events:none;transition:opacity .35s ease;
+  }
+  .menu-overlay.open{opacity:1;pointer-events:auto}
+  .menu-panel{
+    position:fixed;top:0;right:0;bottom:0;z-index:80;width:min(430px,94vw);
+    background:var(--panel);color:#f2efe6;
+    transform:translateX(105%);
+    transition:transform .55s cubic-bezier(.22,.85,.3,1);
+    display:none;flex-direction:column;padding:26px 38px 34px;overflow-y:auto;
+  }
+  .menu-panel.shown{display:flex}
+  .menu-panel.open{transform:translateX(0)}
+  /* Menu contents glide in one after another while the panel slides */
+  @keyframes menuItemIn{
+    from{opacity:0;transform:translateX(30px)}
+    to{opacity:1;transform:translateX(0)}
+  }
+  @keyframes menuXIn{
+    from{opacity:0;transform:translateX(30px) rotate(-90deg)}
+    to{opacity:1;transform:translateX(0) rotate(0deg)}
+  }
+  .menu-panel.open .menu-x{animation:menuXIn .5s cubic-bezier(.22,.85,.3,1) .1s both}
+  .menu-panel.open nav > *{animation:menuItemIn .5s cubic-bezier(.22,.85,.3,1) both}
+  .menu-panel.open nav > *:nth-child(1){animation-delay:.14s}
+  .menu-panel.open nav > *:nth-child(2){animation-delay:.19s}
+  .menu-panel.open nav > *:nth-child(3){animation-delay:.24s}
+  .menu-panel.open nav > *:nth-child(4){animation-delay:.29s}
+  .menu-panel.open nav > *:nth-child(5){animation-delay:.34s}
+  .menu-panel.open nav > *:nth-child(6){animation-delay:.39s}
+  .menu-panel.open nav > *:nth-child(7){animation-delay:.44s}
+  .menu-panel.open nav > *:nth-child(8){animation-delay:.49s}
+  .menu-panel.open nav > *:nth-child(9){animation-delay:.53s}
+  .menu-panel.open nav > *:nth-child(10){animation-delay:.57s}
+  .menu-panel.open nav > *:nth-child(11){animation-delay:.61s}
+  .menu-panel.open .menu-foot{animation:menuItemIn .5s cubic-bezier(.22,.85,.3,1) .68s both}
+  @media (prefers-reduced-motion: reduce){
+    .menu-panel,.menu-overlay{transition:none}
+    .menu-panel.open .menu-x,.menu-panel.open nav > *,.menu-panel.open .menu-foot{animation:none}
+  }
+  .menu-x{
+    align-self:flex-end;width:48px;height:48px;border-radius:50%;flex:none;
+    border:1px solid rgba(255,255,255,.5);background:none;color:#fff;cursor:pointer;
+    font-size:1.15rem;display:grid;place-items:center;
+  }
+  .menu-x:hover{border-color:#e8c877;color:#e8c877}
+  .menu-panel nav{margin-top:16px;display:flex;flex-direction:column}
+  .menu-panel nav a{
+    font-family:var(--serif);font-size:1.65rem;font-weight:600;color:#f2efe6;
+    text-decoration:none;padding:9px 2px;min-height:52px;display:flex;align-items:center;justify-content:center;text-align:center;gap:16px;
+  }
+  /* Hover: a long line grows out on BOTH sides of the page name (like chitrogolpo.com) */
+  .menu-panel nav a::before,
+  .menu-panel nav a::after{
+    content:"";flex:1 1 0;height:2px;min-width:0;
+    background:linear-gradient(90deg,rgba(232,200,119,0),#e8c877);
+    opacity:0;transform:scaleX(0);
+    transition:transform .45s cubic-bezier(.22,.85,.3,1),opacity .3s ease;
+  }
+  .menu-panel nav a::before{transform-origin:right center}
+  .menu-panel nav a::after{
+    transform-origin:left center;
+    background:linear-gradient(90deg,#e8c877,rgba(232,200,119,0));
+  }
+  .menu-panel nav a:hover,.menu-panel nav a:focus-visible{color:#e8c877}
+  .menu-panel nav a:hover::before,.menu-panel nav a:hover::after,
+  .menu-panel nav a:focus-visible::before,.menu-panel nav a:focus-visible::after{
+    opacity:1;transform:scaleX(1);
+  }
+  .menu-panel nav a.active{color:#e8c877}
+  .menu-divider{border:none;border-top:1px solid rgba(255,255,255,.16);margin:16px 0 6px}
+  .menu-panel nav a.small{font-size:1.15rem;padding:6px 2px;min-height:44px;color:#cfcaba;gap:12px}
+  .menu-panel nav a.small::before,.menu-panel nav a.small::after{height:1px}
+  @media (prefers-reduced-motion: reduce){
+    .menu-panel nav a::before,.menu-panel nav a::after{transition:none}
+  }
+  .menu-foot{margin-top:auto;padding-top:26px;color:#9d9a8e;font-size:.9rem}
+  .menu-foot a{color:#e8c877;text-decoration:none;font-weight:600}
+
+  /* ---------- Hero overlay : fixed text on top of photos ---------- */
+  .hero-overlay{
+    position:absolute;inset:0;z-index:4;
+    display:flex;align-items:center;
+    background:linear-gradient(90deg,rgba(0,0,0,.78) 0%,rgba(0,0,0,.62) 36%,rgba(0,0,0,.28) 62%,rgba(0,0,0,0) 88%),
+               linear-gradient(0deg,rgba(0,0,0,.38) 0%,rgba(0,0,0,0) 42%);
+    pointer-events:none;
+  }
+  .hero-overlay-in{
+    max-width:680px;text-align:left;
+    padding:24px 24px 24px clamp(22px,6vw,76px);
+  }
+  .hero-eyebrow{
+    margin:0 0 14px;color:#e9b949;
+    font-size:clamp(.68rem,1.6vw,.86rem);font-weight:700;
+    letter-spacing:.22em;text-transform:uppercase;line-height:1.5;
+  }
+  .hero-title{
+    font-family:var(--serif);font-weight:800;color:#fff;
+    font-size:clamp(2.15rem,5.6vw,4.35rem);line-height:1.06;
+    margin:0 0 22px;max-width:13ch;text-wrap:balance;
+    text-shadow:0 2px 18px rgba(0,0,0,.35);
+  }
+  .book-pill{
+    display:inline-flex;align-items:center;justify-content:center;gap:10px;
+    background:#e9b949;color:#000;text-decoration:none;
+    font-weight:700;font-size:clamp(.98rem,2.6vw,1.12rem);line-height:1.2;
+    padding:14px 28px;border-radius:999px;min-height:54px;
+    box-shadow:0 6px 18px rgba(0,0,0,.28);
+    white-space:nowrap;max-width:100%;
+    pointer-events:auto;
+  }
+  .book-pill:hover{background:#dcab2e;color:#000}
+  .book-pill svg{width:20px;height:20px;fill:#000;flex:none}
+  @media (max-width:760px){
+    .hero-overlay{
+      align-items:flex-end;
+      background:linear-gradient(0deg,rgba(0,0,0,.82) 0%,rgba(0,0,0,.58) 46%,rgba(0,0,0,.12) 78%,rgba(0,0,0,0) 100%),
+                 linear-gradient(90deg,rgba(0,0,0,.45) 0%,rgba(0,0,0,0) 75%);
+    }
+    .hero-overlay-in{padding:20px 20px 34px 20px;max-width:100%}
+    .hero-eyebrow{letter-spacing:.18em;margin-bottom:10px}
+    .hero-title{font-size:clamp(2rem,9vw,2.9rem);margin-bottom:18px;max-width:16ch}
+  }
+  @media (max-width:420px){
+    .book-pill{padding:13px 20px;gap:8px}
+    .book-pill svg{width:18px;height:18px}
+  }
+
+  /* ---------- Hero : 3-photo carousel ---------- */
+  .hero{position:relative;background:#0a0a0a;overflow:hidden}
+  .hero-viewport{position:relative;height:calc(100svh - var(--header-h));max-height:920px;min-height:400px;overflow:hidden}
+  .hero-track{display:flex;height:100%;will-change:transform}
+  .hslide{flex:0 0 48%;height:100%;padding:0 2px}
+  .hslide img{width:100%;height:100%;object-fit:cover}
+  .hslide.portrait img{object-position:center 28%}
+  @media (max-width:760px){
+    .hslide{flex-basis:84%}
+    .hero-viewport{height:74svh;min-height:360px}
+    .h-lake img{object-position:84% 80%}
+    .h-rail img{object-position:76% 48%}
+    .h-bride img{object-position:50% 62%}
+    .h-veil img{object-position:16% 45%}
+  }
+  .hero-arrow{
+    position:absolute;top:50%;transform:translateY(-50%);z-index:5;
+    width:46px;height:52px;border:none;border-radius:3px;cursor:pointer;
+    background:rgba(0,0,0,.48);color:#fff;display:grid;place-items:center;
+  }
+  .hero-arrow:hover{background:rgba(0,0,0,.75);color:#e8c877}
+  .hero-arrow svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+  .hero-arrow.prev{left:0;border-radius:0 3px 3px 0}
+  .hero-arrow.next{right:0;border-radius:3px 0 0 3px}
+  .hero-dots{background:var(--paper);display:flex;justify-content:center;gap:9px;padding:16px 0 4px}
+  .hero-dots button{
+    width:34px;height:34px;border:none;background:none;cursor:pointer;display:grid;place-items:center;padding:0;
+  }
+  .hero-dots button::after{content:"";width:9px;height:9px;border-radius:50%;background:#c9c9c2;transition:.3s}
+  .hero-dots button.active::after{background:#141414;transform:scale(1.25)}
+
+  /* ---------- Intro ---------- */
+  .intro{padding:58px 0 6px;text-align:center}
+  .intro .intro-logo{margin:0 auto 20px;width:76px;height:auto}
+  .intro .top-line{font-size:1.02rem;font-weight:600;letter-spacing:.05em;color:var(--ink);margin:0 0 8px}
+  .intro h1{font-family:var(--serif);font-weight:800;font-size:clamp(2rem,4.8vw,3.15rem);line-height:1.15;margin:0 0 10px}
+  .intro .tagline{font-family:var(--serif);font-style:italic;font-size:clamp(1.15rem,2.6vw,1.5rem);color:var(--gold);margin:0 0 20px}
+  .intro p.body{max-width:68ch;margin:0 auto;font-size:1.06rem;color:#33322e;font-weight:300}
+  .intro p.body b{font-weight:600}
+
+  /* ---------- Section headings ---------- */
+  .sec-title{font-family:var(--serif);font-weight:800;text-align:center;font-size:clamp(1.9rem,4vw,2.6rem);margin:0 0 8px;line-height:1.15}
+  .sec-title-sans{font-family:var(--sans);font-weight:700;text-transform:uppercase;letter-spacing:.04em;text-align:center;font-size:clamp(1.7rem,3.8vw,2.5rem);margin:0 0 10px;line-height:1.2}
+  .sec-intro{text-align:center;color:var(--muted);max-width:64ch;margin:0 auto;font-weight:300;font-size:1.03rem}
+  section.page-sec{padding:64px 0 76px}
+
+  /* ---------- Featured stories ---------- */
+  .stories-sec{padding:56px 0 84px}
+  .story-grid{display:grid;grid-template-columns:1fr 1fr;gap:34px 30px;width:min(1060px,100% - 40px);margin:40px auto 0}
+  @media (max-width:680px){ .story-grid{grid-template-columns:1fr} }
+  .story-card{margin:0}
+  .story-card a.ph{display:block;overflow:hidden;background:var(--mist)}
+  .story-card img{width:100%;aspect-ratio:3/2;object-fit:cover;transition:transform .6s ease}
+  .story-card a.ph:hover img{transform:scale(1.035)}
+  .story-card figcaption{text-align:center;padding-top:14px}
+  .story-card .st-title{
+    font-family:var(--serif);font-size:1.22rem;font-weight:700;color:var(--ink);
+    text-decoration:none;display:inline-block;padding:4px 6px;min-height:40px;
+  }
+  .story-card .st-title:hover{color:var(--gold)}
+  .story-card .st-title .bn{font-weight:600}
+  .story-card .st-sub{display:block;color:var(--muted);font-size:.92rem;font-weight:300}
+
+  /* ---------- Story page ---------- */
+  .story-banner{background:#0b0b0b;color:#fff;text-align:center;padding:84px 20px 72px}
+  .story-banner .sb-cat{color:#e8c877;letter-spacing:.24em;text-transform:uppercase;font-size:.78rem;font-weight:600;margin:0 0 14px}
+  .story-banner h1{font-family:var(--serif);font-weight:800;font-size:clamp(2.3rem,6vw,4.1rem);margin:0;line-height:1.12}
+  .story-banner .sb-couple{color:#cfcaba;margin:14px 0 0;font-size:1.05rem;font-weight:300}
+  .story-photos{width:min(880px,100% - 40px);margin:0 auto;padding:54px 0 10px}
+  .story-photos figure{margin:0 0 44px}
+  .story-photos img{width:100%;height:auto}
+  .story-photos figcaption{text-align:center;color:var(--muted);font-weight:300;margin-top:12px;font-size:.98rem}
+  /* Album page (e.g. Shawon & jui full story) — photo grid like the reference
+     site's album pages; tapping a photo opens the full-screen lightbox. */
+  .story-photos.album{
+    width:min(1180px,100% - 32px);padding-top:44px;
+    display:grid;grid-template-columns:repeat(3,1fr);gap:12px;
+  }
+  @media (max-width:680px){ .story-photos.album{grid-template-columns:1fr 1fr;gap:9px} }
+  .story-photos.album figure{margin:0}
+  .story-photos.album button{
+    display:block;width:100%;border:none;padding:0;background:var(--mist);
+    cursor:pointer;overflow:hidden;
+  }
+  .story-photos.album img{width:100%;aspect-ratio:3/4;object-fit:cover;transition:transform .55s ease}
+  .story-photos.album button:hover img,.story-photos.album button:focus-visible img{transform:scale(1.04)}
+  .album-hint{text-align:center;color:var(--muted);font-weight:300;margin:0;padding:30px 20px 0;font-size:.98rem}
+  /* Sub-albums (Amio Wedding Story, Plabon Wedding Story) — two album cards
+     in the same style as the Featured Stories grid. A sub-album with no
+     photos yet would show the empty coming-soon cover below. */
+  .story-photos.subalbums{
+    width:min(1060px,100% - 40px);padding-top:44px;
+    display:grid;grid-template-columns:1fr 1fr;gap:34px 30px;
+  }
+  @media (max-width:680px){ .story-photos.subalbums{grid-template-columns:1fr} }
+  .story-photos.subalbums figure{margin:0}
+  .story-card a.ph .empty-cover{
+    aspect-ratio:3/2;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;
+    background:#0b0b0b;color:#e8c877;text-align:center;padding:20px;
+    box-shadow:inset 0 0 0 1px rgba(232,200,119,.45), inset 0 0 0 10px #0b0b0b, inset 0 0 0 11px rgba(232,200,119,.35);
+  }
+  .empty-cover .ec-name{font-family:var(--serif);font-size:1.6rem;font-weight:800;color:#fff}
+  .empty-cover .ec-soon{letter-spacing:.24em;text-transform:uppercase;font-size:.75rem;font-weight:600}
+  .album-back{text-align:left;margin:0;padding:26px 16px 0}
+  .album-back a{font-family:var(--serif);font-weight:700;text-decoration:none;color:var(--ink);padding:8px 6px 8px 0;min-height:44px;display:inline-flex;align-items:center}
+  .album-back a:hover{color:var(--gold)}
+  .album-empty{text-align:center;color:var(--muted);font-weight:300;font-size:1.05rem;padding:70px 20px 30px;margin:0}
+  .story-nav{
+    width:min(880px,100% - 40px);margin:6px auto 0;padding:26px 0 8px;
+    border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;
+  }
+  .story-nav a{font-family:var(--serif);font-weight:700;font-size:1.05rem;text-decoration:none;color:var(--ink);padding:8px 2px;min-height:44px;display:inline-flex;align-items:center}
+  .story-nav a:hover{color:var(--gold)}
+  .story-book{text-align:center;padding:26px 0 84px}
+  .btn-outline{
+    display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:50px;
+    padding:12px 30px;border:1.5px solid var(--ink);border-radius:3px;background:transparent;
+    color:var(--ink);text-decoration:none;font-weight:600;font-size:1rem;cursor:pointer;
+  }
+  .btn-outline:hover{background:var(--ink);color:#fff}
+  .btn-solid{
+    display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:50px;
+    padding:12px 30px;border:1.5px solid var(--ink);border-radius:3px;background:var(--ink);
+    color:#fff;text-decoration:none;font-weight:600;font-size:1rem;cursor:pointer;
+  }
+  .btn-solid:hover{background:#000;border-color:#000}
+</style>
+</head>
+<body>
+
+<!-- ================= HEADER ================= -->
+<header class="topbar">
+  <div class="topbar-in">
+    <a class="brand" href="#home" aria-label="PK Photography — home">
+      <img class="brand-logo" src="uploads/img_001.png" alt="PK Photography logo — পিকে ফটোগ্রাফি" />
+    </a>
+    <div class="top-actions">
+      <a href="https://www.facebook.com/pkphotography2016/" target="_blank" rel="noopener" aria-label="PK Photography on Facebook"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13.5 21v-7h2.4l.4-3h-2.8V9.1c0-.9.3-1.5 1.6-1.5h1.3V4.9c-.3 0-1.1-.1-2-.1-2 0-3.4 1.2-3.4 3.5V11H8.5v3H11v7h2.5Z"/></svg></a>
+      <a href="https://www.instagram.com/pkphotographybd/" target="_blank" rel="noopener" aria-label="PK Photography on Instagram"><svg class="stroke-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.3" cy="6.7" r="1.15" fill="currentColor" stroke="none"/></svg></a>
+      <a href="https://www.youtube.com/@pkphotography-qg1mp" target="_blank" rel="noopener" aria-label="PK Photography on YouTube"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21.6 7.2a2.5 2.5 0 0 0-1.8-1.8C18.2 5 12 5 12 5s-6.2 0-7.8.4A2.5 2.5 0 0 0 2.4 7.2 26 26 0 0 0 2 12a26 26 0 0 0 .4 4.8 2.5 2.5 0 0 0 1.8 1.8c1.6.4 7.8.4 7.8.4s6.2 0 7.8-.4a2.5 2.5 0 0 0 1.8-1.8A26 26 0 0 0 22 12a26 26 0 0 0-.4-4.8ZM10 15.2V8.8L15.5 12Z"/></svg></a>
+      <button class="burger" id="menuOpen" aria-label="Open menu" aria-haspopup="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
+    </div>
+  </div>
+</header>
+
+<!-- ================= SLIDE-IN MENU ================= -->
+<div class="menu-overlay" id="menuOverlay"></div>
+<aside class="menu-panel" id="menuPanel" aria-label="Site menu">
+  <button class="menu-x" id="menuClose" aria-label="Close menu">✕</button>
+  <nav id="menuNav">
+    <a href="#home" data-route="home">Home</a>
+    <a href="#about" data-route="about">About</a>
+    <a href="#packages" data-route="packages">Packages</a>
+    <!-- Sample Works menu link temporarily removed at the owner's request (Dec 2026) — page content is kept hidden below for easy restore. To restore: uncomment the next line, uncomment the footer link, and re-add "works" to the PAGES list in the script.
+    <a href="#works" data-route="works">Sample Works</a>
+    -->
+    <a href="#book" data-route="book">Book Us</a>
+    <a href="#why" data-route="why">Why Us</a>
+    <a href="#career" data-route="career">Career</a>
+    <hr class="menu-divider" />
+    <a href="#stories" class="small">Stories</a>
+    <a href="#services" class="small">Services</a>
+    <a href="#owners" class="small">Owners</a>
+  </nav>
+  <div class="menu-foot">PK Photography · Sreemangal, Bangladesh<br />Call us — <a href="tel:+8801617666229">01617-666229</a></div>
+</aside>
+
+<!-- ================= HOME ================= -->
+<div data-page="home">
+  <section class="hero" aria-label="PK Photography photo carousel">
+    <div class="hero-viewport" id="heroViewport">
+      <div class="hero-track" id="heroTrack">
+        <div class="hslide h-lake"><img src="uploads/img_002.jpg" alt="Bride in a red and white saree with a mukut, sitting by the lake. Photograph by the PK Photography team" fetchpriority="high" /></div>
+        <div class="hslide h-rail"><img src="uploads/img_003.jpg" alt="Couple holding hands on a railway track in a green forest. Photograph by the PK Photography team" loading="lazy" /></div>
+        <div class="hslide portrait"><img src="uploads/img_004.jpg" alt="Couple silhouetted against a large orange sun. Photograph by the PK Photography team" loading="lazy" /></div>
+        <div class="hslide h-bride"><img src="uploads/img_005.jpg" alt="Bride close-up with gold jewellery and a red saree, eyes closed. Photograph by the PK Photography team" loading="lazy" /></div>
+        <div class="hslide h-veil"><img src="uploads/img_006.jpg" alt="Couple in a forest with the bride's red veil flying in the wind. Photograph by the PK Photography team" loading="lazy" /></div>
+      </div>
+      <div class="hero-overlay">
+        <div class="hero-overlay-in">
+          <p class="hero-eyebrow">Wedding Photography &amp; Cinematography - Bangladesh</p>
+          <h2 class="hero-title">Others Capture Images, We Capture Emotions</h2>
+          <a class="book-pill" href="tel:01617666229" aria-label="Book your date — call 01617-666229"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z"/></svg><span>Book Your date — 01617-666229</span></a>
+        </div>
+      </div>
+      <button class="hero-arrow prev" id="heroPrev" aria-label="Previous photo"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <button class="hero-arrow next" id="heroNext" aria-label="Next photo"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+    </div>
+    <div class="hero-dots" id="heroDots" role="tablist" aria-label="Carousel photos"></div>
+  </section>
+
+  <div class="intro wrap-narrow">
+    <img class="intro-logo" src="uploads/img_001.png" alt="PK Photography logo — পিকে ফটোগ্রাফি" />
+    <p class="top-line">Wedding Photography &amp; Cinematography - Bangladesh</p>
+    <h1>PK Photography <span class="bn">পিকে ফটোগ্রাফি</span></h1>
+    <p class="tagline">Others Capture Images, We Capture Emotions</p>
+    <p class="body">Welcome to PK Photography, a wedding photography &amp; cinematography company from <b>Sreemangal, Bangladesh</b>. Since <b>2016</b>, our team has been telling the stories of weddings and celebrations — from the tea gardens of Sreemangal to wedding halls across the country. We believe every wedding is unique, and we tell that story honestly through our photographs and films, so the moments you live once can be treasured for a lifetime.</p>
+  </div>
+
+  <section class="stories-sec" id="featured">
+    <h2 class="sec-title">Featured Stories</h2>
+    <p class="sec-intro">Real weddings and celebrations, photographed by our own team.</p>
+    <div class="story-grid" id="storyGrid"></div>
+  </section>
+</div>
+
+<!-- ================= STORY PAGE (filled by JS) ================= -->
+<div data-page="story">
+  <div class="story-banner">
+    <p class="sb-cat" id="sbCat"></p>
+    <h1 id="sbTitle"></h1>
+    <p class="sb-couple" id="sbCouple"></p>
+  </div>
+  <p class="album-back" id="albumBack" hidden><a id="albumBackLink" href="#stories">← Featured Stories</a></p>
+  <p class="album-hint" id="albumHint" hidden>Tap any photo to view it full screen.</p>
+  <div class="story-photos" id="storyPhotos"></div>
+  <nav class="story-nav" aria-label="More stories">
+    <a href="#" id="storyPrev"></a>
+    <a href="#" id="storyNext"></a>
+  </nav>
+  <div class="story-book">
+    <a class="btn-outline" href="#book">Book us now!</a>
+  </div>
+</div>
+
+<style>
+  /* ---------- About ---------- */
+  .caps-label{text-align:center;color:#8a8a84;letter-spacing:.3em;text-transform:uppercase;font-size:.8rem;font-weight:600;margin:0 0 6px}
+  .about-welcome{font-family:var(--sans);text-align:center;color:var(--ink);font-weight:700;font-size:clamp(1.65rem,4vw,2.25rem);line-height:1.35;margin:22px 0 20px}
+  .about-copy{text-align:center}
+  .about-copy p{color:#33322e;font-weight:400;font-size:1.07rem;line-height:1.9;margin:0 0 18px}
+  .about-copy p.about-tagline{font-family:var(--serif);font-style:normal;font-weight:900;color:#141414;font-size:clamp(1.5rem,5vw,1.85rem);line-height:1.4;letter-spacing:.01em;margin-top:30px;margin-bottom:12px;-webkit-text-stroke:.45px #141414}
+  .about-copy p.about-tagline strong{font-weight:900}
+  .about-copy p.about-meta{color:var(--muted);font-weight:600;font-size:.98rem;letter-spacing:.02em;margin-bottom:0}
+  .people-grid{display:grid;grid-template-columns:1fr 1fr;gap:30px;max-width:760px;margin:38px auto 0}
+  @media (max-width:620px){ .people-grid{grid-template-columns:1fr} }
+  .person{text-align:center;padding:10px 6px 4px}
+  .person img{width:212px;height:212px;border-radius:50%;object-fit:cover;object-position:top center;margin:0 auto 18px;box-shadow:0 10px 30px rgba(0,0,0,.14)}
+  .person h3{font-family:var(--serif);font-size:1.5rem;font-weight:800;margin:0 0 2px;line-height:1.2}
+  .person .role{color:var(--gold);font-weight:600;letter-spacing:.12em;text-transform:uppercase;font-size:.78rem;margin:0 0 14px}
+  .fb-btn{
+    display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:10px 20px;border-radius:999px;
+    background:var(--ink);color:#fff;text-decoration:none;font-weight:600;font-size:.93rem;
+  }
+  .fb-btn:hover{background:#000;color:#e8c877}
+  .fb-btn svg{width:15px;height:15px;fill:currentColor}
+  .team-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:22px;max-width:1020px;margin:34px auto 0}
+  @media (max-width:860px){ .team-grid{grid-template-columns:repeat(2,1fr)} }
+  .team-grid .person img{width:168px;height:168px}
+  .team-grid .person h3{font-size:1.18rem}
+  /* Empty team slots — hidden from public view. Visitors must not see empty
+     "Add Team Member" placeholders. To publish a real member later, replace a
+     slot's markup with a real member card (without the .team-slot class) and
+     that card will be visible to everyone. */
+  .team-slot{display:none !important}
+  .team-slot .slot-photo{
+    width:168px;height:168px;border-radius:50%;border:2px dashed #c9c4b4;background:#fff;
+    display:grid;place-items:center;margin:0 auto 18px;color:#a39e8a;
+  }
+  .team-slot .slot-photo svg{width:52px;height:52px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+  .team-slot h3{color:#6f6a5a}
+  .team-slot .slot-num{color:var(--muted);font-size:.82rem;font-weight:600;letter-spacing:.14em;text-transform:uppercase;margin:2px 0 0}
+  .about-block{padding:64px 0 8px}
+  .about-block + .about-block{padding-top:44px}
+
+  /* ---------- Office block ---------- */
+  .office{text-align:center;padding:58px 0 6px}
+  .office h2{font-family:var(--serif);font-weight:800;font-size:clamp(1.7rem,3.4vw,2.2rem);margin:0 0 14px}
+  .office p{margin:0 auto 6px;color:#33322e;font-weight:300;max-width:56ch}
+  .office p b{font-weight:600}
+  .office a.inline{color:var(--ink);font-weight:600;text-decoration:none;border-bottom:1px solid var(--gold)}
+  .office .off-socials{display:flex;justify-content:center;gap:10px;margin:18px 0 6px}
+  .office .off-socials a{width:42px;height:42px;border-radius:50%;background:#4b4b48;color:#fff;display:inline-grid;place-items:center;text-decoration:none}
+  .office .off-socials a:hover{background:var(--ink)}
+  .office .off-socials svg{width:18px;height:18px;fill:currentColor}
+  .office .off-socials svg.stroke-icon{fill:none}
+  .directions-link{display:inline-flex;align-items:center;gap:7px;margin-top:12px;font-weight:600;color:var(--ink);text-decoration:none;border-bottom:2px solid var(--gold);padding:6px 2px;min-height:44px}
+  .directions-link svg{width:16px;height:16px;fill:currentColor}
+
+  /* ---------- Careers callout ---------- */
+  .career-callout{text-align:center;padding:64px 0 10px}
+  .career-callout h2{font-family:var(--serif);font-weight:800;font-size:clamp(1.8rem,3.6vw,2.4rem);margin:0 0 20px}
+
+  /* ---------- Packages ---------- */
+  .pkg-cards{display:grid;grid-template-columns:1fr 1fr;gap:30px;width:min(920px,100% - 40px);margin:44px auto 0}
+  @media (max-width:620px){ .pkg-cards{grid-template-columns:1fr} }
+  .pkg-card{margin:0}
+  .pkg-card a.ph{display:block;overflow:hidden;background:var(--mist)}
+  .pkg-card img{width:100%;aspect-ratio:3/2;object-fit:cover;transition:transform .6s ease}
+  .pkg-card a.ph:hover img{transform:scale(1.035)}
+  .pkg-card figcaption{text-align:center;padding-top:13px}
+  .pkg-card .pk-title{font-family:var(--serif);font-size:1.18rem;font-weight:700;text-decoration:none;color:var(--ink);display:inline-block;padding:4px 6px;min-height:40px}
+  .pkg-card .pk-title:hover{color:var(--gold)}
+
+  .tabs{display:flex;justify-content:center;flex-wrap:wrap;gap:8px;margin:34px auto 6px;padding:0 16px}
+  .tab-btn{
+    border:1px solid var(--line);background:var(--paper);color:var(--ink);border-radius:999px;
+    padding:9px 22px;min-height:46px;cursor:pointer;font-weight:600;font-size:.98rem;
+  }
+  .tab-btn:hover{border-color:var(--ink)}
+  .tab-btn.active{background:var(--ink);color:#fff;border-color:var(--ink)}
+  .plan-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:24px;width:min(1120px,100% - 40px);margin:30px auto 0}
+  @media (max-width:920px){ .plan-grid{grid-template-columns:1fr 1fr} }
+  @media (max-width:600px){ .plan-grid{grid-template-columns:1fr} }
+  .plan{
+    border:1px solid var(--line);border-radius:6px;padding:32px 24px 28px;text-align:center;
+    display:flex;flex-direction:column;background:var(--paper);
+  }
+  .plan h3{font-family:var(--serif);font-size:1.32rem;font-weight:800;margin:0 0 6px;line-height:1.25}
+  .plan .price{color:var(--gold);font-weight:700;letter-spacing:.06em;margin:0 0 18px;font-size:1rem}
+  .plan ul{list-style:none;margin:0 0 24px;padding:0;color:#3c3b36;font-weight:300}
+  .plan ul li{padding:5px 0;border-bottom:1px dashed var(--line)}
+  .plan ul li:last-child{border-bottom:none}
+  .plan .btn-outline{margin-top:auto;align-self:center;min-height:46px;padding:10px 26px}
+  .back-row{text-align:left;padding:0 16px}
+  .back-link{display:inline-flex;align-items:center;gap:7px;font-weight:600;text-decoration:none;color:var(--ink);padding:8px 2px;min-height:44px}
+  .back-link:hover{color:var(--gold)}
+
+  /* ---------- Details modal ---------- */
+  .modal-overlay{
+    position:fixed;inset:0;z-index:90;background:rgba(8,8,8,.62);
+    display:none;align-items:center;justify-content:center;padding:18px;
+  }
+  .modal-overlay.open{display:flex}
+  .modal{
+    background:#fff;width:min(660px,100%);max-height:88svh;overflow-y:auto;border-radius:8px;
+    padding:38px 38px 34px;position:relative;box-shadow:0 30px 80px rgba(0,0,0,.4);
+  }
+  @media (max-width:560px){ .modal{padding:32px 22px 28px} }
+  .modal-x{
+    position:absolute;top:14px;right:14px;width:44px;height:44px;border-radius:50%;
+    border:1.5px solid var(--ink);background:#fff;color:var(--ink);cursor:pointer;font-size:1.05rem;
+    display:grid;place-items:center;
+  }
+  .modal-x:hover{background:var(--ink);color:#fff}
+  .modal h3{font-family:var(--serif);font-size:1.6rem;font-weight:800;margin:0 30px 2px 0;line-height:1.25}
+  .modal .m-price{color:var(--gold);font-weight:700;margin:0 0 8px}
+  .modal h4{font-family:var(--serif);font-size:1.12rem;font-weight:700;margin:24px 0 6px}
+  .modal ul{margin:0;padding-left:20px;color:#3c3b36;font-weight:300}
+  .modal ul li{padding:2px 0}
+  .modal .m-book{margin-top:30px;text-align:center}
+
+  /* ---------- Sample works ---------- */
+  .works-sub{font-family:var(--serif);font-weight:800;font-size:clamp(1.5rem,3vw,2rem);text-align:center;margin:52px 0 4px}
+  .photo-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;width:min(1120px,100% - 40px);margin:28px auto 0}
+  @media (max-width:820px){ .photo-grid{grid-template-columns:1fr 1fr} }
+  @media (max-width:480px){ .photo-grid{grid-template-columns:1fr} }
+  .photo-grid button{border:none;padding:0;background:var(--mist);cursor:pointer;overflow:hidden;display:block;width:100%}
+  .photo-grid img{width:100%;aspect-ratio:3/2;object-fit:cover;transition:transform .5s ease}
+  .photo-grid button:hover img{transform:scale(1.04)}
+  .films-note{text-align:center;color:var(--muted);font-weight:300;max-width:60ch;margin:22px auto 0;padding:0 20px}
+  .films-note a{color:var(--ink);font-weight:600}
+
+  /* ---------- Lightbox ---------- */
+  .lightbox{position:fixed;inset:0;z-index:95;background:rgba(4,4,4,.97);display:none;flex-direction:column}
+  .lightbox.open{display:flex}
+  .lb-watermark{
+    position:absolute;top:16px;right:18px;z-index:3;display:flex;align-items:center;gap:9px;
+    color:rgba(255,255,255,.85);font-family:var(--serif);font-weight:700;font-size:.95rem;letter-spacing:.03em;
+  }
+  .lb-watermark img{width:30px;height:auto;filter:invert(1);opacity:.9}
+  .lb-x{
+    position:absolute;top:14px;left:16px;z-index:3;width:46px;height:46px;border-radius:50%;
+    border:1.5px solid rgba(255,255,255,.65);background:rgba(0,0,0,.3);color:#fff;cursor:pointer;
+    font-size:1.1rem;display:grid;place-items:center;
+  }
+  .lb-x:hover{border-color:#e8c877;color:#e8c877}
+  .lb-stage{flex:1;display:flex;align-items:center;justify-content:center;position:relative;min-height:0;padding:64px 58px 8px}
+  .lb-stage img{max-width:100%;max-height:100%;object-fit:contain}
+  .lb-arrow{
+    position:absolute;top:50%;transform:translateY(-50%);width:48px;height:54px;border:none;border-radius:3px;
+    background:rgba(255,255,255,.1);color:#fff;font-size:1.5rem;cursor:pointer;display:grid;place-items:center;
+  }
+  .lb-arrow:hover{background:rgba(255,255,255,.22)}
+  .lb-arrow.prev{left:8px}.lb-arrow.next{right:8px}
+  .lb-counter{position:absolute;right:20px;bottom:86px;color:#e8e4d8;font-size:.95rem;letter-spacing:.14em;font-weight:600}
+  .lb-thumbs{
+    display:flex;gap:8px;justify-content:flex-start;overflow-x:auto;padding:12px 16px calc(14px + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));
+    scrollbar-width:thin;margin-inline:auto;max-width:100%;
+  }
+  .lb-thumbs button{border:2px solid transparent;padding:0;background:none;cursor:pointer;flex:none;border-radius:3px;overflow:hidden}
+  .lb-thumbs button.active{border-color:#e8c877}
+  .lb-thumbs img{width:74px;height:52px;object-fit:cover;display:block}
+  @media (max-width:560px){ .lb-stage{padding:60px 6px 4px} .lb-arrow{width:40px} .lb-counter{bottom:92px} }
+
+  /* ---------- Wizards (Book / Career) ---------- */
+  .wiz{width:min(740px,100% - 40px);margin:38px auto 0;border:1px solid var(--line);border-radius:8px;padding:34px 36px 30px;background:var(--paper)}
+  @media (max-width:560px){ .wiz{padding:26px 20px 24px} }
+  .wiz-progress{display:flex;align-items:center;gap:14px;margin-bottom:26px}
+  .wiz-progress .bar{flex:1;height:6px;background:var(--mist);border-radius:3px;overflow:hidden}
+  .wiz-progress .bar i{display:block;height:100%;background:var(--gold);border-radius:3px;transition:width .35s ease}
+  .wiz-progress .pct{font-weight:700;font-size:.95rem;min-width:44px;text-align:right}
+  .wiz-q{font-family:var(--serif);font-size:clamp(1.35rem,3vw,1.7rem);font-weight:700;margin:0 0 6px;line-height:1.3}
+  .wiz-hint{color:var(--muted);font-weight:300;margin:0 0 20px;font-size:.97rem}
+  .wiz-opts{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:8px}
+  .opt-chip{
+    border:1.5px solid var(--line);background:var(--paper);border-radius:999px;cursor:pointer;
+    padding:11px 20px;min-height:48px;font-weight:500;font-size:.99rem;color:var(--ink);
+  }
+  .opt-chip:hover{border-color:var(--ink)}
+  .opt-chip.sel{background:var(--ink);color:#fff;border-color:var(--ink)}
+  .wiz-group-label{font-weight:700;font-size:.82rem;letter-spacing:.14em;text-transform:uppercase;color:var(--gold);margin:18px 0 8px}
+  .wiz-group-label:first-child{margin-top:2px}
+  .pkg-opts{display:flex;flex-direction:column;gap:10px;margin-bottom:8px}
+  .pkg-opt{
+    display:flex;align-items:center;justify-content:space-between;gap:14px;width:100%;
+    text-align:left;border:1.5px solid var(--line);background:var(--paper);border-radius:10px;
+    padding:14px 16px;min-height:56px;cursor:pointer;color:var(--ink);
+  }
+  .pkg-opt:hover{border-color:var(--ink)}
+  .pkg-opt.sel{background:var(--ink);color:#fff;border-color:var(--ink)}
+  .pkg-opt .pkg-opt-name{font-weight:600;line-height:1.35}
+  .pkg-opt .pkg-opt-price{font-weight:700;color:var(--gold);white-space:nowrap;font-size:.96rem;text-align:right}
+  .pkg-opt.sel .pkg-opt-price{color:#e8c877}
+  @media (max-width:560px){
+    .pkg-opt{flex-direction:column;align-items:flex-start;gap:4px}
+    .pkg-opt .pkg-opt-price{text-align:left;white-space:normal}
+  }
+  .wiz-price-box{
+    margin-top:16px;background:var(--gold-soft);border:1px solid #e0cf9a;border-radius:8px;
+    padding:15px 17px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;
+  }
+  .wiz-price-box .wpb-label{font-size:.86rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#6b5510}
+  .wiz-price-box .wpb-name{font-weight:600;color:var(--ink);flex:1 1 100%;line-height:1.4}
+  .wiz-price-box .wpb-price{font-family:var(--serif);font-size:1.45rem;font-weight:800;color:var(--ink);line-height:1.2}
+  .wiz-review .r-row.price-row{background:var(--gold-soft);border:1px solid #e0cf9a;border-radius:6px;padding:12px 12px;margin-top:8px}
+  .wiz-review .r-row.price-row span{font-weight:700;color:var(--ink);font-size:1.08rem}
+  .wiz input[type="text"],.wiz input[type="email"],.wiz input[type="tel"],.wiz input[type="date"],.wiz input[type="number"],.wiz textarea{
+    width:100%;border:1.5px solid var(--line);border-radius:8px;padding:13px 15px;background:var(--paper);color:var(--ink);min-height:52px;
+  }
+  .wiz textarea{min-height:120px;resize:vertical}
+  .wiz input:focus,.wiz textarea:focus{outline:2px solid var(--gold);outline-offset:1px;border-color:var(--gold)}
+  .wiz-nav{display:flex;justify-content:space-between;gap:12px;margin-top:28px;flex-wrap:wrap}
+  .wiz-nav .spacer{flex:1}
+  .wiz-error{color:#b3261e;font-size:.93rem;margin:12px 0 0;display:none}
+  .wiz-review{border-top:1px solid var(--line);margin-top:4px}
+  .wiz-review .r-row{display:flex;gap:14px;padding:10px 0;border-bottom:1px dashed var(--line);font-size:.99rem}
+  .wiz-review .r-row b{flex:0 0 42%;font-weight:600}
+  .wiz-review .r-row span{color:#3c3b36;font-weight:300;overflow-wrap:anywhere}
+  .wiz-done{text-align:center;padding:12px 0 4px}
+  .wiz-done p{color:var(--muted);font-weight:300}
+
+  /* ---------- FAQ ---------- */
+  .faq{width:min(820px,100% - 40px);margin:40px auto 0}
+  .faq-item{border-bottom:1px solid var(--line)}
+  .faq-item:first-child{border-top:1px solid var(--line)}
+  .faq-q{
+    width:100%;background:none;border:none;cursor:pointer;text-align:left;color:var(--ink);
+    display:flex;align-items:center;gap:14px;padding:20px 6px;min-height:56px;
+    font-family:var(--serif);font-size:1.13rem;font-weight:700;line-height:1.35;
+  }
+  .faq-q .chev{margin-left:auto;flex:none;transition:transform .3s;color:var(--gold);display:grid;place-items:center}
+  .faq-q .chev svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+  .faq-item.open .faq-q .chev{transform:rotate(180deg)}
+  .faq-a{display:none;padding:0 6px 22px;color:#3c3b36;font-weight:300;max-width:68ch}
+  .faq-item.open .faq-a{display:block}
+
+  /* ---------- Footer ---------- */
+  footer.site-foot{background:var(--paper);border-top:1px solid var(--line);padding:44px 0 0;text-align:center;margin-top:0}
+  .foot-socials{display:flex;justify-content:center;gap:12px;margin-bottom:20px}
+  .foot-socials a{width:40px;height:40px;border-radius:50%;background:#4b4b48;color:#fff;display:inline-grid;place-items:center;text-decoration:none}
+  .foot-socials a:hover{background:var(--ink)}
+  .foot-socials svg{width:18px;height:18px;fill:currentColor}
+  .foot-socials svg.stroke-icon{fill:none}
+  .foot-nav{display:flex;justify-content:center;flex-wrap:wrap;gap:4px 20px;padding:0 14px;margin-bottom:16px}
+  .foot-nav a{font-family:var(--serif);text-decoration:none;color:#3c3b36;font-size:1rem;font-weight:600;padding:8px 2px;min-height:40px;display:inline-flex;align-items:center}
+  .foot-nav a:hover{color:var(--gold)}
+  .foot-copy{color:var(--muted);font-size:.86rem;letter-spacing:.14em;margin:0 0 4px;text-transform:uppercase}
+  .foot-phone{display:inline-block;color:var(--ink);font-weight:700;font-size:1.05rem;text-decoration:none;padding:6px 8px 30px;min-height:44px;letter-spacing:.04em}
+  .foot-phone:hover{color:var(--gold)}
+</style>
+
+<!-- ================= ABOUT ================= -->
+<div data-page="about">
+  <section class="page-sec" style="padding-bottom:10px">
+    <div class="wrap-narrow">
+      <h1 class="sec-title-sans">About Us</h1>
+      <div class="about-copy bn">
+        <h2 class="about-welcome">PK Photography-তে স্বাগতম</h2>
+        <p>বাংলাদেশের শ্রীমঙ্গল থেকে যাত্রা শুরু করা একটি সৃজনশীল ওয়েডিং ফটোগ্রাফি ও সিনেমাটোগ্রাফি প্রতিষ্ঠান।</p>
+        <p><span class="bn-year">২০১৬</span> সালে আমাদের পথচলার শুরু—মানুষের জীবনের অনন্য মুহূর্ত, অকৃত্রিম অনুভূতি এবং সময়ের কাছে হারিয়ে যেতে বসা গল্পগুলোকে ধরে রাখার এক ভালোবাসা থেকে।</p>
+        <p>আমরা বিশ্বাস করি, প্রতিটি বিয়ে কেবল দুটি মানুষের বন্ধন নয়; এটি দুটি পরিবার, অসংখ্য অনুভূতি, কিছু স্বপ্ন আর অগণিত স্মৃতির এক অপূর্ব সমন্বয়। আর প্রতিটি গল্পই তার নিজস্ব সৌন্দর্যে অনন্য।</p>
+        <p>গ্রামের সরলতা থেকে শহরের বর্ণিল আয়োজন—বাংলাদেশের নানা প্রান্তে আমরা খুঁজে ফিরি মানুষের জীবনের সেই বিশেষ মুহূর্তগুলো। আমাদের ক্যামেরায় ধরা পড়ে শুধু দৃশ্য নয়, ধরা পড়ে হাসি, অশ্রু, ভালোবাসা, অপেক্ষা আর না-বলা অনুভূতির গল্প।</p>
+        <p>আমাদের কাছে ফটোগ্রাফি শুধুই একটি শিল্প নয়; এটি সময়কে ছুঁয়ে থাকার এক অনন্য মাধ্যম। কারণ মুহূর্তগুলো একদিন অতীত হয়ে যায়, কিন্তু সেই মুহূর্তে জড়িয়ে থাকা অনুভূতিগুলো ছবির মধ্য দিয়ে বারবার জীবন্ত হয়ে ফিরে আসে।</p>
+        <p>আমরা ছবি তুলি আজকের জন্য, কিন্তু গল্পগুলো সংরক্ষণ করি আগামী প্রজন্মের জন্য।</p>
+        <p class="about-tagline"><strong>PK Photography — Capturing Moments. Preserving Emotions.</strong></p>
+        <p class="about-meta">শ্রীমঙ্গল, বাংলাদেশ | পথচলা <span class="bn-year">২০১৬</span> থেকে</p>
+      </div>
+    </div>
+
+    <div class="about-block" id="ownersBlock">
+      <p class="caps-label">Our Team</p>
+      <h2 class="sec-title">Founding Members</h2>
+      <p class="sec-intro">Meet the owners — the two photographers who started PK Photography and still lead every shoot.</p>
+      <div class="people-grid">
+        <article class="person">
+          <img src="uploads/img_007.jpg" alt="Bijoy Pk Joy, owner of PK Photography, holding a Nikon camera outdoors" loading="lazy" />
+          <h3>Bijoy Pk Joy</h3>
+          <p class="role">Co-Founder</p>
+          <a class="fb-btn" href="https://www.facebook.com/bijoy.pk.joy.2024" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13.5 21v-7h2.4l.4-3h-2.8V9.1c0-.9.3-1.5 1.6-1.5h1.3V4.9c-.3 0-1.1-.1-2-.1-2 0-3.4 1.2-3.4 3.5V11H8.5v3H11v7h2.5Z"/></svg> Bijoy on Facebook</a>
+        </article>
+        <article class="person">
+          <img src="uploads/img_008.jpg" alt="Bikash Pk Hridam, owner of PK Photography, holding a camera on a gimbal outdoors" loading="lazy" />
+          <h3>Bikash Pk Hridam</h3>
+          <p class="role">Director</p>
+          <a class="fb-btn" href="https://www.facebook.com/bikash.pkhridam" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13.5 21v-7h2.4l.4-3h-2.8V9.1c0-.9.3-1.5 1.6-1.5h1.3V4.9c-.3 0-1.1-.1-2-.1-2 0-3.4 1.2-3.4 3.5V11H8.5v3H11v7h2.5Z"/></svg> Bikash on Facebook</a>
+        </article>
+      </div>
+    </div>
+
+    <div class="about-block" id="teamBlock">
+      <h2 class="sec-title" style="font-size:clamp(1.6rem,3.2vw,2.1rem)">Our Team</h2>
+      <p class="sec-intro">The people behind the camera with Bijoy &amp; Bikash on every shoot.</p>
+      <div class="team-grid">
+        <article class="person team-slot" aria-label="Empty team member slot 1">
+          <div class="slot-photo" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.6"/><path d="M5 20c1.2-3.4 3.8-5 7-5s5.8 1.6 7 5"/><path d="M19 4v4M17 6h4"/></svg></div>
+          <h3>Add Team Member</h3>
+          <p class="role">Team Member</p>
+          <p class="slot-num">Empty Slot 1</p>
+        </article>
+        <article class="person team-slot" aria-label="Empty team member slot 2">
+          <div class="slot-photo" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.6"/><path d="M5 20c1.2-3.4 3.8-5 7-5s5.8 1.6 7 5"/><path d="M19 4v4M17 6h4"/></svg></div>
+          <h3>Add Team Member</h3>
+          <p class="role">Team Member</p>
+          <p class="slot-num">Empty Slot 2</p>
+        </article>
+        <article class="person team-slot" aria-label="Empty team member slot 3">
+          <div class="slot-photo" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.6"/><path d="M5 20c1.2-3.4 3.8-5 7-5s5.8 1.6 7 5"/><path d="M19 4v4M17 6h4"/></svg></div>
+          <h3>Add Team Member</h3>
+          <p class="role">Team Member</p>
+          <p class="slot-num">Empty Slot 3</p>
+        </article>
+        <article class="person team-slot" aria-label="Empty team member slot 4">
+          <div class="slot-photo" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.6"/><path d="M5 20c1.2-3.4 3.8-5 7-5s5.8 1.6 7 5"/><path d="M19 4v4M17 6h4"/></svg></div>
+          <h3>Add Team Member</h3>
+          <p class="role">Team Member</p>
+          <p class="slot-num">Empty Slot 4</p>
+        </article>
+        <article class="person team-slot" aria-label="Empty team member slot 5">
+          <div class="slot-photo" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.6"/><path d="M5 20c1.2-3.4 3.8-5 7-5s5.8 1.6 7 5"/><path d="M19 4v4M17 6h4"/></svg></div>
+          <h3>Add Team Member</h3>
+          <p class="role">Team Member</p>
+          <p class="slot-num">Empty Slot 5</p>
+        </article>
+        <article class="person team-slot" aria-label="Empty team member slot 6">
+          <div class="slot-photo" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.6"/><path d="M5 20c1.2-3.4 3.8-5 7-5s5.8 1.6 7 5"/><path d="M19 4v4M17 6h4"/></svg></div>
+          <h3>Add Team Member</h3>
+          <p class="role">Team Member</p>
+          <p class="slot-num">Empty Slot 6</p>
+        </article>
+        <article class="person team-slot" aria-label="Empty team member slot 7">
+          <div class="slot-photo" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.6"/><path d="M5 20c1.2-3.4 3.8-5 7-5s5.8 1.6 7 5"/><path d="M19 4v4M17 6h4"/></svg></div>
+          <h3>Add Team Member</h3>
+          <p class="role">Team Member</p>
+          <p class="slot-num">Empty Slot 7</p>
+        </article>
+        <article class="person team-slot" aria-label="Empty team member slot 8">
+          <div class="slot-photo" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.6"/><path d="M5 20c1.2-3.4 3.8-5 7-5s5.8 1.6 7 5"/><path d="M19 4v4M17 6h4"/></svg></div>
+          <h3>Add Team Member</h3>
+          <p class="role">Team Member</p>
+          <p class="slot-num">Empty Slot 8</p>
+        </article>
+      </div>
+    </div>
+
+    <div class="career-callout wrap-narrow">
+      <h2>Start your career with us</h2>
+      <a class="btn-outline" href="#career">See Openings</a>
+    </div>
+
+    <div class="office wrap-narrow">
+      <h2>Our Office</h2>
+      <p><b>College Road, 3rd Floor</b> — opposite Sreemangal Thana Masjid,<br />Sreemangal, Moulvibazar 3210, Bangladesh</p>
+      <p>Phone: <a class="inline" href="tel:+8801617666229">01617-666229</a></p>
+      <p>Email: <a class="inline" href="mailto:pkphotography666229@gmail.com">pkphotography666229@gmail.com</a></p>
+      <div class="off-socials">
+        <a href="https://www.facebook.com/pkphotography2016/" target="_blank" rel="noopener" aria-label="PK Photography on Facebook"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13.5 21v-7h2.4l.4-3h-2.8V9.1c0-.9.3-1.5 1.6-1.5h1.3V4.9c-.3 0-1.1-.1-2-.1-2 0-3.4 1.2-3.4 3.5V11H8.5v3H11v7h2.5Z"/></svg></a>
+        <a href="https://www.instagram.com/pkphotographybd/" target="_blank" rel="noopener" aria-label="PK Photography on Instagram"><svg class="stroke-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.3" cy="6.7" r="1.15" fill="currentColor" stroke="none"/></svg></a>
+      </div>
+      <a class="directions-link" href="https://www.google.com/maps/dir/?api=1&amp;destination=24.30813,91.73466" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7Zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5Z"/></svg> Get Directions</a>
+    </div>
+  </section>
+</div>
+
+<!-- ================= PACKAGES (landing) ================= -->
+<div data-page="packages">
+  <section class="page-sec">
+    <h1 class="sec-title-sans">Find the Right Plan</h1>
+    <p class="sec-intro">We believe in transparency and clarity, which is why our pricing is straightforward and easy to understand. Contact us to learn more about our pricing options and to book your next photography session</p>
+    <div class="pkg-cards">
+      <figure class="pkg-card">
+        <a class="ph" href="#pkg-wedding"><img src="uploads/img_006.jpg" alt="Couple in a forest with the bride's red veil flying in the wind. Photograph by the PK Photography team" loading="lazy" /></a>
+        <figcaption><a class="pk-title" href="#pkg-wedding">Wedding Packages</a></figcaption>
+      </figure>
+      <figure class="pkg-card">
+        <a class="ph" href="#pkg-outdoor"><img src="uploads/img_009.jpg" alt="Couple lying head-to-head on green grass seen from above. Photograph by the PK Photography team" loading="lazy" /></a>
+        <figcaption><a class="pk-title" href="#pkg-outdoor">Outdoor</a></figcaption>
+      </figure>
+    </div>
+  </section>
+</div>
+
+<!-- ================= PACKAGE SUB-PAGES (filled by JS) ================= -->
+<div data-page="pkg-wedding"><section class="page-sec"><div class="back-row"><a class="back-link" href="#packages">← All Packages</a></div><h1 class="sec-title-sans" style="margin-top:10px">Wedding Photography Packages</h1><p class="sec-intro">Make your special day unforgettable with our professional wedding photography services. We capture every beautiful moment, genuine emotion, and precious memory of your wedding with creativity and passion. Let us turn your love story into timeless memories that you will cherish forever. Contact us today to explore our wedding packages!</p><div class="tabs" id="tabs-wedding"></div><div class="plan-grid" id="plans-wedding"></div></section></div>
+<div data-page="pkg-outdoor"><section class="page-sec"><div class="back-row"><a class="back-link" href="#packages">← All Packages</a></div><h1 class="sec-title-sans" style="margin-top:10px">Outdoor Packages</h1><p class="sec-intro">Capture your love story amidst breathtaking nature and architectural wonders. Our Pre and Post-Wedding Packages offer stunning backdrops in exotic locations. From serene beaches to majestic mountains, our skilled photographers will create timeless works of art. Book now and embark on an unforgettable journey to preserve your love forever.</p><div class="tabs" id="tabs-outdoor"></div><div class="plan-grid" id="plans-outdoor"></div></section></div>
+
+<!-- ================= SAMPLE WORKS — TEMPORARILY REMOVED =================
+     Removed from the live site at the owner's request (Dec 2026). The full
+     page markup, its PHOTOS data, styles and lightbox code are all kept
+     intact below so it can be restored later. It is unreachable because
+     "works" has been taken out of the PAGES routing list (any #works link
+     or hash now falls back to Home) and its menu + footer links are
+     commented out. To restore: re-add "works" to PAGES, and uncomment the
+     menu link, the footer link and the FAQ wording noted in the script. -->
+<div data-page="works" aria-hidden="true">
+  <section class="page-sec">
+    <h1 class="sec-title-sans">Sample Works</h1>
+    <p class="sec-intro">A selection of our photography and cinematography from real events. Browse the stills below — and visit our Facebook page to watch our latest wedding films.</p>
+
+    <h2 class="works-sub">Films</h2>
+    <div class="tabs" id="filmTabs"></div>
+    <div class="photo-grid" id="filmGrid"></div>
+    <p class="films-note">These are stills from events our cinematography team has covered. Watch the full wedding films on our <a href="https://www.facebook.com/pkphotography2016/" target="_blank" rel="noopener">Facebook page</a>.</p>
+
+    <h2 class="works-sub">Photographs</h2>
+    <div class="tabs" id="photoTabs"></div>
+    <div class="photo-grid" id="photoGrid"></div>
+    <p class="films-note">Tap any photograph to view it full-screen.</p>
+  </section>
+</div>
+
+<!-- ================= BOOK US ================= -->
+<div data-page="book">
+  <section class="page-sec" style="padding-bottom:10px">
+    <h1 class="sec-title-sans">Book a Shoot</h1>
+    <p class="sec-intro">Tell us about your day, one step at a time. When you finish, your answers open in your email app, ready to send to us — or simply call <b>01617-666229</b>.</p>
+    <div class="tabs" style="margin-top:30px">
+      <button class="tab-btn active" id="tabBookBtn" type="button">I want to book</button>
+      <button class="tab-btn" id="tabInquireBtn" type="button">I want to inquire</button>
+    </div>
+    <div class="wiz" id="bookWiz"></div>
+    <div class="wiz" id="inquireWiz" style="display:none"></div>
+
+    <div class="office wrap-narrow">
+      <h2>Our Office</h2>
+      <p><b>College Road, 3rd Floor</b> — opposite Sreemangal Thana Masjid,<br />Sreemangal, Moulvibazar 3210, Bangladesh</p>
+      <p>Phone: <a class="inline" href="tel:+8801617666229">01617-666229</a></p>
+      <p>Email: <a class="inline" href="mailto:pkphotography666229@gmail.com">pkphotography666229@gmail.com</a></p>
+      <div class="off-socials">
+        <a href="https://www.facebook.com/pkphotography2016/" target="_blank" rel="noopener" aria-label="PK Photography on Facebook"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13.5 21v-7h2.4l.4-3h-2.8V9.1c0-.9.3-1.5 1.6-1.5h1.3V4.9c-.3 0-1.1-.1-2-.1-2 0-3.4 1.2-3.4 3.5V11H8.5v3H11v7h2.5Z"/></svg></a>
+        <a href="https://www.instagram.com/pkphotographybd/" target="_blank" rel="noopener" aria-label="PK Photography on Instagram"><svg class="stroke-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.3" cy="6.7" r="1.15" fill="currentColor" stroke="none"/></svg></a>
+        <a href="https://www.youtube.com/@pkphotography-qg1mp" target="_blank" rel="noopener" aria-label="PK Photography on YouTube"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21.6 7.2a2.5 2.5 0 0 0-1.8-1.8C18.2 5 12 5 12 5s-6.2 0-7.8.4A2.5 2.5 0 0 0 2.4 7.2 26 26 0 0 0 2 12a26 26 0 0 0 .4 4.8 2.5 2.5 0 0 0 1.8 1.8c1.6.4 7.8.4 7.8.4s6.2 0 7.8-.4a2.5 2.5 0 0 0 1.8-1.8A26 26 0 0 0 22 12a26 26 0 0 0-.4-4.8ZM10 15.2V8.8L15.5 12Z"/></svg></a>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- ================= WHY US (FAQ) ================= -->
+<div data-page="why">
+  <section class="page-sec">
+    <h1 class="sec-title-sans">Frequently Asked Questions</h1>
+    <p class="sec-intro">Everything couples and families usually ask us before booking. If your question is not here, call us at <b>01617-666229</b> — we are happy to talk.</p>
+    <div class="faq" id="faqList"></div>
+  </section>
+</div>
+
+<!-- ================= CAREER ================= -->
+<div data-page="career">
+  <section class="page-sec" style="padding-bottom:10px">
+    <h1 class="sec-title-sans">Work With Us</h1>
+    <p class="sec-intro">PK Photography is a small, busy team, and we are always glad to meet photographers, cinematographers and editors who love weddings as much as we do. Tell us about yourself below — if a position opens up that fits, we will get in touch.</p>
+    <h2 class="sec-title" style="margin-top:48px">Join Us</h2>
+    <div class="wiz" id="careerWiz"></div>
+
+    <div class="office wrap-narrow">
+      <h2>Our Office</h2>
+      <p><b>College Road, 3rd Floor</b> — opposite Sreemangal Thana Masjid,<br />Sreemangal, Moulvibazar 3210, Bangladesh</p>
+      <p>Phone: <a class="inline" href="tel:+8801617666229">01617-666229</a></p>
+      <p>Email: <a class="inline" href="mailto:pkphotography666229@gmail.com">pkphotography666229@gmail.com</a></p>
+      <div class="off-socials">
+        <a href="https://www.facebook.com/pkphotography2016/" target="_blank" rel="noopener" aria-label="PK Photography on Facebook"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13.5 21v-7h2.4l.4-3h-2.8V9.1c0-.9.3-1.5 1.6-1.5h1.3V4.9c-.3 0-1.1-.1-2-.1-2 0-3.4 1.2-3.4 3.5V11H8.5v3H11v7h2.5Z"/></svg></a>
+        <a href="https://www.instagram.com/pkphotographybd/" target="_blank" rel="noopener" aria-label="PK Photography on Instagram"><svg class="stroke-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.3" cy="6.7" r="1.15" fill="currentColor" stroke="none"/></svg></a>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- ================= FOOTER ================= -->
+<footer class="site-foot">
+  <div class="foot-socials">
+    <a href="https://www.facebook.com/pkphotography2016/" target="_blank" rel="noopener" aria-label="PK Photography on Facebook"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13.5 21v-7h2.4l.4-3h-2.8V9.1c0-.9.3-1.5 1.6-1.5h1.3V4.9c-.3 0-1.1-.1-2-.1-2 0-3.4 1.2-3.4 3.5V11H8.5v3H11v7h2.5Z"/></svg></a>
+    <a href="https://www.instagram.com/pkphotographybd/" target="_blank" rel="noopener" aria-label="PK Photography on Instagram"><svg class="stroke-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.3" cy="6.7" r="1.15" fill="currentColor" stroke="none"/></svg></a>
+    <a href="https://www.youtube.com/@pkphotography-qg1mp" target="_blank" rel="noopener" aria-label="PK Photography on YouTube"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21.6 7.2a2.5 2.5 0 0 0-1.8-1.8C18.2 5 12 5 12 5s-6.2 0-7.8.4A2.5 2.5 0 0 0 2.4 7.2 26 26 0 0 0 2 12a26 26 0 0 0 .4 4.8 2.5 2.5 0 0 0 1.8 1.8c1.6.4 7.8.4 7.8.4s6.2 0 7.8-.4a2.5 2.5 0 0 0 1.8-1.8A26 26 0 0 0 22 12a26 26 0 0 0-.4-4.8ZM10 15.2V8.8L15.5 12Z"/></svg></a>
+  </div>
+  <nav class="foot-nav" aria-label="Footer">
+    <a href="#home" data-route="home">Home</a>
+    <a href="#about" data-route="about">About</a>
+    <a href="#packages" data-route="packages">Packages</a>
+    <a href="#why" data-route="why">Why us</a>
+    <!-- Sample Works footer link temporarily removed — see note at the Sample Works page block. To restore: uncomment the next line.
+    <a href="#works" data-route="works">Sample works</a>
+    -->
+    <a href="#book" data-route="book">Contact</a>
+    <a href="#career" data-route="career">Career</a>
+  </nav>
+  <p class="foot-copy">Copyright © 2026 PK Photography</p>
+  <a class="foot-phone" href="tel:+8801617666229">01617-666229</a>
+</footer>
+
+<!-- ================= PACKAGE DETAILS MODAL ================= -->
+<div class="modal-overlay" id="pkgModal" role="dialog" aria-modal="true" aria-label="Package details">
+  <div class="modal">
+    <button class="modal-x" id="pkgModalX" aria-label="Close details">✕</button>
+    <div id="pkgModalBody"></div>
+  </div>
+</div>
+
+<!-- ================= LIGHTBOX ================= -->
+<div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Photo viewer">
+  <button class="lb-x" id="lbClose" aria-label="Close viewer">✕</button>
+  <div class="lb-watermark"><img src="uploads/img_001.png" alt="" /> PK Photography</div>
+  <div class="lb-stage">
+    <img id="lbImg" src="uploads/img_002.jpg" alt="" />
+    <button class="lb-arrow prev" id="lbPrev" aria-label="Previous photo">‹</button>
+    <button class="lb-arrow next" id="lbNext" aria-label="Next photo">›</button>
+    <span class="lb-counter" id="lbCounter">01 / 14</span>
+  </div>
+  <div class="lb-thumbs" id="lbThumbs"></div>
+</div>
+
+<script>
+(function(){
+  "use strict";
+  var $=function(s,c){ return (c||document).querySelector(s); };
+  var $$=function(s,c){ return Array.prototype.slice.call((c||document).querySelectorAll(s)); };
+
+  /* Amio Wedding Story — the 44 Wedding photos supplied by the owner
+     (uploads/img_010.jpg … amio-44.jpg, in the order they were sent). */
+  var AMIO_WEDDING_PHOTOS=[
+    ["uploads/img_010.jpg","Amio Wedding Story — Wedding photo 1 of 44, by PK Photography"],
+    ["uploads/img_011.jpg","Amio Wedding Story — Wedding photo 2 of 44, by PK Photography"],
+    ["uploads/img_012.jpg","Amio Wedding Story — Wedding photo 3 of 44, by PK Photography"],
+    ["uploads/img_013.jpg","Amio Wedding Story — Wedding photo 4 of 44, by PK Photography"],
+    ["uploads/img_014.jpg","Amio Wedding Story — Wedding photo 5 of 44, by PK Photography"],
+    ["uploads/img_015.jpg","Amio Wedding Story — Wedding photo 6 of 44, by PK Photography"],
+    ["uploads/img_016.jpg","Amio Wedding Story — Wedding photo 7 of 44, by PK Photography"],
+    ["uploads/img_017.jpg","Amio Wedding Story — Wedding photo 8 of 44, by PK Photography"],
+    ["uploads/img_018.jpg","Amio Wedding Story — Wedding photo 9 of 44, by PK Photography"],
+    ["uploads/img_019.jpg","Amio Wedding Story — Wedding photo 10 of 44, by PK Photography"],
+    ["uploads/img_020.jpg","Amio Wedding Story — Wedding photo 11 of 44, by PK Photography"],
+    ["uploads/img_021.jpg","Amio Wedding Story — Wedding photo 12 of 44, by PK Photography"],
+    ["uploads/img_022.jpg","Amio Wedding Story — Wedding photo 13 of 44, by PK Photography"],
+    ["uploads/img_023.jpg","Amio Wedding Story — Wedding photo 14 of 44, by PK Photography"],
+    ["uploads/img_024.jpg","Amio Wedding Story — Wedding photo 15 of 44, by PK Photography"],
+    ["uploads/img_025.jpg","Amio Wedding Story — Wedding photo 16 of 44, by PK Photography"],
+    ["uploads/img_026.jpg","Amio Wedding Story — Wedding photo 17 of 44, by PK Photography"],
+    ["uploads/img_027.jpg","Amio Wedding Story — Wedding photo 18 of 44, by PK Photography"],
+    ["uploads/img_028.jpg","Amio Wedding Story — Wedding photo 19 of 44, by PK Photography"],
+    ["uploads/img_029.jpg","Amio Wedding Story — Wedding photo 20 of 44, by PK Photography"],
+    ["uploads/img_030.jpg","Amio Wedding Story — Wedding photo 21 of 44, by PK Photography"],
+    ["uploads/img_031.jpg","Amio Wedding Story — Wedding photo 22 of 44, by PK Photography"],
+    ["uploads/img_032.jpg","Amio Wedding Story — Wedding photo 23 of 44, by PK Photography"],
+    ["uploads/img_033.jpg","Amio Wedding Story — Wedding photo 24 of 44, by PK Photography"],
+    ["uploads/img_034.jpg","Amio Wedding Story — Wedding photo 25 of 44, by PK Photography"],
+    ["uploads/img_035.jpg","Amio Wedding Story — Wedding photo 26 of 44, by PK Photography"],
+    ["uploads/img_036.jpg","Amio Wedding Story — Wedding photo 27 of 44, by PK Photography"],
+    ["uploads/img_037.jpg","Amio Wedding Story — Wedding photo 28 of 44, by PK Photography"],
+    ["uploads/img_038.jpg","Amio Wedding Story — Wedding photo 29 of 44, by PK Photography"],
+    ["uploads/img_039.jpg","Amio Wedding Story — Wedding photo 30 of 44, by PK Photography"],
+    ["uploads/img_040.jpg","Amio Wedding Story — Wedding photo 31 of 44, by PK Photography"],
+    ["uploads/img_041.jpg","Amio Wedding Story — Wedding photo 32 of 44, by PK Photography"],
+    ["uploads/img_042.jpg","Amio Wedding Story — Wedding photo 33 of 44, by PK Photography"],
+    ["uploads/img_043.jpg","Amio Wedding Story — Wedding photo 34 of 44, by PK Photography"],
+    ["uploads/img_044.jpg","Amio Wedding Story — Wedding photo 35 of 44, by PK Photography"],
+    ["uploads/img_045.jpg","Amio Wedding Story — Wedding photo 36 of 44, by PK Photography"],
+    ["uploads/img_046.jpg","Amio Wedding Story — Wedding photo 37 of 44, by PK Photography"],
+    ["uploads/img_047.jpg","Amio Wedding Story — Wedding photo 38 of 44, by PK Photography"],
+    ["uploads/img_048.jpg","Amio Wedding Story — Wedding photo 39 of 44, by PK Photography"],
+    ["uploads/img_049.jpg","Amio Wedding Story — Wedding photo 40 of 44, by PK Photography"],
+    ["uploads/img_050.jpg","Amio Wedding Story — Wedding photo 41 of 44, by PK Photography"],
+    ["uploads/img_051.jpg","Amio Wedding Story — Wedding photo 42 of 44, by PK Photography"],
+    ["uploads/img_052.jpg","Amio Wedding Story — Wedding photo 43 of 44, by PK Photography"],
+    ["uploads/img_053.jpg","Amio Wedding Story — Wedding photo 44 of 44, by PK Photography"]
+  ];
+
+  /* Amio Wedding Story — the 56 Reciption photos supplied by the owner
+     (uploads/img_054.jpg … amio-r-56.jpg, in the order they were sent). */
+  var AMIO_RECIPTION_PHOTOS=[
+    ["uploads/img_054.jpg","Amio Wedding Story — Reciption photo 1 of 56, by PK Photography"],
+    ["uploads/img_055.jpg","Amio Wedding Story — Reciption photo 2 of 56, by PK Photography"],
+    ["uploads/img_056.jpg","Amio Wedding Story — Reciption photo 3 of 56, by PK Photography"],
+    ["uploads/img_057.jpg","Amio Wedding Story — Reciption photo 4 of 56, by PK Photography"],
+    ["uploads/img_058.jpg","Amio Wedding Story — Reciption photo 5 of 56, by PK Photography"],
+    ["uploads/img_059.jpg","Amio Wedding Story — Reciption photo 6 of 56, by PK Photography"],
+    ["uploads/img_060.jpg","Amio Wedding Story — Reciption photo 7 of 56, by PK Photography"],
+    ["uploads/img_061.jpg","Amio Wedding Story — Reciption photo 8 of 56, by PK Photography"],
+    ["uploads/img_062.jpg","Amio Wedding Story — Reciption photo 9 of 56, by PK Photography"],
+    ["uploads/img_063.jpg","Amio Wedding Story — Reciption photo 10 of 56, by PK Photography"],
+    ["uploads/img_064.jpg","Amio Wedding Story — Reciption photo 11 of 56, by PK Photography"],
+    ["uploads/img_065.jpg","Amio Wedding Story — Reciption photo 12 of 56, by PK Photography"],
+    ["uploads/img_066.jpg","Amio Wedding Story — Reciption photo 13 of 56, by PK Photography"],
+    ["uploads/img_067.jpg","Amio Wedding Story — Reciption photo 14 of 56, by PK Photography"],
+    ["uploads/img_068.jpg","Amio Wedding Story — Reciption photo 15 of 56, by PK Photography"],
+    ["uploads/img_069.jpg","Amio Wedding Story — Reciption photo 16 of 56, by PK Photography"],
+    ["uploads/img_070.jpg","Amio Wedding Story — Reciption photo 17 of 56, by PK Photography"],
+    ["uploads/img_071.jpg","Amio Wedding Story — Reciption photo 18 of 56, by PK Photography"],
+    ["uploads/img_072.jpg","Amio Wedding Story — Reciption photo 19 of 56, by PK Photography"],
+    ["uploads/img_073.jpg","Amio Wedding Story — Reciption photo 20 of 56, by PK Photography"],
+    ["uploads/img_074.jpg","Amio Wedding Story — Reciption photo 21 of 56, by PK Photography"],
+    ["uploads/img_075.jpg","Amio Wedding Story — Reciption photo 22 of 56, by PK Photography"],
+    ["uploads/img_076.jpg","Amio Wedding Story — Reciption photo 23 of 56, by PK Photography"],
+    ["uploads/img_077.jpg","Amio Wedding Story — Reciption photo 24 of 56, by PK Photography"],
+    ["uploads/img_078.jpg","Amio Wedding Story — Reciption photo 25 of 56, by PK Photography"],
+    ["uploads/img_079.jpg","Amio Wedding Story — Reciption photo 26 of 56, by PK Photography"],
+    ["uploads/img_080.jpg","Amio Wedding Story — Reciption photo 27 of 56, by PK Photography"],
+    ["uploads/img_081.jpg","Amio Wedding Story — Reciption photo 28 of 56, by PK Photography"],
+    ["uploads/img_082.jpg","Amio Wedding Story — Reciption photo 29 of 56, by PK Photography"],
+    ["uploads/img_083.jpg","Amio Wedding Story — Reciption photo 30 of 56, by PK Photography"],
+    ["uploads/img_084.jpg","Amio Wedding Story — Reciption photo 31 of 56, by PK Photography"],
+    ["uploads/img_085.jpg","Amio Wedding Story — Reciption photo 32 of 56, by PK Photography"],
+    ["uploads/img_086.jpg","Amio Wedding Story — Reciption photo 33 of 56, by PK Photography"],
+    ["uploads/img_087.jpg","Amio Wedding Story — Reciption photo 34 of 56, by PK Photography"],
+    ["uploads/img_088.jpg","Amio Wedding Story — Reciption photo 35 of 56, by PK Photography"],
+    ["uploads/img_089.jpg","Amio Wedding Story — Reciption photo 36 of 56, by PK Photography"],
+    ["uploads/img_090.jpg","Amio Wedding Story — Reciption photo 37 of 56, by PK Photography"],
+    ["uploads/img_091.jpg","Amio Wedding Story — Reciption photo 38 of 56, by PK Photography"],
+    ["uploads/img_092.jpg","Amio Wedding Story — Reciption photo 39 of 56, by PK Photography"],
+    ["uploads/img_093.jpg","Amio Wedding Story — Reciption photo 40 of 56, by PK Photography"],
+    ["uploads/img_094.jpg","Amio Wedding Story — Reciption photo 41 of 56, by PK Photography"],
+    ["uploads/img_095.jpg","Amio Wedding Story — Reciption photo 42 of 56, by PK Photography"],
+    ["uploads/img_096.jpg","Amio Wedding Story — Reciption photo 43 of 56, by PK Photography"],
+    ["uploads/img_097.jpg","Amio Wedding Story — Reciption photo 44 of 56, by PK Photography"],
+    ["uploads/img_098.jpg","Amio Wedding Story — Reciption photo 45 of 56, by PK Photography"],
+    ["uploads/img_099.jpg","Amio Wedding Story — Reciption photo 46 of 56, by PK Photography"],
+    ["uploads/img_100.jpg","Amio Wedding Story — Reciption photo 47 of 56, by PK Photography"],
+    ["uploads/img_101.jpg","Amio Wedding Story — Reciption photo 48 of 56, by PK Photography"],
+    ["uploads/img_102.jpg","Amio Wedding Story — Reciption photo 49 of 56, by PK Photography"],
+    ["uploads/img_103.jpg","Amio Wedding Story — Reciption photo 50 of 56, by PK Photography"],
+    ["uploads/img_104.jpg","Amio Wedding Story — Reciption photo 51 of 56, by PK Photography"],
+    ["uploads/img_105.jpg","Amio Wedding Story — Reciption photo 52 of 56, by PK Photography"],
+    ["uploads/img_106.jpg","Amio Wedding Story — Reciption photo 53 of 56, by PK Photography"],
+    ["uploads/img_107.jpg","Amio Wedding Story — Reciption photo 54 of 56, by PK Photography"],
+    ["uploads/img_108.jpg","Amio Wedding Story — Reciption photo 55 of 56, by PK Photography"],
+    ["uploads/img_109.jpg","Amio Wedding Story — Reciption photo 56 of 56, by PK Photography"]
+  ];
+
+  /* Plabon Wedding Story — the 108 Wedding all Pick photos supplied by the owner
+     (uploads/img_110.jpg … plabon-108.jpg, in the order they were sent). */
+  var PLABON_WEDDING_PHOTOS=[
+    ["uploads/img_110.jpg","Plabon Wedding Story — Wedding all Pick photo 1 of 108, by PK Photography"],
+    ["uploads/img_111.jpg","Plabon Wedding Story — Wedding all Pick photo 2 of 108, by PK Photography"],
+    ["uploads/img_112.jpg","Plabon Wedding Story — Wedding all Pick photo 3 of 108, by PK Photography"],
+    ["uploads/img_113.jpg","Plabon Wedding Story — Wedding all Pick photo 4 of 108, by PK Photography"],
+    ["uploads/img_114.jpg","Plabon Wedding Story — Wedding all Pick photo 5 of 108, by PK Photography"],
+    ["uploads/img_115.jpg","Plabon Wedding Story — Wedding all Pick photo 6 of 108, by PK Photography"],
+    ["uploads/img_116.jpg","Plabon Wedding Story — Wedding all Pick photo 7 of 108, by PK Photography"],
+    ["uploads/img_117.jpg","Plabon Wedding Story — Wedding all Pick photo 8 of 108, by PK Photography"],
+    ["uploads/img_118.jpg","Plabon Wedding Story — Wedding all Pick photo 9 of 108, by PK Photography"],
+    ["uploads/img_119.jpg","Plabon Wedding Story — Wedding all Pick photo 10 of 108, by PK Photography"],
+    ["uploads/img_120.jpg","Plabon Wedding Story — Wedding all Pick photo 11 of 108, by PK Photography"],
+    ["uploads/img_121.jpg","Plabon Wedding Story — Wedding all Pick photo 12 of 108, by PK Photography"],
+    ["uploads/img_122.jpg","Plabon Wedding Story — Wedding all Pick photo 13 of 108, by PK Photography"],
+    ["uploads/img_123.jpg","Plabon Wedding Story — Wedding all Pick photo 14 of 108, by PK Photography"],
+    ["uploads/img_124.jpg","Plabon Wedding Story — Wedding all Pick photo 15 of 108, by PK Photography"],
+    ["uploads/img_125.jpg","Plabon Wedding Story — Wedding all Pick photo 16 of 108, by PK Photography"],
+    ["uploads/img_126.jpg","Plabon Wedding Story — Wedding all Pick photo 17 of 108, by PK Photography"],
+    ["uploads/img_127.jpg","Plabon Wedding Story — Wedding all Pick photo 18 of 108, by PK Photography"],
+    ["uploads/img_128.jpg","Plabon Wedding Story — Wedding all Pick photo 19 of 108, by PK Photography"],
+    ["uploads/img_129.jpg","Plabon Wedding Story — Wedding all Pick photo 20 of 108, by PK Photography"],
+    ["uploads/img_130.jpg","Plabon Wedding Story — Wedding all Pick photo 21 of 108, by PK Photography"],
+    ["uploads/img_131.jpg","Plabon Wedding Story — Wedding all Pick photo 22 of 108, by PK Photography"],
+    ["uploads/img_132.jpg","Plabon Wedding Story — Wedding all Pick photo 23 of 108, by PK Photography"],
+    ["uploads/img_133.jpg","Plabon Wedding Story — Wedding all Pick photo 24 of 108, by PK Photography"],
+    ["uploads/img_134.jpg","Plabon Wedding Story — Wedding all Pick photo 25 of 108, by PK Photography"],
+    ["uploads/img_135.jpg","Plabon Wedding Story — Wedding all Pick photo 26 of 108, by PK Photography"],
+    ["uploads/img_136.jpg","Plabon Wedding Story — Wedding all Pick photo 27 of 108, by PK Photography"],
+    ["uploads/img_137.jpg","Plabon Wedding Story — Wedding all Pick photo 28 of 108, by PK Photography"],
+    ["uploads/img_138.jpg","Plabon Wedding Story — Wedding all Pick photo 29 of 108, by PK Photography"],
+    ["uploads/img_139.jpg","Plabon Wedding Story — Wedding all Pick photo 30 of 108, by PK Photography"],
+    ["uploads/img_140.jpg","Plabon Wedding Story — Wedding all Pick photo 31 of 108, by PK Photography"],
+    ["uploads/img_141.jpg","Plabon Wedding Story — Wedding all Pick photo 32 of 108, by PK Photography"],
+    ["uploads/img_142.jpg","Plabon Wedding Story — Wedding all Pick photo 33 of 108, by PK Photography"],
+    ["uploads/img_143.jpg","Plabon Wedding Story — Wedding all Pick photo 34 of 108, by PK Photography"],
+    ["uploads/img_144.jpg","Plabon Wedding Story — Wedding all Pick photo 35 of 108, by PK Photography"],
+    ["uploads/img_145.jpg","Plabon Wedding Story — Wedding all Pick photo 36 of 108, by PK Photography"],
+    ["uploads/img_146.jpg","Plabon Wedding Story — Wedding all Pick photo 37 of 108, by PK Photography"],
+    ["uploads/img_147.jpg","Plabon Wedding Story — Wedding all Pick photo 38 of 108, by PK Photography"],
+    ["uploads/img_148.jpg","Plabon Wedding Story — Wedding all Pick photo 39 of 108, by PK Photography"],
+    ["uploads/img_149.jpg","Plabon Wedding Story — Wedding all Pick photo 40 of 108, by PK Photography"],
+    ["uploads/img_150.jpg","Plabon Wedding Story — Wedding all Pick photo 41 of 108, by PK Photography"],
+    ["uploads/img_151.jpg","Plabon Wedding Story — Wedding all Pick photo 42 of 108, by PK Photography"],
+    ["uploads/img_152.jpg","Plabon Wedding Story — Wedding all Pick photo 43 of 108, by PK Photography"],
+    ["uploads/img_153.jpg","Plabon Wedding Story — Wedding all Pick photo 44 of 108, by PK Photography"],
+    ["uploads/img_154.jpg","Plabon Wedding Story — Wedding all Pick photo 45 of 108, by PK Photography"],
+    ["uploads/img_155.jpg","Plabon Wedding Story — Wedding all Pick photo 46 of 108, by PK Photography"],
+    ["uploads/img_156.jpg","Plabon Wedding Story — Wedding all Pick photo 47 of 108, by PK Photography"],
+    ["uploads/img_157.jpg","Plabon Wedding Story — Wedding all Pick photo 48 of 108, by PK Photography"],
+    ["uploads/img_158.jpg","Plabon Wedding Story — Wedding all Pick photo 49 of 108, by PK Photography"],
+    ["uploads/img_159.jpg","Plabon Wedding Story — Wedding all Pick photo 50 of 108, by PK Photography"],
+    ["uploads/img_160.jpg","Plabon Wedding Story — Wedding all Pick photo 51 of 108, by PK Photography"],
+    ["uploads/img_161.jpg","Plabon Wedding Story — Wedding all Pick photo 52 of 108, by PK Photography"],
+    ["uploads/img_162.jpg","Plabon Wedding Story — Wedding all Pick photo 53 of 108, by PK Photography"],
+    ["uploads/img_163.jpg","Plabon Wedding Story — Wedding all Pick photo 54 of 108, by PK Photography"],
+    ["uploads/img_164.jpg","Plabon Wedding Story — Wedding all Pick photo 55 of 108, by PK Photography"],
+    ["uploads/img_165.jpg","Plabon Wedding Story — Wedding all Pick photo 56 of 108, by PK Photography"],
+    ["uploads/img_166.jpg","Plabon Wedding Story — Wedding all Pick photo 57 of 108, by PK Photography"],
+    ["uploads/img_167.jpg","Plabon Wedding Story — Wedding all Pick photo 58 of 108, by PK Photography"],
+    ["uploads/img_168.jpg","Plabon Wedding Story — Wedding all Pick photo 59 of 108, by PK Photography"],
+    ["uploads/img_169.jpg","Plabon Wedding Story — Wedding all Pick photo 60 of 108, by PK Photography"],
+    ["uploads/img_170.jpg","Plabon Wedding Story — Wedding all Pick photo 61 of 108, by PK Photography"],
+    ["uploads/img_171.jpg","Plabon Wedding Story — Wedding all Pick photo 62 of 108, by PK Photography"],
+    ["uploads/img_172.jpg","Plabon Wedding Story — Wedding all Pick photo 63 of 108, by PK Photography"],
+    ["uploads/img_173.jpg","Plabon Wedding Story — Wedding all Pick photo 64 of 108, by PK Photography"],
+    ["uploads/img_174.jpg","Plabon Wedding Story — Wedding all Pick photo 65 of 108, by PK Photography"],
+    ["uploads/img_175.jpg","Plabon Wedding Story — Wedding all Pick photo 66 of 108, by PK Photography"],
+    ["uploads/img_176.jpg","Plabon Wedding Story — Wedding all Pick photo 67 of 108, by PK Photography"],
+    ["uploads/img_177.jpg","Plabon Wedding Story — Wedding all Pick photo 68 of 108, by PK Photography"],
+    ["uploads/img_178.jpg","Plabon Wedding Story — Wedding all Pick photo 69 of 108, by PK Photography"],
+    ["uploads/img_179.jpg","Plabon Wedding Story — Wedding all Pick photo 70 of 108, by PK Photography"],
+    ["uploads/img_180.jpg","Plabon Wedding Story — Wedding all Pick photo 71 of 108, by PK Photography"],
+    ["uploads/img_181.jpg","Plabon Wedding Story — Wedding all Pick photo 72 of 108, by PK Photography"],
+    ["uploads/img_182.jpg","Plabon Wedding Story — Wedding all Pick photo 73 of 108, by PK Photography"],
+    ["uploads/img_183.jpg","Plabon Wedding Story — Wedding all Pick photo 74 of 108, by PK Photography"],
+    ["uploads/img_184.jpg","Plabon Wedding Story — Wedding all Pick photo 75 of 108, by PK Photography"],
+    ["uploads/img_185.jpg","Plabon Wedding Story — Wedding all Pick photo 76 of 108, by PK Photography"],
+    ["uploads/img_186.jpg","Plabon Wedding Story — Wedding all Pick photo 77 of 108, by PK Photography"],
+    ["uploads/img_187.jpg","Plabon Wedding Story — Wedding all Pick photo 78 of 108, by PK Photography"],
+    ["uploads/img_188.jpg","Plabon Wedding Story — Wedding all Pick photo 79 of 108, by PK Photography"],
+    ["uploads/img_189.jpg","Plabon Wedding Story — Wedding all Pick photo 80 of 108, by PK Photography"],
+    ["uploads/img_190.jpg","Plabon Wedding Story — Wedding all Pick photo 81 of 108, by PK Photography"],
+    ["uploads/img_191.jpg","Plabon Wedding Story — Wedding all Pick photo 82 of 108, by PK Photography"],
+    ["uploads/img_192.jpg","Plabon Wedding Story — Wedding all Pick photo 83 of 108, by PK Photography"],
+    ["uploads/img_193.jpg","Plabon Wedding Story — Wedding all Pick photo 84 of 108, by PK Photography"],
+    ["uploads/img_194.jpg","Plabon Wedding Story — Wedding all Pick photo 85 of 108, by PK Photography"],
+    ["uploads/img_195.jpg","Plabon Wedding Story — Wedding all Pick photo 86 of 108, by PK Photography"],
+    ["uploads/img_196.jpg","Plabon Wedding Story — Wedding all Pick photo 87 of 108, by PK Photography"],
+    ["uploads/img_197.jpg","Plabon Wedding Story — Wedding all Pick photo 88 of 108, by PK Photography"],
+    ["uploads/img_198.jpg","Plabon Wedding Story — Wedding all Pick photo 89 of 108, by PK Photography"],
+    ["uploads/img_199.jpg","Plabon Wedding Story — Wedding all Pick photo 90 of 108, by PK Photography"],
+    ["uploads/img_200.jpg","Plabon Wedding Story — Wedding all Pick photo 91 of 108, by PK Photography"],
+    ["uploads/img_201.jpg","Plabon Wedding Story — Wedding all Pick photo 92 of 108, by PK Photography"],
+    ["uploads/img_202.jpg","Plabon Wedding Story — Wedding all Pick photo 93 of 108, by PK Photography"],
+    ["uploads/img_203.jpg","Plabon Wedding Story — Wedding all Pick photo 94 of 108, by PK Photography"],
+    ["uploads/img_204.jpg","Plabon Wedding Story — Wedding all Pick photo 95 of 108, by PK Photography"],
+    ["uploads/img_205.jpg","Plabon Wedding Story — Wedding all Pick photo 96 of 108, by PK Photography"],
+    ["uploads/img_206.jpg","Plabon Wedding Story — Wedding all Pick photo 97 of 108, by PK Photography"],
+    ["uploads/img_207.jpg","Plabon Wedding Story — Wedding all Pick photo 98 of 108, by PK Photography"],
+    ["uploads/img_208.jpg","Plabon Wedding Story — Wedding all Pick photo 99 of 108, by PK Photography"],
+    ["uploads/img_209.jpg","Plabon Wedding Story — Wedding all Pick photo 100 of 108, by PK Photography"],
+    ["uploads/img_210.jpg","Plabon Wedding Story — Wedding all Pick photo 101 of 108, by PK Photography"],
+    ["uploads/img_211.jpg","Plabon Wedding Story — Wedding all Pick photo 102 of 108, by PK Photography"],
+    ["uploads/img_212.jpg","Plabon Wedding Story — Wedding all Pick photo 103 of 108, by PK Photography"],
+    ["uploads/img_213.jpg","Plabon Wedding Story — Wedding all Pick photo 104 of 108, by PK Photography"],
+    ["uploads/img_214.jpg","Plabon Wedding Story — Wedding all Pick photo 105 of 108, by PK Photography"],
+    ["uploads/img_215.jpg","Plabon Wedding Story — Wedding all Pick photo 106 of 108, by PK Photography"],
+    ["uploads/img_216.jpg","Plabon Wedding Story — Wedding all Pick photo 107 of 108, by PK Photography"],
+    ["uploads/img_217.jpg","Plabon Wedding Story — Wedding all Pick photo 108 of 108, by PK Photography"]
+  ];
+
+
+  /* Plabon Wedding Story — the 27 Post wedding photos supplied by the owner
+     (uploads/img_218.jpg … plabon-post-27.jpg, in the order they were sent). */
+  var PLABON_POST_PHOTOS=[
+    ["uploads/img_218.jpg","Plabon Wedding Story — Post wedding photo 1 of 27, by PK Photography"],
+    ["uploads/img_219.jpg","Plabon Wedding Story — Post wedding photo 2 of 27, by PK Photography"],
+    ["uploads/img_220.jpg","Plabon Wedding Story — Post wedding photo 3 of 27, by PK Photography"],
+    ["uploads/img_221.jpg","Plabon Wedding Story — Post wedding photo 4 of 27, by PK Photography"],
+    ["uploads/img_222.jpg","Plabon Wedding Story — Post wedding photo 5 of 27, by PK Photography"],
+    ["uploads/img_223.jpg","Plabon Wedding Story — Post wedding photo 6 of 27, by PK Photography"],
+    ["uploads/img_224.jpg","Plabon Wedding Story — Post wedding photo 7 of 27, by PK Photography"],
+    ["uploads/img_225.jpg","Plabon Wedding Story — Post wedding photo 8 of 27, by PK Photography"],
+    ["uploads/img_226.jpg","Plabon Wedding Story — Post wedding photo 9 of 27, by PK Photography"],
+    ["uploads/img_227.jpg","Plabon Wedding Story — Post wedding photo 10 of 27, by PK Photography"],
+    ["uploads/img_228.jpg","Plabon Wedding Story — Post wedding photo 11 of 27, by PK Photography"],
+    ["uploads/img_229.jpg","Plabon Wedding Story — Post wedding photo 12 of 27, by PK Photography"],
+    ["uploads/img_230.jpg","Plabon Wedding Story — Post wedding photo 13 of 27, by PK Photography"],
+    ["uploads/img_231.jpg","Plabon Wedding Story — Post wedding photo 14 of 27, by PK Photography"],
+    ["uploads/img_232.jpg","Plabon Wedding Story — Post wedding photo 15 of 27, by PK Photography"],
+    ["uploads/img_233.jpg","Plabon Wedding Story — Post wedding photo 16 of 27, by PK Photography"],
+    ["uploads/img_234.jpg","Plabon Wedding Story — Post wedding photo 17 of 27, by PK Photography"],
+    ["uploads/img_235.jpg","Plabon Wedding Story — Post wedding photo 18 of 27, by PK Photography"],
+    ["uploads/img_236.jpg","Plabon Wedding Story — Post wedding photo 19 of 27, by PK Photography"],
+    ["uploads/img_237.jpg","Plabon Wedding Story — Post wedding photo 20 of 27, by PK Photography"],
+    ["uploads/img_238.jpg","Plabon Wedding Story — Post wedding photo 21 of 27, by PK Photography"],
+    ["uploads/img_239.jpg","Plabon Wedding Story — Post wedding photo 22 of 27, by PK Photography"],
+    ["uploads/img_240.jpg","Plabon Wedding Story — Post wedding photo 23 of 27, by PK Photography"],
+    ["uploads/img_241.jpg","Plabon Wedding Story — Post wedding photo 24 of 27, by PK Photography"],
+    ["uploads/img_242.jpg","Plabon Wedding Story — Post wedding photo 25 of 27, by PK Photography"],
+    ["uploads/img_243.jpg","Plabon Wedding Story — Post wedding photo 26 of 27, by PK Photography"],
+    ["uploads/img_244.jpg","Plabon Wedding Story — Post wedding photo 27 of 27, by PK Photography"]
+  ];
+
+  /* Gitesh & Purnima Full Story — the 22 Gitesh purnima photos supplied by
+     the owner (uploads/img_245.jpg … gitesh-22.jpg, in the order they
+     were sent). */
+  var GITESH_PURNIMA_PHOTOS=[
+    ["uploads/img_245.jpg","Gitesh & Purnima Full Story — Gitesh purnima photo 1 of 22, by PK Photography"],
+    ["uploads/img_246.jpg","Gitesh & Purnima Full Story — Gitesh purnima photo 2 of 22, by PK Photography"],
+    ["uploads/img_247.jpg","Gitesh & Purnima Full Story — Gitesh purnima photo 3 of 22, by PK Photography"],
+    ["uploads/img_248.jpg","Gitesh & Purnima Full Story — Gitesh purnima photo 4 of 22, by PK Photography"],
+    ["uploads/img_249.jpg","Gitesh & Purnima Full Story — Gitesh purnima photo 5 of 22, by PK Photography"],
+    ["uploads/img_250.jpg","Gitesh & Purnima Full Story — Gitesh purnima photo 6 of 22, by PK Photography"],
+    ["uploads/img_251.jpg","Gitesh & Purnima Full Story — Gitesh purnima photo 7 of 22, by PK Photography"],
+    ["uploads/img_252.jpg","Gitesh & Purnima Full Story — Gitesh purnima photo 8 of 22, by PK Photography"],
+    ["uploads/img_253.jpg","Gitesh & Purnima Full Story — Gitesh purnima photo 9 of 22, by PK Photography"],
+    ["uploads/img_254.jpg","Gitesh & Purnima Full Story — Gitesh purnima photo 10 of 22, by PK Photography"],
+    ["uploads/img_255.jpg","Gitesh & Purnima Full Story — Gitesh purnima photo 11 of 22, by PK Photography"],
+    ["uploads/img_256.jpg","Gitesh & Purnima Full Story — Gitesh purnima photo 12 of 22, by PK Photography"],
+    ["uploads/img_257.jpg","Gitesh & Purnima Full Story — Gitesh purnima photo 13 of 22, by PK Photography"],
+    ["uploads/img_258.jpg","Gitesh & Purnima Full Story — Gitesh purnima photo 14 of 22, by PK Photography"],
+    ["uploads/img_259.jpg","Gitesh & Purnima Full Story — Gitesh purnima photo 15 of 22, by PK Photography"],
+    ["uploads/img_260.jpg","Gitesh & Purnima Full Story — Gitesh purnima photo 16 of 22, by PK Photography"],
+    ["uploads/img_261.jpg","Gitesh & Purnima Full Story — Gitesh purnima photo 17 of 22, by PK Photography"],
+    ["uploads/img_262.jpg","Gitesh & Purnima Full Story — Gitesh purnima photo 18 of 22, by PK Photography"],
+    ["uploads/img_263.jpg","Gitesh & Purnima Full Story — Gitesh purnima photo 19 of 22, by PK Photography"],
+    ["uploads/img_264.jpg","Gitesh & Purnima Full Story — Gitesh purnima photo 20 of 22, by PK Photography"],
+    ["uploads/img_265.jpg","Gitesh & Purnima Full Story — Gitesh purnima photo 21 of 22, by PK Photography"],
+    ["uploads/img_266.jpg","Gitesh & Purnima Full Story — Gitesh purnima photo 22 of 22, by PK Photography"]
+  ];
+
+  /* Gitesh & Purnima Full Story — the 30 Outdoor photos supplied by the
+     owner (uploads/img_267.jpg … gitesh-out-30.jpg, in the order
+     they were sent). */
+  var GITESH_OUTDOOR_PHOTOS=[
+    ["uploads/img_267.jpg","Gitesh & Purnima Full Story — Outdoor photo 1 of 30, by PK Photography"],
+    ["uploads/img_268.jpg","Gitesh & Purnima Full Story — Outdoor photo 2 of 30, by PK Photography"],
+    ["uploads/img_269.jpg","Gitesh & Purnima Full Story — Outdoor photo 3 of 30, by PK Photography"],
+    ["uploads/img_270.jpg","Gitesh & Purnima Full Story — Outdoor photo 4 of 30, by PK Photography"],
+    ["uploads/img_271.jpg","Gitesh & Purnima Full Story — Outdoor photo 5 of 30, by PK Photography"],
+    ["uploads/img_272.jpg","Gitesh & Purnima Full Story — Outdoor photo 6 of 30, by PK Photography"],
+    ["uploads/img_273.jpg","Gitesh & Purnima Full Story — Outdoor photo 7 of 30, by PK Photography"],
+    ["uploads/img_274.jpg","Gitesh & Purnima Full Story — Outdoor photo 8 of 30, by PK Photography"],
+    ["uploads/img_275.jpg","Gitesh & Purnima Full Story — Outdoor photo 9 of 30, by PK Photography"],
+    ["uploads/img_276.jpg","Gitesh & Purnima Full Story — Outdoor photo 10 of 30, by PK Photography"],
+    ["uploads/img_277.jpg","Gitesh & Purnima Full Story — Outdoor photo 11 of 30, by PK Photography"],
+    ["uploads/img_278.jpg","Gitesh & Purnima Full Story — Outdoor photo 12 of 30, by PK Photography"],
+    ["uploads/img_279.jpg","Gitesh & Purnima Full Story — Outdoor photo 13 of 30, by PK Photography"],
+    ["uploads/img_280.jpg","Gitesh & Purnima Full Story — Outdoor photo 14 of 30, by PK Photography"],
+    ["uploads/img_281.jpg","Gitesh & Purnima Full Story — Outdoor photo 15 of 30, by PK Photography"],
+    ["uploads/img_282.jpg","Gitesh & Purnima Full Story — Outdoor photo 16 of 30, by PK Photography"],
+    ["uploads/img_283.jpg","Gitesh & Purnima Full Story — Outdoor photo 17 of 30, by PK Photography"],
+    ["uploads/img_284.jpg","Gitesh & Purnima Full Story — Outdoor photo 18 of 30, by PK Photography"],
+    ["uploads/img_285.jpg","Gitesh & Purnima Full Story — Outdoor photo 19 of 30, by PK Photography"],
+    ["uploads/img_286.jpg","Gitesh & Purnima Full Story — Outdoor photo 20 of 30, by PK Photography"],
+    ["uploads/img_287.jpg","Gitesh & Purnima Full Story — Outdoor photo 21 of 30, by PK Photography"],
+    ["uploads/img_288.jpg","Gitesh & Purnima Full Story — Outdoor photo 22 of 30, by PK Photography"],
+    ["uploads/img_289.jpg","Gitesh & Purnima Full Story — Outdoor photo 23 of 30, by PK Photography"],
+    ["uploads/img_290.jpg","Gitesh & Purnima Full Story — Outdoor photo 24 of 30, by PK Photography"],
+    ["uploads/img_291.jpg","Gitesh & Purnima Full Story — Outdoor photo 25 of 30, by PK Photography"],
+    ["uploads/img_292.jpg","Gitesh & Purnima Full Story — Outdoor photo 26 of 30, by PK Photography"],
+    ["uploads/img_293.jpg","Gitesh & Purnima Full Story — Outdoor photo 27 of 30, by PK Photography"],
+    ["uploads/img_294.jpg","Gitesh & Purnima Full Story — Outdoor photo 28 of 30, by PK Photography"],
+    ["uploads/img_295.jpg","Gitesh & Purnima Full Story — Outdoor photo 29 of 30, by PK Photography"],
+    ["uploads/img_296.jpg","Gitesh & Purnima Full Story — Outdoor photo 30 of 30, by PK Photography"]
+  ];
+
+
+  /* Purnima Full Story — the 56 Wedding Story photos supplied by the owner
+     (uploads/img_297.jpg … purnima-56.jpg, in the order they were sent). */
+  var PURNIMA_WEDDING_PHOTOS=[
+    ["uploads/img_297.jpg","Purnima Full Story — Wedding Story photo 1 of 56, by PK Photography"],
+    ["uploads/img_298.jpg","Purnima Full Story — Wedding Story photo 2 of 56, by PK Photography"],
+    ["uploads/img_299.jpg","Purnima Full Story — Wedding Story photo 3 of 56, by PK Photography"],
+    ["uploads/img_300.jpg","Purnima Full Story — Wedding Story photo 4 of 56, by PK Photography"],
+    ["uploads/img_301.jpg","Purnima Full Story — Wedding Story photo 5 of 56, by PK Photography"],
+    ["uploads/img_302.jpg","Purnima Full Story — Wedding Story photo 6 of 56, by PK Photography"],
+    ["uploads/img_303.jpg","Purnima Full Story — Wedding Story photo 7 of 56, by PK Photography"],
+    ["uploads/img_304.jpg","Purnima Full Story — Wedding Story photo 8 of 56, by PK Photography"],
+    ["uploads/img_305.jpg","Purnima Full Story — Wedding Story photo 9 of 56, by PK Photography"],
+    ["uploads/img_306.jpg","Purnima Full Story — Wedding Story photo 10 of 56, by PK Photography"],
+    ["uploads/img_307.jpg","Purnima Full Story — Wedding Story photo 11 of 56, by PK Photography"],
+    ["uploads/img_308.jpg","Purnima Full Story — Wedding Story photo 12 of 56, by PK Photography"],
+    ["uploads/img_309.jpg","Purnima Full Story — Wedding Story photo 13 of 56, by PK Photography"],
+    ["uploads/img_310.jpg","Purnima Full Story — Wedding Story photo 14 of 56, by PK Photography"],
+    ["uploads/img_311.jpg","Purnima Full Story — Wedding Story photo 15 of 56, by PK Photography"],
+    ["uploads/img_312.jpg","Purnima Full Story — Wedding Story photo 16 of 56, by PK Photography"],
+    ["uploads/img_313.jpg","Purnima Full Story — Wedding Story photo 17 of 56, by PK Photography"],
+    ["uploads/img_314.jpg","Purnima Full Story — Wedding Story photo 18 of 56, by PK Photography"],
+    ["uploads/img_315.jpg","Purnima Full Story — Wedding Story photo 19 of 56, by PK Photography"],
+    ["uploads/img_316.jpg","Purnima Full Story — Wedding Story photo 20 of 56, by PK Photography"],
+    ["uploads/img_317.jpg","Purnima Full Story — Wedding Story photo 21 of 56, by PK Photography"],
+    ["uploads/img_318.jpg","Purnima Full Story — Wedding Story photo 22 of 56, by PK Photography"],
+    ["uploads/img_319.jpg","Purnima Full Story — Wedding Story photo 23 of 56, by PK Photography"],
+    ["uploads/img_320.jpg","Purnima Full Story — Wedding Story photo 24 of 56, by PK Photography"],
+    ["uploads/img_321.jpg","Purnima Full Story — Wedding Story photo 25 of 56, by PK Photography"],
+    ["uploads/img_322.jpg","Purnima Full Story — Wedding Story photo 26 of 56, by PK Photography"],
+    ["uploads/img_323.jpg","Purnima Full Story — Wedding Story photo 27 of 56, by PK Photography"],
+    ["uploads/img_324.jpg","Purnima Full Story — Wedding Story photo 28 of 56, by PK Photography"],
+    ["uploads/img_325.jpg","Purnima Full Story — Wedding Story photo 29 of 56, by PK Photography"],
+    ["uploads/img_326.jpg","Purnima Full Story — Wedding Story photo 30 of 56, by PK Photography"],
+    ["uploads/img_327.jpg","Purnima Full Story — Wedding Story photo 31 of 56, by PK Photography"],
+    ["uploads/img_328.jpg","Purnima Full Story — Wedding Story photo 32 of 56, by PK Photography"],
+    ["uploads/img_329.jpg","Purnima Full Story — Wedding Story photo 33 of 56, by PK Photography"],
+    ["uploads/img_330.jpg","Purnima Full Story — Wedding Story photo 34 of 56, by PK Photography"],
+    ["uploads/img_331.jpg","Purnima Full Story — Wedding Story photo 35 of 56, by PK Photography"],
+    ["uploads/img_332.jpg","Purnima Full Story — Wedding Story photo 36 of 56, by PK Photography"],
+    ["uploads/img_333.jpg","Purnima Full Story — Wedding Story photo 37 of 56, by PK Photography"],
+    ["uploads/img_334.jpg","Purnima Full Story — Wedding Story photo 38 of 56, by PK Photography"],
+    ["uploads/img_335.jpg","Purnima Full Story — Wedding Story photo 39 of 56, by PK Photography"],
+    ["uploads/img_336.jpg","Purnima Full Story — Wedding Story photo 40 of 56, by PK Photography"],
+    ["uploads/img_337.jpg","Purnima Full Story — Wedding Story photo 41 of 56, by PK Photography"],
+    ["uploads/img_338.jpg","Purnima Full Story — Wedding Story photo 42 of 56, by PK Photography"],
+    ["uploads/img_339.jpg","Purnima Full Story — Wedding Story photo 43 of 56, by PK Photography"],
+    ["uploads/img_340.jpg","Purnima Full Story — Wedding Story photo 44 of 56, by PK Photography"],
+    ["uploads/img_341.jpg","Purnima Full Story — Wedding Story photo 45 of 56, by PK Photography"],
+    ["uploads/img_342.jpg","Purnima Full Story — Wedding Story photo 46 of 56, by PK Photography"],
+    ["uploads/img_343.jpg","Purnima Full Story — Wedding Story photo 47 of 56, by PK Photography"],
+    ["uploads/img_344.jpg","Purnima Full Story — Wedding Story photo 48 of 56, by PK Photography"],
+    ["uploads/img_345.jpg","Purnima Full Story — Wedding Story photo 49 of 56, by PK Photography"],
+    ["uploads/img_346.jpg","Purnima Full Story — Wedding Story photo 50 of 56, by PK Photography"],
+    ["uploads/img_347.jpg","Purnima Full Story — Wedding Story photo 51 of 56, by PK Photography"],
+    ["uploads/img_348.jpg","Purnima Full Story — Wedding Story photo 52 of 56, by PK Photography"],
+    ["uploads/img_349.jpg","Purnima Full Story — Wedding Story photo 53 of 56, by PK Photography"],
+    ["uploads/img_350.jpg","Purnima Full Story — Wedding Story photo 54 of 56, by PK Photography"],
+    ["uploads/img_351.jpg","Purnima Full Story — Wedding Story photo 55 of 56, by PK Photography"],
+    ["uploads/img_352.jpg","Purnima Full Story — Wedding Story photo 56 of 56, by PK Photography"]
+  ];
+
+  /* Purnima Full Story — the 16 Alta photos supplied by the owner
+     (uploads/img_353.jpg … purnima-alta-16.jpg, in the order they
+     were sent). */
+  var PURNIMA_ALTA_PHOTOS=[
+    ["uploads/img_353.jpg","Purnima Full Story — Alta photo 1 of 16, by PK Photography"],
+    ["uploads/img_354.jpg","Purnima Full Story — Alta photo 2 of 16, by PK Photography"],
+    ["uploads/img_355.jpg","Purnima Full Story — Alta photo 3 of 16, by PK Photography"],
+    ["uploads/img_356.jpg","Purnima Full Story — Alta photo 4 of 16, by PK Photography"],
+    ["uploads/img_357.jpg","Purnima Full Story — Alta photo 5 of 16, by PK Photography"],
+    ["uploads/img_358.jpg","Purnima Full Story — Alta photo 6 of 16, by PK Photography"],
+    ["uploads/img_359.jpg","Purnima Full Story — Alta photo 7 of 16, by PK Photography"],
+    ["uploads/img_360.jpg","Purnima Full Story — Alta photo 8 of 16, by PK Photography"],
+    ["uploads/img_361.jpg","Purnima Full Story — Alta photo 9 of 16, by PK Photography"],
+    ["uploads/img_362.jpg","Purnima Full Story — Alta photo 10 of 16, by PK Photography"],
+    ["uploads/img_363.jpg","Purnima Full Story — Alta photo 11 of 16, by PK Photography"],
+    ["uploads/img_364.jpg","Purnima Full Story — Alta photo 12 of 16, by PK Photography"],
+    ["uploads/img_365.jpg","Purnima Full Story — Alta photo 13 of 16, by PK Photography"],
+    ["uploads/img_366.jpg","Purnima Full Story — Alta photo 14 of 16, by PK Photography"],
+    ["uploads/img_367.jpg","Purnima Full Story — Alta photo 15 of 16, by PK Photography"],
+    ["uploads/img_368.jpg","Purnima Full Story — Alta photo 16 of 16, by PK Photography"]
+  ];
+
+  /* ================= DATA : STORIES ================= */
+  var STORIES=[
+    { id:"purnima-full-story", bn:"", en:"Purnima Full Story", couple:"Purnima", cat:"Wedding", album:true, group:true,
+      cover:"uploads/img_347.jpg", coverAlt:"The couple smiling together outdoors in matching pink and yellow outfits — groom in a yellow panjabi with a pink vest, bride in a pink outfit with a long braid and gold jewellery",
+      photos:PURNIMA_WEDDING_PHOTOS,
+      subAlbums:[
+        { id:"wedding-story", name:"Wedding Story", cover:"uploads/img_327.jpg", coverPos:"center 18%",
+          coverAlt:"The couple in wedding dress with flower garlands looking at the camera — groom in a cream outfit with a white topor, bride in a red saree with gold jewellery and a white mukut",
+          photos:PURNIMA_WEDDING_PHOTOS },
+        { id:"alta", name:"Alta", cover:"uploads/img_360.jpg", coverPos:"center 35%",
+          coverAlt:"Purnima in a red saree smiling at the camera, showing the red alta designs on her hands, in front of a red and white alpona backdrop",
+          photos:PURNIMA_ALTA_PHOTOS }
+      ]},
+    { id:"gitesh-purnima-full-story", bn:"", en:"Gitesh & Purnima Full Story", couple:"Gitesh & Purnima", cat:"Wedding", album:true, group:true,
+      cover:"uploads/img_249.jpg", coverAlt:"Gitesh and Purnima in wedding dress facing each other on a green path, her long red veil flying in the wind — groom in a cream panjabi, bride in a red saree with gold jewellery",
+      photos:GITESH_PURNIMA_PHOTOS,
+      subAlbums:[
+        { id:"gitesh-purnima", name:"Gitesh purnima", cover:"uploads/img_259.jpg",
+          coverAlt:"Gitesh and Purnima embracing on a green path looking at the camera — groom in a cream panjabi with a turban, bride in a red saree with gold jewellery and a white mukut",
+          photos:GITESH_PURNIMA_PHOTOS },
+        { id:"outdoor", name:"Outdoor", cover:"uploads/img_294.jpg",
+          coverAlt:"Gitesh and Purnima embracing between old palace columns looking at the camera — both in cream and gold outfits",
+          photos:GITESH_OUTDOOR_PHOTOS }
+      ]},
+    { id:"plabon-wedding-story", bn:"", en:"Plabon Wedding Story", couple:"", cat:"Wedding", album:true, group:true,
+      cover:"uploads/img_217.jpg", coverPos:"center 18%", coverAlt:"The couple outdoors in matching purple — groom in a purple suit, bride in a purple saree with a veil, looking at each other",
+      photos:PLABON_WEDDING_PHOTOS,
+      subAlbums:[
+        { id:"wedding-all-pick", name:"Wedding all Pick", cover:"uploads/img_110.jpg", coverPos:"center 22%",
+          coverAlt:"The couple standing outdoors in matching purple — groom in a purple suit, bride in a purple saree with gold jewellery",
+          photos:PLABON_WEDDING_PHOTOS },
+        { id:"post-wedding", name:"Post wedding", cover:"uploads/img_235.jpg", coverPos:"center 40%",
+          coverAlt:"The couple sitting across a wooden picnic table in a garden, holding hands — both in matching light pink outfits",
+          photos:PLABON_POST_PHOTOS }
+      ]},
+    { id:"shawon-jui", bn:"", en:"Shawon & jui full story", couple:"Shawon & Jui", cat:"Wedding", album:true,
+      cover:"uploads/img_369.jpg", coverPos:"center 20%", coverAlt:"Shawon applying sindoor to Jui during their wedding ceremony — bride in a maroon saree with gold jewellery and henna",
+      photos:[
+        ["uploads/img_369.jpg","Shawon & jui full story — photo 1 of 79, by PK Photography"],
+        ["uploads/img_370.jpg","Shawon & jui full story — photo 2 of 79, by PK Photography"],
+        ["uploads/img_371.jpg","Shawon & jui full story — photo 3 of 79, by PK Photography"],
+        ["uploads/img_372.jpg","Shawon & jui full story — photo 4 of 79, by PK Photography"],
+        ["uploads/img_373.jpg","Shawon & jui full story — photo 5 of 79, by PK Photography"],
+        ["uploads/img_374.jpg","Shawon & jui full story — photo 6 of 79, by PK Photography"],
+        ["uploads/img_375.jpg","Shawon & jui full story — photo 7 of 79, by PK Photography"],
+        ["uploads/img_376.jpg","Shawon & jui full story — photo 8 of 79, by PK Photography"],
+        ["uploads/img_377.jpg","Shawon & jui full story — photo 9 of 79, by PK Photography"],
+        ["uploads/img_378.jpg","Shawon & jui full story — photo 10 of 79, by PK Photography"],
+        ["uploads/img_379.jpg","Shawon & jui full story — photo 11 of 79, by PK Photography"],
+        ["uploads/img_380.jpg","Shawon & jui full story — photo 12 of 79, by PK Photography"],
+        ["uploads/img_381.jpg","Shawon & jui full story — photo 13 of 79, by PK Photography"],
+        ["uploads/img_382.jpg","Shawon & jui full story — photo 14 of 79, by PK Photography"],
+        ["uploads/img_383.jpg","Shawon & jui full story — photo 15 of 79, by PK Photography"],
+        ["uploads/img_384.jpg","Shawon & jui full story — photo 16 of 79, by PK Photography"],
+        ["uploads/img_385.jpg","Shawon & jui full story — photo 17 of 79, by PK Photography"],
+        ["uploads/img_386.jpg","Shawon & jui full story — photo 18 of 79, by PK Photography"],
+        ["uploads/img_387.jpg","Shawon & jui full story — photo 19 of 79, by PK Photography"],
+        ["uploads/img_388.jpg","Shawon & jui full story — photo 20 of 79, by PK Photography"],
+        ["uploads/img_389.jpg","Shawon & jui full story — photo 21 of 79, by PK Photography"],
+        ["uploads/img_390.jpg","Shawon & jui full story — photo 22 of 79, by PK Photography"],
+        ["uploads/img_391.jpg","Shawon & jui full story — photo 23 of 79, by PK Photography"],
+        ["uploads/img_392.jpg","Shawon & jui full story — photo 24 of 79, by PK Photography"],
+        ["uploads/img_393.jpg","Shawon & jui full story — photo 25 of 79, by PK Photography"],
+        ["uploads/img_394.jpg","Shawon & jui full story — photo 26 of 79, by PK Photography"],
+        ["uploads/img_395.jpg","Shawon & jui full story — photo 27 of 79, by PK Photography"],
+        ["uploads/img_396.jpg","Shawon & jui full story — photo 28 of 79, by PK Photography"],
+        ["uploads/img_397.jpg","Shawon & jui full story — photo 29 of 79, by PK Photography"],
+        ["uploads/img_398.jpg","Shawon & jui full story — photo 30 of 79, by PK Photography"],
+        ["uploads/img_399.jpg","Shawon & jui full story — photo 31 of 79, by PK Photography"],
+        ["uploads/img_400.jpg","Shawon & jui full story — photo 32 of 79, by PK Photography"],
+        ["uploads/img_401.jpg","Shawon & jui full story — photo 33 of 79, by PK Photography"],
+        ["uploads/img_402.jpg","Shawon & jui full story — photo 34 of 79, by PK Photography"],
+        ["uploads/img_403.jpg","Shawon & jui full story — photo 35 of 79, by PK Photography"],
+        ["uploads/img_404.jpg","Shawon & jui full story — photo 36 of 79, by PK Photography"],
+        ["uploads/img_405.jpg","Shawon & jui full story — photo 37 of 79, by PK Photography"],
+        ["uploads/img_406.jpg","Shawon & jui full story — photo 38 of 79, by PK Photography"],
+        ["uploads/img_407.jpg","Shawon & jui full story — photo 39 of 79, by PK Photography"],
+        ["uploads/img_408.jpg","Shawon & jui full story — photo 40 of 79, by PK Photography"],
+        ["uploads/img_409.jpg","Shawon & jui full story — photo 41 of 79, by PK Photography"],
+        ["uploads/img_410.jpg","Shawon & jui full story — photo 42 of 79, by PK Photography"],
+        ["uploads/img_411.jpg","Shawon & jui full story — photo 43 of 79, by PK Photography"],
+        ["uploads/img_412.jpg","Shawon & jui full story — photo 44 of 79, by PK Photography"],
+        ["uploads/img_413.jpg","Shawon & jui full story — photo 45 of 79, by PK Photography"],
+        ["uploads/img_414.jpg","Shawon & jui full story — photo 46 of 79, by PK Photography"],
+        ["uploads/img_415.jpg","Shawon & jui full story — photo 47 of 79, by PK Photography"],
+        ["uploads/img_416.jpg","Shawon & jui full story — photo 48 of 79, by PK Photography"],
+        ["uploads/img_417.jpg","Shawon & jui full story — photo 49 of 79, by PK Photography"],
+        ["uploads/img_418.jpg","Shawon & jui full story — photo 50 of 79, by PK Photography"],
+        ["uploads/img_419.jpg","Shawon & jui full story — photo 51 of 79, by PK Photography"],
+        ["uploads/img_420.jpg","Shawon & jui full story — photo 52 of 79, by PK Photography"],
+        ["uploads/img_421.jpg","Shawon & jui full story — photo 53 of 79, by PK Photography"],
+        ["uploads/img_422.jpg","Shawon & jui full story — photo 54 of 79, by PK Photography"],
+        ["uploads/img_423.jpg","Shawon & jui full story — photo 55 of 79, by PK Photography"],
+        ["uploads/img_424.jpg","Shawon & jui full story — photo 56 of 79, by PK Photography"],
+        ["uploads/img_425.jpg","Shawon & jui full story — photo 57 of 79, by PK Photography"],
+        ["uploads/img_426.jpg","Shawon & jui full story — photo 58 of 79, by PK Photography"],
+        ["uploads/img_427.jpg","Shawon & jui full story — photo 59 of 79, by PK Photography"],
+        ["uploads/img_428.jpg","Shawon & jui full story — photo 60 of 79, by PK Photography"],
+        ["uploads/img_429.jpg","Shawon & jui full story — photo 61 of 79, by PK Photography"],
+        ["uploads/img_430.jpg","Shawon & jui full story — photo 62 of 79, by PK Photography"],
+        ["uploads/img_431.jpg","Shawon & jui full story — photo 63 of 79, by PK Photography"],
+        ["uploads/img_432.jpg","Shawon & jui full story — photo 64 of 79, by PK Photography"],
+        ["uploads/img_433.jpg","Shawon & jui full story — photo 65 of 79, by PK Photography"],
+        ["uploads/img_434.jpg","Shawon & jui full story — photo 66 of 79, by PK Photography"],
+        ["uploads/img_435.jpg","Shawon & jui full story — photo 67 of 79, by PK Photography"],
+        ["uploads/img_436.jpg","Shawon & jui full story — photo 68 of 79, by PK Photography"],
+        ["uploads/img_437.jpg","Shawon & jui full story — photo 69 of 79, by PK Photography"],
+        ["uploads/img_438.jpg","Shawon & jui full story — photo 70 of 79, by PK Photography"],
+        ["uploads/img_439.jpg","Shawon & jui full story — photo 71 of 79, by PK Photography"],
+        ["uploads/img_440.jpg","Shawon & jui full story — photo 72 of 79, by PK Photography"],
+        ["uploads/img_441.jpg","Shawon & jui full story — photo 73 of 79, by PK Photography"],
+        ["uploads/img_442.jpg","Shawon & jui full story — photo 74 of 79, by PK Photography"],
+        ["uploads/img_443.jpg","Shawon & jui full story — photo 75 of 79, by PK Photography"],
+        ["uploads/img_444.jpg","Shawon & jui full story — photo 76 of 79, by PK Photography"],
+        ["uploads/img_445.jpg","Shawon & jui full story — photo 77 of 79, by PK Photography"],
+        ["uploads/img_446.jpg","Shawon & jui full story — photo 78 of 79, by PK Photography"],
+        ["uploads/img_447.jpg","Shawon & jui full story — photo 79 of 79, by PK Photography"]
+      ]},
+    { id:"amio-wedding-story", bn:"", en:"Amio Wedding Story", couple:"", cat:"Wedding", album:true, group:true,
+      cover:"uploads/img_045.jpg", coverAlt:"The groom applying sindoor to the bride's forehead — bride in a red saree with gold jewellery and a white mukut, groom in a cream panjabi",
+      photos:AMIO_WEDDING_PHOTOS,
+      subAlbums:[
+        { id:"wedding", name:"Wedding", cover:"uploads/img_053.jpg", coverPos:"center 32%",
+          coverAlt:"The couple in wedding dress with flower garlands — groom in a cream outfit with a tall white topor, bride in a red saree resting her head against him",
+          photos:AMIO_WEDDING_PHOTOS },
+        { id:"reciption", name:"Reciption", cover:"uploads/img_094.jpg", coverPos:"center 22%",
+          coverAlt:"The couple at their reception in front of a flower wall — groom in a maroon suit with a red tie, bride in a cream outfit with a red veil looking up at him",
+          photos:AMIO_RECIPTION_PHOTOS }
+      ]},
+    { id:"pritom-mukta", bn:"", en:"Pritom & Mukta Full Story", couple:"Pritom & Mukta", cat:"Wedding", album:true,
+      cover:"uploads/img_448.jpg", coverPos:"center 35%", coverAlt:"Pritom and Mukta embracing in their wedding dress with flower garlands — groom in a cream outfit, bride in a red saree with gold jewellery, in front of a red floral backdrop",
+      photos:[
+        ["uploads/img_449.jpg","Pritom & Mukta Full Story — photo 1 of 102, by PK Photography"],
+        ["uploads/img_450.jpg","Pritom & Mukta Full Story — photo 2 of 102, by PK Photography"],
+        ["uploads/img_451.jpg","Pritom & Mukta Full Story — photo 3 of 102, by PK Photography"],
+        ["uploads/img_452.jpg","Pritom & Mukta Full Story — photo 4 of 102, by PK Photography"],
+        ["uploads/img_453.jpg","Pritom & Mukta Full Story — photo 5 of 102, by PK Photography"],
+        ["uploads/img_454.jpg","Pritom & Mukta Full Story — photo 6 of 102, by PK Photography"],
+        ["uploads/img_455.jpg","Pritom & Mukta Full Story — photo 7 of 102, by PK Photography"],
+        ["uploads/img_456.jpg","Pritom & Mukta Full Story — photo 8 of 102, by PK Photography"],
+        ["uploads/img_457.jpg","Pritom & Mukta Full Story — photo 9 of 102, by PK Photography"],
+        ["uploads/img_458.jpg","Pritom & Mukta Full Story — photo 10 of 102, by PK Photography"],
+        ["uploads/img_459.jpg","Pritom & Mukta Full Story — photo 11 of 102, by PK Photography"],
+        ["uploads/img_460.jpg","Pritom & Mukta Full Story — photo 12 of 102, by PK Photography"],
+        ["uploads/img_461.jpg","Pritom & Mukta Full Story — photo 13 of 102, by PK Photography"],
+        ["uploads/img_462.jpg","Pritom & Mukta Full Story — photo 14 of 102, by PK Photography"],
+        ["uploads/img_463.jpg","Pritom & Mukta Full Story — photo 15 of 102, by PK Photography"],
+        ["uploads/img_464.jpg","Pritom & Mukta Full Story — photo 16 of 102, by PK Photography"],
+        ["uploads/img_465.jpg","Pritom & Mukta Full Story — photo 17 of 102, by PK Photography"],
+        ["uploads/img_466.jpg","Pritom & Mukta Full Story — photo 18 of 102, by PK Photography"],
+        ["uploads/img_467.jpg","Pritom & Mukta Full Story — photo 19 of 102, by PK Photography"],
+        ["uploads/img_468.jpg","Pritom & Mukta Full Story — photo 20 of 102, by PK Photography"],
+        ["uploads/img_469.jpg","Pritom & Mukta Full Story — photo 21 of 102, by PK Photography"],
+        ["uploads/img_470.jpg","Pritom & Mukta Full Story — photo 22 of 102, by PK Photography"],
+        ["uploads/img_471.jpg","Pritom & Mukta Full Story — photo 23 of 102, by PK Photography"],
+        ["uploads/img_472.jpg","Pritom & Mukta Full Story — photo 24 of 102, by PK Photography"],
+        ["uploads/img_473.jpg","Pritom & Mukta Full Story — photo 25 of 102, by PK Photography"],
+        ["uploads/img_474.jpg","Pritom & Mukta Full Story — photo 26 of 102, by PK Photography"],
+        ["uploads/img_475.jpg","Pritom & Mukta Full Story — photo 27 of 102, by PK Photography"],
+        ["uploads/img_476.jpg","Pritom & Mukta Full Story — photo 28 of 102, by PK Photography"],
+        ["uploads/img_477.jpg","Pritom & Mukta Full Story — photo 29 of 102, by PK Photography"],
+        ["uploads/img_478.jpg","Pritom & Mukta Full Story — photo 30 of 102, by PK Photography"],
+        ["uploads/img_479.jpg","Pritom & Mukta Full Story — photo 31 of 102, by PK Photography"],
+        ["uploads/img_480.jpg","Pritom & Mukta Full Story — photo 32 of 102, by PK Photography"],
+        ["uploads/img_481.jpg","Pritom & Mukta Full Story — photo 33 of 102, by PK Photography"],
+        ["uploads/img_482.jpg","Pritom & Mukta Full Story — photo 34 of 102, by PK Photography"],
+        ["uploads/img_483.jpg","Pritom & Mukta Full Story — photo 35 of 102, by PK Photography"],
+        ["uploads/img_484.jpg","Pritom & Mukta Full Story — photo 36 of 102, by PK Photography"],
+        ["uploads/img_485.jpg","Pritom & Mukta Full Story — photo 37 of 102, by PK Photography"],
+        ["uploads/img_486.jpg","Pritom & Mukta Full Story — photo 38 of 102, by PK Photography"],
+        ["uploads/img_487.jpg","Pritom & Mukta Full Story — photo 39 of 102, by PK Photography"],
+        ["uploads/img_488.jpg","Pritom & Mukta Full Story — photo 40 of 102, by PK Photography"],
+        ["uploads/img_489.jpg","Pritom & Mukta Full Story — photo 41 of 102, by PK Photography"],
+        ["uploads/img_490.jpg","Pritom & Mukta Full Story — photo 42 of 102, by PK Photography"],
+        ["uploads/img_491.jpg","Pritom & Mukta Full Story — photo 43 of 102, by PK Photography"],
+        ["uploads/img_492.jpg","Pritom & Mukta Full Story — photo 44 of 102, by PK Photography"],
+        ["uploads/img_493.jpg","Pritom & Mukta Full Story — photo 45 of 102, by PK Photography"],
+        ["uploads/img_494.jpg","Pritom & Mukta Full Story — photo 46 of 102, by PK Photography"],
+        ["uploads/img_495.jpg","Pritom & Mukta Full Story — photo 47 of 102, by PK Photography"],
+        ["uploads/img_496.jpg","Pritom & Mukta Full Story — photo 48 of 102, by PK Photography"],
+        ["uploads/img_497.jpg","Pritom & Mukta Full Story — photo 49 of 102, by PK Photography"],
+        ["uploads/img_498.jpg","Pritom & Mukta Full Story — photo 50 of 102, by PK Photography"],
+        ["uploads/img_499.jpg","Pritom & Mukta Full Story — photo 51 of 102, by PK Photography"],
+        ["uploads/img_500.jpg","Pritom & Mukta Full Story — photo 52 of 102, by PK Photography"],
+        ["uploads/img_501.jpg","Pritom & Mukta Full Story — photo 53 of 102, by PK Photography"],
+        ["uploads/img_502.jpg","Pritom & Mukta Full Story — photo 54 of 102, by PK Photography"],
+        ["uploads/img_503.jpg","Pritom & Mukta Full Story — photo 55 of 102, by PK Photography"],
+        ["uploads/img_504.jpg","Pritom & Mukta Full Story — photo 56 of 102, by PK Photography"],
+        ["uploads/img_505.jpg","Pritom & Mukta Full Story — photo 57 of 102, by PK Photography"],
+        ["uploads/img_506.jpg","Pritom & Mukta Full Story — photo 58 of 102, by PK Photography"],
+        ["uploads/img_507.jpg","Pritom & Mukta Full Story — photo 59 of 102, by PK Photography"],
+        ["uploads/img_508.jpg","Pritom & Mukta Full Story — photo 60 of 102, by PK Photography"],
+        ["uploads/img_509.jpg","Pritom & Mukta Full Story — photo 61 of 102, by PK Photography"],
+        ["uploads/img_510.jpg","Pritom & Mukta Full Story — photo 62 of 102, by PK Photography"],
+        ["uploads/img_511.jpg","Pritom & Mukta Full Story — photo 63 of 102, by PK Photography"],
+        ["uploads/img_512.jpg","Pritom & Mukta Full Story — photo 64 of 102, by PK Photography"],
+        ["uploads/img_513.jpg","Pritom & Mukta Full Story — photo 65 of 102, by PK Photography"],
+        ["uploads/img_514.jpg","Pritom & Mukta Full Story — photo 66 of 102, by PK Photography"],
+        ["uploads/img_515.jpg","Pritom & Mukta Full Story — photo 67 of 102, by PK Photography"],
+        ["uploads/img_516.jpg","Pritom & Mukta Full Story — photo 68 of 102, by PK Photography"],
+        ["uploads/img_517.jpg","Pritom & Mukta Full Story — photo 69 of 102, by PK Photography"],
+        ["uploads/img_518.jpg","Pritom & Mukta Full Story — photo 70 of 102, by PK Photography"],
+        ["uploads/img_519.jpg","Pritom & Mukta Full Story — photo 71 of 102, by PK Photography"],
+        ["uploads/img_520.jpg","Pritom & Mukta Full Story — photo 72 of 102, by PK Photography"],
+        ["uploads/img_521.jpg","Pritom & Mukta Full Story — photo 73 of 102, by PK Photography"],
+        ["uploads/img_522.jpg","Pritom & Mukta Full Story — photo 74 of 102, by PK Photography"],
+        ["uploads/img_523.jpg","Pritom & Mukta Full Story — photo 75 of 102, by PK Photography"],
+        ["uploads/img_524.jpg","Pritom & Mukta Full Story — photo 76 of 102, by PK Photography"],
+        ["uploads/img_525.jpg","Pritom & Mukta Full Story — photo 77 of 102, by PK Photography"],
+        ["uploads/img_526.jpg","Pritom & Mukta Full Story — photo 78 of 102, by PK Photography"],
+        ["uploads/img_527.jpg","Pritom & Mukta Full Story — photo 79 of 102, by PK Photography"],
+        ["uploads/img_528.jpg","Pritom & Mukta Full Story — photo 80 of 102, by PK Photography"],
+        ["uploads/img_529.jpg","Pritom & Mukta Full Story — photo 81 of 102, by PK Photography"],
+        ["uploads/img_530.jpg","Pritom & Mukta Full Story — photo 82 of 102, by PK Photography"],
+        ["uploads/img_531.jpg","Pritom & Mukta Full Story — photo 83 of 102, by PK Photography"],
+        ["uploads/img_532.jpg","Pritom & Mukta Full Story — photo 84 of 102, by PK Photography"],
+        ["uploads/img_533.jpg","Pritom & Mukta Full Story — photo 85 of 102, by PK Photography"],
+        ["uploads/img_534.jpg","Pritom & Mukta Full Story — photo 86 of 102, by PK Photography"],
+        ["uploads/img_535.jpg","Pritom & Mukta Full Story — photo 87 of 102, by PK Photography"],
+        ["uploads/img_536.jpg","Pritom & Mukta Full Story — photo 88 of 102, by PK Photography"],
+        ["uploads/img_537.jpg","Pritom & Mukta Full Story — photo 89 of 102, by PK Photography"],
+        ["uploads/img_538.jpg","Pritom & Mukta Full Story — photo 90 of 102, by PK Photography"],
+        ["uploads/img_539.jpg","Pritom & Mukta Full Story — photo 91 of 102, by PK Photography"],
+        ["uploads/img_540.jpg","Pritom & Mukta Full Story — photo 92 of 102, by PK Photography"],
+        ["uploads/img_541.jpg","Pritom & Mukta Full Story — photo 93 of 102, by PK Photography"],
+        ["uploads/img_542.jpg","Pritom & Mukta Full Story — photo 94 of 102, by PK Photography"],
+        ["uploads/img_543.jpg","Pritom & Mukta Full Story — photo 95 of 102, by PK Photography"],
+        ["uploads/img_544.jpg","Pritom & Mukta Full Story — photo 96 of 102, by PK Photography"],
+        ["uploads/img_545.jpg","Pritom & Mukta Full Story — photo 97 of 102, by PK Photography"],
+        ["uploads/img_546.jpg","Pritom & Mukta Full Story — photo 98 of 102, by PK Photography"],
+        ["uploads/img_547.jpg","Pritom & Mukta Full Story — photo 99 of 102, by PK Photography"],
+        ["uploads/img_548.jpg","Pritom & Mukta Full Story — photo 100 of 102, by PK Photography"],
+        ["uploads/img_448.jpg","Pritom & Mukta Full Story — photo 101 of 102, by PK Photography"],
+        ["uploads/img_549.jpg","Pritom & Mukta Full Story — photo 102 of 102, by PK Photography"]
+      ]}
+  ];
+
+  /* ================= DATA : SAMPLE WORKS PHOTOS ================= */
+  var PHOTOS={
+    indoor:[
+      ["uploads/img_550.jpg","Pritom and Mukta in wedding dress, wearing flower garlands"],
+      ["uploads/img_551.jpg","Bride in a red saree with gold jewellery and henna"],
+      ["uploads/img_552.jpg","Bride in a maroon saree with a white mukut crown"],
+      ["uploads/img_553.jpg","Bride resting between events"],
+      ["uploads/img_554.jpg","Couple on their Walima stage in front of a gold lattice backdrop"],
+      ["uploads/img_005.jpg","Bride close-up with gold jewellery, eyes closed"]
+    ],
+    outdoor:[
+      ["uploads/img_002.jpg","Bride in a red and white saree sitting by the lake"],
+      ["uploads/img_006.jpg","Couple in a forest, the bride's red veil flying"],
+      ["uploads/img_009.jpg","Couple lying on grass seen from above"],
+      ["uploads/img_555.jpg","Bride outdoors on a green lawn"]
+    ],
+    prepost:[
+      ["uploads/img_003.jpg","Couple on a railway track in a green forest"],
+      ["uploads/img_004.jpg","Couple silhouetted against a large orange sun"],
+      ["uploads/img_556.jpg","Couple portrait at night under event lights"],
+      ["uploads/img_557.jpg","Bride in a yellow holud outfit with a colourful veil"]
+    ]
+  };
+  var WORKS_TABS=[
+    {id:"indoor", label:"Indoor Events"},
+    {id:"outdoor", label:"Outdoor Events"},
+    {id:"prepost", label:"Pre & Post Wedding Outdoor"}
+  ];
+
+  /* ================= DATA : PACKAGES ================= */
+  var DELIVERY=[
+    "Edited photographs delivered as digital copies via a Google Drive link",
+    "Or bring your own pendrive / hard drive and take a direct copy",
+    "Wedding film delivered as a Full HD digital copy"
+  ];
+  var TERMS=[
+    "Your date is confirmed once the advance payment is made.",
+    "All photographs and films are delivered digitally — via Google Drive or on your own pendrive.",
+    "PK Photography holds the right to publish or unpublish photos and films from your event on our social media pages.",
+    "Rescheduling is free of charge, subject to our schedule and availability.",
+    "If a booking is cancelled, the cancellation fee applies as agreed at the time of booking.",
+    "Please share any special request with us before the event day, so we can plan for it."
+  ];
+  function plan(name, price, specs, photo, video, delivery){
+    return { name:name, price:price, specs:specs, photo:photo, video:video, delivery:delivery||DELIVERY };
+  }
+  var NO_VIDEO=["Not included in this package","This is a photography-only package — talk to us if you would like cinematography added"];
+  var NO_PHOTO=["Not included in this package","Add photography any time — talk to us and we will arrange it"];
+  var PKG={
+    wedding:{ tabs:["Premium","Sonaton","Muslim"], plans:{
+      "Premium":[
+        plan("লাক্সারি প্রিমিয়াম পেকেজ (Diamond)", "প্রাইজ- 2,00,000 BDT",
+          ["৪জন সিনেমাটোগ্রাফার ৪জন ফটোগ্রাফার।","রব ও কন্যা দুই দিক।","প্রি ওয়েডিং : ফটো+সিনেমাটোগ্রাফি+ড্রোন","মঙলাচরণ : ফটো+সিনেমাটোগ্রাফি","প্রি শুট/কালারস আউটডোর : ফটো+সিনেমাটোগ্রাফি","গায়ে হলুদ+রিচুয়ালস : ফটো+সিনেমাটোগ্রাফি (২)দিক","বিয়ে : ফটো+সিনেমাটোগ্রাফি (২)দিক","বাসি বিয়ে : বধুবরন ফটো+সিনেমাটোগ্রাফি","বউভাত : ফটো+সিনেমাটোগ্রাফি","পোস্ট ওয়েডিং : ফটো+সিনেমাটোগ্রাফি।","ছবি প্রিন্ট ২০০+allbam ( কাস্টমাইজড album)","12*16 size 5 copy","টেইলর ৭টা","ফুল ফিল্ম ৭ টা","এডিটেড ফাইল পেন্ডাইভ প্রোভাইড","স্পেশাল এডিট ফটো।"],
+          ["4 photographers covering both the groom's side and the bride's side","Photography for pre-wedding, Monglachoron, pre-shoot / colours outdoor, Gaye Holud + rituals, the wedding, Bashi Biye (Bodhuboron), Bou Bhat and post-wedding","200+ printed photos with a customised album","12×16 size prints — 5 copies","Special edited photos included"],
+          ["4 cinematographers covering both sides","Pre-wedding cinematography with drone coverage","Cinematography for Monglachoron, Gaye Holud + rituals, the wedding, Bashi Biye, Bou Bhat and post-wedding","7 trailers","7 full films"],
+          ["Edited files provided on a pen drive","Edited photographs delivered as digital copies via a Google Drive link","Wedding films delivered as Full HD digital copies"]),
+        plan("লাক্সারি প্রিমিয়াম পেকেজ (Gold)", "প্রাইজ 1,50,000 BDT",
+          ["২জন সিনেমাটোগ্রাফার ৪জন ফটোগ্রাফার।","রব ও কন্যা দুই দিক।","প্রি ওয়েডিং : ফটো+সিনেমাটোগ্রাফি+ড্রোন","মঙলাচরণ : ফটো+সিনেমাটোগ্রাফি","প্রি শুট/কালারস আউটডোর : ফটো+সিনেমাটোগ্রাফি","গায়ে হলুদ+রিচুয়ালস : ফটো+সিনেমাটোগ্রাফি (২)দিক","বিয়ে : ফটো+সিনেমাটোগ্রাফি (২)দিক","বাসি বিয়ে : বধুবরন ফটো+সিনেমাটোগ্রাফি","বউভাত : ফটো+সিনেমাটোগ্রাফি","ছবি প্রিন্ট ২০০+allbam","12*16 size 5 copy","টেইলর ৭টা","ফুল ফিল্ম ৭ টা","এডিটেড ফাইল পেন্ডাইভ প্রোভাইড","স্পেশাল এডিট ফটো।"],
+          ["4 photographers covering both the groom's side and the bride's side","Photography for pre-wedding, Monglachoron, pre-shoot / colours outdoor, Gaye Holud + rituals, the wedding, Bashi Biye (Bodhuboron) and Bou Bhat","200+ printed photos with an album","12×16 size prints — 5 copies","Special edited photos included"],
+          ["2 cinematographers covering both sides","Pre-wedding cinematography with drone coverage","Cinematography for Monglachoron, Gaye Holud + rituals, the wedding, Bashi Biye and Bou Bhat","7 trailers","7 full films"],
+          ["Edited files provided on a pen drive","Edited photographs delivered as digital copies via a Google Drive link","Wedding films delivered as Full HD digital copies"]),
+        plan("লাক্সারি প্রিমিয়াম পেকেজ (Silver)", "প্রাইজ 1,20,000 BDT",
+          ["২জন সিনেমাটোগ্রাফার ২জন ফটোগ্রাফার।","রব ও কন্যা দুই দিক।","প্রি ওয়েডিং : ফটো+সিনেমাটোগ্রাফি+ড্রোন","মঙলাচরণ : ফটো+সিনেমাটোগ্রাফি","প্রি শুট/কালারস আউটডোর : ফটো+সিনেমাটোগ্রাফি","গায়ে হলুদ+রিচুয়ালস : ফটো+সিনেমাটোগ্রাফি (২)দিক","বিয়ে : ফটো+সিনেমাটোগ্রাফি (২)দিক","বাসি বিয়ে : বধুবরন ফটো+সিনেমাটোগ্রাফি","বউভাত : ফটো+সিনেমাটোগ্রাফি","ছবি প্রিন্ট ২০০+allbam","টেইলর ৭টা","ফুল ফিল্ম ৭ টা","এডিটেড ফাইল পেন্ডাইভ প্রোভাইড","স্পেশাল এডিট ফটো।"],
+          ["2 photographers covering both the groom's side and the bride's side","Photography for pre-wedding, Monglachoron, pre-shoot / colours outdoor, Gaye Holud + rituals, the wedding, Bashi Biye (Bodhuboron) and Bou Bhat","200+ printed photos with an album","Special edited photos included"],
+          ["2 cinematographers covering both sides","Pre-wedding cinematography with drone coverage","Cinematography for Monglachoron, Gaye Holud + rituals, the wedding, Bashi Biye and Bou Bhat","7 trailers","7 full films"],
+          ["Edited files provided on a pen drive","Edited photographs delivered as digital copies via a Google Drive link","Wedding films delivered as Full HD digital copies"])
+      ],
+      "Sonaton":[
+        plan("লাক্সারি প্রিমিয়াম পেকেজ (Diamond)", "প্রাইজ 99,000 BDT",
+          ["২জন সিনেমাটোগ্রাফার ২জন ফটোগ্রাফার।","লিড বাই (Core Photographer one)","ছবি এডিট ২০০+( কাস্টমাইজ)","টেইলর ৫টা","ফুল ফিল্ম ৪টা","পেন্ডাইভ একটা","ছবি প্রিন্ট ৫ কপি বড়।","প্রি ওয়েডিং : ফটো+সিনেমাটোগ্রাফি + Drone","বৃদ্ধি : ফটো+সিনেমাটোগ্রাফি","মঙলাচরণ : ফটো+সিনেমাটোগ্রাফি","গায়ে হলুদ : ফটো+সিনেমাটোগ্রাফি / রিচুয়ালস","বিয়ে : ফটো+সিনেমাটোগ্রাফি / রিচুয়ালস","বাসি বিয়ে : ফটো+সিনেমাটোগ্রাফি","এছাড়া ড্রোন এড হইলে আপনার ৫হাজার এড হবে।"],
+          ["2 photographers, led by one core photographer","Photography for pre-wedding, Briddhi, Monglachoron, Gaye Holud, the wedding and Bashi Biye","200+ customised edited photos","5 large printed copies"],
+          ["2 cinematographers","Pre-wedding cinematography with drone coverage","Cinematography for Briddhi, Monglachoron, Gaye Holud / rituals, the wedding / rituals and Bashi Biye","5 trailers","4 full films","Drone can be added to more events for 5,000 extra"],
+          ["Edited files provided on one pen drive","Edited photographs delivered as digital copies via a Google Drive link","Wedding films delivered as Full HD digital copies"]),
+        plan("লাক্সারি প্রিমিয়াম পেকেজ (Gold)", "প্রাইজ 75,000 BDT",
+          ["১জন সিনেমাটোগ্রাফার ২জন ফটোগ্রাফার।","লিড বাই (Core Photographer one)","ছবি এডিট ২০০+","টেইলর ৫টা","ফুল ফিল্ম ৪টা","পেন্ডাইভ একটা","ছবি প্রিন্ট ৫ কপি বড়।","প্রি ওয়েডিং : ফটো+সিনেমাটোগ্রাফি","মঙলাচরণ : ফটো+সিনেমাটোগ্রাফি","গায়ে হলুদ : ফটো+সিনেমাটোগ্রাফি / রিচুয়ালস","বিয়ে : ফটো+সিনেমাটোগ্রাফি / রিচুয়ালস","বাসি বিয়ে : ফটো+সিনেমাটোগ্রাফি","বৌভাত : ফটো+সিনেমাটোগ্রাফি","এছাড়া ড্রোন এড হইলে আপনার ৫হাজার এড হবে।"],
+          ["2 photographers, led by one core photographer","Photography for pre-wedding, Monglachoron, Gaye Holud, the wedding, Bashi Biye and Bou Bhat","200+ edited photos","5 large printed copies"],
+          ["1 cinematographer","Cinematography for pre-wedding, Monglachoron, Gaye Holud / rituals, the wedding / rituals, Bashi Biye and Bou Bhat","5 trailers","4 full films","Drone can be added for 5,000 extra"],
+          ["Edited files provided on one pen drive","Edited photographs delivered as digital copies via a Google Drive link","Wedding films delivered as Full HD digital copies"]),
+        plan("স্পেশাল পেকেজ", "প্রাইজ 60,000 BDT",
+          ["একজন সিনেমাটোগ্রাফার একজন ফটোগ্রাফার","ছবি এডিট ২০০+","টেইলর ৩টা","ফুল ফিল্ম ৩ টা","পেন্ডাইভ একটা","ছবি প্রিন্ট ৫ কপি বড়।","মঙলাচরণ : ফটো+সিনেমাটোগ্রাফি","গায়ে হলুদ : ফটো+সিনেমাটোগ্রাফি / রিচুয়ালস","বিয়ে : ফটো+সিনেমাটোগ্রাফি / রিচুয়ালস","বাসি বিয়ে : ফটো+সিনেমাটোগ্রাফি","রিসিপশন : ফটো+সিনেমাটোগ্রাফি"],
+          ["1 photographer","Photography for Monglachoron, Gaye Holud, the wedding, Bashi Biye and the reception","200+ edited photos","5 large printed copies"],
+          ["1 cinematographer","Cinematography for Monglachoron, Gaye Holud / rituals, the wedding / rituals, Bashi Biye and the reception","3 trailers","3 full films"],
+          ["Edited files provided on one pen drive","Edited photographs delivered as digital copies via a Google Drive link","Wedding films delivered as Full HD digital copies"])
+      ],
+      "Muslim":[
+        plan("LUXURY PACKAGE (DIAMOND)", "Price 1,49,000 BDT",
+          ["Premium Photography & Cinematography","Drone Coverage","Creative Event Coverage (Both Sides)","Lead by Bijoy Bikash Raju","Premium Photo Editing","Cinematic Highlight Film","128GB Pen Drive","1 Premium Photo Book (300 Photos)"],
+          ["Premium photography with creative event coverage on both sides","Lead by Bijoy Bikash Raju","Premium photo editing","1 premium photo book with 300 photos"],
+          ["Premium cinematography with drone coverage","Creative event coverage on both sides","Cinematic highlight film"],
+          ["Delivered on a 128GB pen drive","Edited photographs also available as digital copies via a Google Drive link","Wedding film delivered as a Full HD digital copy"]),
+        plan("LUXURY PACKAGE (GOLD)", "Price 99,000 BDT",
+          ["Premium Photography & Cinematography","Drone Coverage","Creative Event Coverage (Both Sides)","Lead by Bijoy & Raju","Premium Photo Editing","Cinematic Highlight Film","128GB Pen Drive","1 Premium Photo Book (200 Photos)"],
+          ["Premium photography with creative event coverage on both sides","Lead by Bijoy & Raju","Premium photo editing","1 premium photo book with 200 photos"],
+          ["Premium cinematography with drone coverage","Creative event coverage on both sides","Cinematic highlight film"],
+          ["Delivered on a 128GB pen drive","Edited photographs also available as digital copies via a Google Drive link","Wedding film delivered as a Full HD digital copy"]),
+        plan("LUXURY PACKAGE – SINGLE SIDE", "Price 50,000 BDT",
+          ["Premium Photography & Cinematography","Drone Coverage","Creative Event Coverage","Premium Photo Editing","Cinematic Highlight Film","64GB Pen Drive","1 Premium Photo Book (100 Photos)"],
+          ["Premium photography with creative event coverage (single side)","Premium photo editing","1 premium photo book with 100 photos"],
+          ["Premium cinematography with drone coverage","Creative event coverage (single side)","Cinematic highlight film"],
+          ["Delivered on a 64GB pen drive","Edited photographs also available as digital copies via a Google Drive link","Wedding film delivered as a Full HD digital copy"]),
+        plan("SPECIAL PACKAGE – COUPLE", "Price 75,000 BDT",
+          ["Photography & Cinematography","Event Coverage (Both Sides)","Professionally Edited Photographs","Outdoor Cinematic Film","128GB Pen Drive"],
+          ["Photography with event coverage on both sides","Professionally edited photographs"],
+          ["Cinematography with event coverage on both sides","Outdoor cinematic film"],
+          ["Delivered on a 128GB pen drive","Edited photographs also available as digital copies via a Google Drive link","Wedding film delivered as a Full HD digital copy"]),
+        plan("SPECIAL PACKAGE", "Price 40,000 BDT",
+          ["Photography & Cinematography","Event Coverage","Professionally Edited Photographs","Outdoor Cinematic Film","64GB Pen Drive"],
+          ["Photography with full event coverage","Professionally edited photographs"],
+          ["Cinematography with full event coverage","Outdoor cinematic film"],
+          ["Delivered on a 64GB pen drive","Edited photographs also available as digital copies via a Google Drive link","Wedding film delivered as a Full HD digital copy"]),
+        plan("LUXURY PREMIUM PHOTOGRAPHY PACKAGE", "Price 65,000 BDT (Couple – Both Sides) / 35,000 BDT (Single Side)",
+          ["Full wedding & Outdoor Photography","Photography Only ( Lead by Bijoy)","Premium Edited Photographs (200)"],
+          ["Full wedding & outdoor photography","Photography only — lead by Bijoy","Premium edited photographs (200)"],
+          NO_VIDEO),
+        plan("SPECIAL PHOTOGRAPHY PACKAGE", "Price 19,000 BDT",
+          ["Holud & Wedding Coverage","Photography Only","Edited Photographs"],
+          ["Holud & wedding coverage","Photography only","Edited photographs"],
+          NO_VIDEO)
+      ]
+    }},
+    outdoor:{ tabs:["প্রি ওয়েডিং / পোস্ট ওয়েডিং"], plans:{
+      "প্রি ওয়েডিং / পোস্ট ওয়েডিং":[
+        plan("Premium", "Price 20,000 BDT",
+          ["Premium Photography & Cinematography","Drone Coverage","Premium Photo Editing","Cinematic Highlight Film"],
+          ["Premium photography for your pre-wedding / post-wedding outdoor shoot","Premium photo editing"],
+          ["Premium cinematography with drone coverage","Cinematic highlight film"],
+          ["Edited photographs also available as digital copies via a Google Drive link","Film delivered as a Full HD digital copy"]),
+        plan("SPECIAL PACKAGE", "Price 15,000 BDT",
+          ["Premium Photography & Cinematography","Premium Photo Editing","Cinematic Highlight Film"],
+          ["Premium photography for your pre-wedding / post-wedding outdoor shoot","Premium photo editing"],
+          ["Premium cinematography","Cinematic highlight film"],
+          ["Edited photographs also available as digital copies via a Google Drive link","Film delivered as a Full HD digital copy"])
+      ]
+    }}
+  };
+
+  /* ================= DATA : FAQ ================= */
+  var FAQ=[
+    ["What is PK Photography?","PK Photography is a wedding photography and cinematography company based in Sreemangal, Bangladesh. Since 2016, our team has been documenting weddings, holud ceremonies, birthdays, anniversaries and corporate events — with one team for both photographs and films."],
+    ["What is your approach to photography?","We mix candid and traditional coverage. We stay close without getting in the way, so the real laughter, tears and small unscripted moments are captured as they happen — alongside the family portraits and rituals you will want to keep forever."],
+    ["Can we meet you before booking?","Yes, and we encourage it. Visit our office on College Road in Sreemangal, or talk to us by phone or Messenger — we will happily discuss your day, show you our work and help you choose the right package."],
+    ["How far in advance should we book?","As early as you can. Wedding-season dates — especially Fridays and holidays — fill up quickly. Once your date is fixed, contact us so we can reserve the team for you."],
+    ["How much do you charge?","Our charges depend on the package you choose, the size of the event and where it takes place. That is why every package on this site says \u201CContact for price\u201D — call us at 01617-666229 and we will give you an exact quote for your day."],
+    ["How long will it take to receive our photos and videos?","It depends on the size of the event and the package. Your delivery timeline is confirmed when you book, and everything is delivered digitally — via Google Drive or on your own pendrive."],
+    /* Sample Works page temporarily removed — original answer was: "Of course. Browse the Sample Works page on this site and our Facebook page, where our albums and wedding films are published regularly." Restore that wording when the page returns. */
+    ["Can we see samples of your work?","Of course. Visit our Facebook page, where our albums and wedding films are published regularly."],
+    ["How does the booking process work?","Simple: tell us your date and venue, choose a package, and confirm with an advance payment. Then we plan the day together — timings, locations and the shots that matter most to you. You can start right now from the Book Us page."],
+    ["What is your cancellation and rescheduling policy?","Life happens — rescheduling is free of charge, subject to our schedule and availability. If a booking has to be cancelled, the cancellation fee applies as agreed at the time of booking."],
+    ["Do you offer any discounts?","From time to time we announce seasonal offers on our Facebook page. Tell us about your event and ask — we will always try to find a plan that fits your budget."],
+    ["What equipment do you use?","We shoot with professional cameras, lenses and lighting, and our cinematography team works with gimbals and stabilisers for smooth film. We also carry backup equipment, so a technical problem never stops your coverage."],
+    ["Do you travel for destination weddings?","Yes. Although we are based in Sreemangal, we cover events all over Bangladesh. Travel and accommodation for the team are arranged with you in advance, as agreed."],
+    ["Can we request specific shots or poses?","Absolutely. Share your must-have list — family combinations, couple poses, special rituals — before the event, and we will make sure those frames are covered on the day."],
+    ["Who holds the copyright of our photos?","You receive full digital copies of your photographs and films for your personal use and sharing. PK Photography holds the right to publish or unpublish event photos and films on our social media pages, as described in our package terms."],
+    ["What happens if it rains on our day?","We shoot in all weather — rain often makes for beautiful, moody photographs. If the weather makes an outdoor session truly impossible, we will reschedule it with you, subject to our schedule."],
+    ["Is there a minimum booking?","No strict minimum. From a small family holud at home to a thousand-guest wedding, tell us what you are planning and we will suggest the right coverage for it."]
+  ];
+
+  /* ================= ROUTING ================= */
+  /* "works" (Sample Works) temporarily removed from routing at the owner's request — its page markup and data are kept in this file for restore. Re-add "works" here to bring the page back. */
+  var PAGES=["home","about","packages","pkg-wedding","pkg-outdoor","book","why","career","story"];
+  var currentStory="shawon-jui";
+  function routeKey(page){
+    if(page.indexOf("pkg-")===0) return "packages";
+    if(page==="story") return "home";
+    return page;
+  }
+  function showPage(page, anchorId){
+    if(PAGES.indexOf(page)<0) page="home";
+    $$("[data-page]").forEach(function(el){
+      el.classList.toggle("active-page", el.getAttribute("data-page")===page);
+    });
+    var key=routeKey(page);
+    $$("[data-route]").forEach(function(a){
+      a.classList.toggle("active", a.getAttribute("data-route")===key);
+    });
+    closeMenu(); closeModal();
+    if(anchorId){
+      var target=document.getElementById(anchorId);
+      if(target){ setTimeout(function(){ target.scrollIntoView(); },60); return; }
+    }
+    window.scrollTo(0,0);
+  }
+  function applyRoute(h){
+    if(h.indexOf("story-")===0){
+      var id=h.slice(6);
+      if(STORIES.some(function(s){ return s.id===id; })){ currentStory=id; renderStory(id); showPage("story"); return; }
+      /* Sub-albums, e.g. #story-amio-wedding-story-wedding / -reciption */
+      for(var si=0;si<STORIES.length;si++){
+        var st=STORIES[si];
+        if(st.subAlbums){
+          for(var ai=0;ai<st.subAlbums.length;ai++){
+            if(id===st.id+"-"+st.subAlbums[ai].id){ currentStory=st.id; renderStory(st.id, st.subAlbums[ai].id); showPage("story"); return; }
+          }
+        }
+      }
+    }
+    if(h==="stories"){ showPage("home","featured"); return; }
+    if(h==="owners"){ showPage("about","ownersBlock"); return; }
+    if(h==="services"){ showPage("packages"); return; }
+    if(h==="contact"){ showPage("book"); return; }
+    showPage(h||"home");
+  }
+  /* ================= DIRECT NAVIGATION (no page-change bars) =================
+     Page changes happen immediately on tap/click — there is no covering
+     bar/slide transition. The hash is updated only as a record, and any
+     failure there must never block the navigation. */
+  var suppressHash=false;
+  function setHashQuiet(href){
+    try{
+      if(window.location.hash!==href){
+        suppressHash=true;
+        window.location.hash=href;
+        setTimeout(function(){ suppressHash=false; },80);
+      }
+    }catch(err){ /* sandboxed frame: page is already shown */ }
+  }
+  function navigateDirect(hash, href){
+    closeMenu();
+    applyRoute(hash);
+    setHashQuiet(href);
+  }
+
+  function routeFromHash(){
+    if(suppressHash) return;
+    var raw=window.location.hash||"";
+    if(raw==="" || raw==="#"){
+      if(!document.querySelector("[data-page].active-page")) showPage("home");
+      return;
+    }
+    applyRoute(raw.replace("#",""));
+  }
+  function findHashLink(node){
+    var el=node;
+    while(el && el!==document){
+      if(el.tagName==="A"){
+        var href=el.getAttribute("href")||"";
+        if(href.charAt(0)==="#") return el;
+      }
+      el=el.parentNode;
+    }
+    return null;
+  }
+  /* Package preselection for the Book Us wizard.
+     pendingPkgInfo is set when a package Details popup is opened;
+     bookWizardApi is assigned when the Book Us wizard is created below.
+     Both are declared here so the click handler below can use them. */
+  var bookWizardApi=null;
+  var pendingPkgInfo=null;
+  function applyBookPreselect(info){ if(bookWizardApi && info) bookWizardApi.applyPreselect(info); }
+  function clearBookPreselect(){ if(bookWizardApi) bookWizardApi.clearPreselect(); }
+  document.addEventListener("click",function(e){
+    var a=(e.target && e.target.closest) ? e.target.closest('a[href^="#"]') : findHashLink(e.target);
+    if(!a) a=findHashLink(e.target);
+    if(!a) return;
+    var href=a.getAttribute("href");
+    if(href==="#"){ e.preventDefault(); return; }
+    if(href.length>1){
+      e.preventDefault();
+      /* Packages -> Book Us: a "Book us now!" click from a package Details
+         popup carries that exact package into the wizard, so the wizard
+         skips both package questions. Any other (direct) link to Book Us
+         clears a previous preselection, so the package questions appear
+         again as normal. */
+      if(href.slice(1)==="book"){
+        if(a.classList && a.classList.contains("pkg-book-link")){
+          applyBookPreselect(pendingPkgInfo);
+        } else {
+          clearBookPreselect();
+        }
+      }
+      /* Switch the page directly on the tap itself — no transition.
+         Do NOT wait for a hashchange event: in the app webview
+         the fragment change can be swallowed, which left taps on Packages
+         (and every other link) doing nothing. The hash is updated
+         only as a record, and any failure there must never
+         block the navigation. */
+      navigateDirect(href.slice(1), href);
+    }
+  });
+  window.addEventListener("hashchange",routeFromHash);
+
+  /* ================= MENU ================= */
+  var menuPanel=$("#menuPanel"), menuOverlay=$("#menuOverlay");
+  function openMenu(){
+    menuPanel.classList.add("shown");
+    void menuPanel.offsetWidth;
+    menuPanel.classList.add("open"); menuOverlay.classList.add("open"); document.body.style.overflow="hidden";
+  }
+  function closeMenu(){
+    if(!menuPanel.classList.contains("open") && !menuPanel.classList.contains("shown")) return;
+    menuPanel.classList.remove("open"); menuOverlay.classList.remove("open");
+    setTimeout(function(){ if(!menuPanel.classList.contains("open")) menuPanel.classList.remove("shown"); },570);
+    if(!$("#lightbox").classList.contains("open")) document.body.style.overflow="";
+  }
+  $("#menuOpen").addEventListener("click",openMenu);
+  $("#menuClose").addEventListener("click",closeMenu);
+  menuOverlay.addEventListener("click",closeMenu);
+  $$("#menuNav a").forEach(function(a){ a.addEventListener("click",closeMenu); });
+
+  /* ================= HERO CAROUSEL ================= */
+  (function(){
+    var viewport=$("#heroViewport"), track=$("#heroTrack"), dotsBox=$("#heroDots");
+    var real=$$(".hslide",track);
+    var N=real.length;
+    var firstClone=real[0].cloneNode(true), lastClone=real[N-1].cloneNode(true);
+    firstClone.removeAttribute("id"); lastClone.removeAttribute("id");
+    track.appendChild(firstClone);
+    track.insertBefore(lastClone, real[0]);
+    var idx=0, timer=null, animating=false;
+    var dots=[];
+    for(var i=0;i<N;i++){
+      (function(i){
+        var d=document.createElement("button");
+        d.setAttribute("aria-label","Go to photo "+(i+1));
+        if(i===0) d.className="active";
+        d.addEventListener("click",function(){ go(i); restart(); });
+        dotsBox.appendChild(d); dots.push(d);
+      })(i);
+    }
+    function slideW(){ var s=track.children[1]; return s.getBoundingClientRect().width+4; }
+    function setX(pos, animate){
+      var vw=viewport.clientWidth, sw=slideW();
+      var x=vw/2 - (pos*sw + sw/2) + 2;
+      track.style.transition=animate? "transform .65s cubic-bezier(.25,.8,.3,1)" : "none";
+      track.style.transform="translateX("+x+"px)";
+    }
+    function render(){ setX(idx+1,true); dots.forEach(function(d,i){ d.classList.toggle("active", i===idx); }); }
+    function go(i){
+      if(animating) return;
+      idx=i; animating=true; render();
+      setTimeout(function(){
+        if(idx>=N){ idx=0; setX(1,false); }
+        if(idx<0){ idx=N-1; setX(N,false); }
+        dots.forEach(function(d,j){ d.classList.toggle("active", j===idx); });
+        animating=false;
+      },680);
+    }
+    function restart(){ clearInterval(timer); timer=setInterval(function(){ go(idx+1); },5000); }
+    $("#heroPrev").addEventListener("click",function(){ go(idx-1); restart(); });
+    $("#heroNext").addEventListener("click",function(){ go(idx+1); restart(); });
+    var sx=null;
+    viewport.addEventListener("touchstart",function(e){ sx=e.touches[0].clientX; clearInterval(timer); },{passive:true});
+    viewport.addEventListener("touchend",function(e){
+      if(sx===null) return;
+      var dx=e.changedTouches[0].clientX-sx;
+      if(Math.abs(dx)>42) go(idx+(dx<0?1:-1));
+      sx=null; restart();
+    },{passive:true});
+    window.addEventListener("resize",function(){ setX(idx+1,false); });
+    setX(1,false);
+    restart();
+  })();
+
+  /* ================= STORIES : home grid + story page ================= */
+  var storyGrid=$("#storyGrid");
+  STORIES.forEach(function(s){
+    var fig=document.createElement("figure");
+    fig.className="story-card";
+    var cardTitle=s.album ? s.en : '<span class="bn">'+s.bn+'</span> · '+s.en;
+    /* Album cards show just the album name — no type/photo-count label. */
+    var cardSub=s.album ? "" : s.couple+" — "+s.cat;
+    var coverStyle=s.coverPos ? ' style="object-position:'+s.coverPos+'"' : "";
+    fig.innerHTML='<a class="ph" href="#story-'+s.id+'"><img src="'+s.cover+'" alt="'+s.coverAlt+'" loading="lazy"'+coverStyle+' /></a>'+
+      '<figcaption><a class="st-title" href="#story-'+s.id+'">'+cardTitle+'</a>'+
+      (cardSub ? '<span class="st-sub">'+cardSub+'</span>' : '')+'</figcaption>';
+    storyGrid.appendChild(fig);
+  });
+  function renderStory(id, subId){
+    var i=STORIES.findIndex(function(s){ return s.id===id; });
+    if(i<0) i=0;
+    var s=STORIES[i], prev=STORIES[(i-1+STORIES.length)%STORIES.length], next=STORIES[(i+1)%STORIES.length];
+    var sub=null;
+    if(subId && s.subAlbums){
+      for(var k=0;k<s.subAlbums.length;k++){ if(s.subAlbums[k].id===subId) sub=s.subAlbums[k]; }
+    }
+    var box=$("#storyPhotos"); box.innerHTML="";
+    box.classList.remove("album","subalbums");
+    var back=$("#albumBack");
+    function albumGrid(photos){
+      box.classList.add("album");
+      photos.forEach(function(p, pi){
+        var fig=document.createElement("figure");
+        var img=document.createElement("img");
+        img.src=p[0]; img.alt=p[1]; img.loading="lazy";
+        var btn=document.createElement("button");
+        btn.type="button";
+        btn.setAttribute("aria-label","View photo "+(pi+1)+" of "+photos.length+" full screen");
+        btn.appendChild(img);
+        btn.addEventListener("click",function(){ openLb(photos, pi); });
+        fig.appendChild(btn);
+        box.appendChild(fig);
+      });
+    }
+    if(sub){
+      /* One sub-album of a grouped story, e.g. Amio Wedding Story → Wedding */
+      $("#sbCat").textContent=s.en;
+      $("#sbTitle").textContent=sub.name;
+      $("#sbCouple").textContent=sub.photos.length ? sub.photos.length+" photos · Photographed by PK Photography" : "Photos coming soon";
+      $("#albumHint").hidden=!sub.photos.length;
+      back.hidden=false;
+      var backLink=$("#albumBackLink");
+      backLink.href="#story-"+s.id;
+      backLink.textContent="← "+s.en;
+      if(sub.photos.length){
+        albumGrid(sub.photos);
+      } else {
+        var empty=document.createElement("p");
+        empty.className="album-empty";
+        empty.textContent="The "+sub.name+" photos will be added here soon.";
+        box.appendChild(empty);
+      }
+    } else if(s.group && s.subAlbums){
+      /* Grouped story landing page: its sub-album cards (Wedding / Reciption) */
+      $("#sbCat").textContent=s.cat+" Album";
+      $("#sbTitle").textContent=s.en;
+      $("#sbCouple").textContent=s.subAlbums.map(function(a){ return a.name; }).join(" · ");
+      $("#albumHint").hidden=true;
+      back.hidden=false;
+      var groupBackLink=$("#albumBackLink");
+      groupBackLink.href="#stories";
+      groupBackLink.textContent="\u2190 Featured Stories";
+      box.classList.add("subalbums");
+      s.subAlbums.forEach(function(a){
+        var fig=document.createElement("figure");
+        fig.className="story-card";
+        var href="#story-"+s.id+"-"+a.id;
+        var media=a.cover
+          ? '<img src="'+a.cover+'" alt="'+a.coverAlt+'" loading="lazy"'+(a.coverPos ? ' style="object-position:'+a.coverPos+'"' : "")+' />'
+          : '<span class="empty-cover"><span class="ec-name">'+a.name+'</span><span class="ec-soon">Coming Soon</span></span>';
+        /* Sub-album cards show just the album name — no photo-count label. */
+        fig.innerHTML='<a class="ph" href="'+href+'">'+media+'</a>'+
+          '<figcaption><a class="st-title" href="'+href+'">'+a.name+'</a></figcaption>';
+        box.appendChild(fig);
+      });
+    } else {
+      $("#sbCat").textContent=s.album ? s.cat+" Album" : s.cat;
+      $("#sbTitle").innerHTML=s.bn ? s.en+' <span class="bn" style="font-size:.62em;font-weight:600">'+s.bn+'</span>' : s.en;
+      $("#sbCouple").textContent=s.album ? s.photos.length+" photos · Photographed by PK Photography" : s.couple;
+      $("#albumHint").hidden=!s.album;
+      back.hidden=false;
+      var storyBackLink=$("#albumBackLink");
+      storyBackLink.href="#stories";
+      storyBackLink.textContent="\u2190 Featured Stories";
+      if(s.album){
+        albumGrid(s.photos);
+      } else {
+        s.photos.forEach(function(p){
+          var fig=document.createElement("figure");
+          var img=document.createElement("img");
+          img.src=p[0]; img.alt=p[1]; img.loading="lazy";
+          var cap=document.createElement("figcaption"); cap.textContent=p[1];
+          fig.appendChild(img); fig.appendChild(cap);
+          box.appendChild(fig);
+        });
+      }
+    }
+    var pv=$("#storyPrev"), nx=$("#storyNext");
+    pv.href="#story-"+prev.id; pv.textContent="← "+prev.en;
+    nx.href="#story-"+next.id; nx.textContent=next.en+" →";
+  }
+
+  /* ================= PACKAGES ================= */
+  var modal=$("#pkgModal"), modalBody=$("#pkgModalBody");
+  function cleanPkgPrice(raw){ return String(raw||"").replace(/^[^\d]+/,"").trim(); }
+  function resolvePkgWizardInfo(key, tab, p){
+    var priceClean=cleanPkgPrice(p.price);
+    var category=(key==="outdoor") ? "Outdoor" : "Wedding Packages";
+    var value="", price=priceClean, found=null;
+    var opts=[];
+    try{ opts=(key==="outdoor") ? OUTDOOR_PKG_OPTIONS : WEDDING_PKG_OPTIONS; }catch(err){ opts=[]; }
+    if(opts && opts.length){
+      for(var i=0;i<opts.length;i++){
+        var o=opts[i];
+        if(key==="outdoor"){
+          if(o.label===p.name && o.price===priceClean){ found=o; break; }
+        } else {
+          if(o.label===p.name && o.price===priceClean && (o.group||"")===tab){ found=o; break; }
+        }
+      }
+    }
+    if(found){ value=found.value; price=found.price; }
+    else if(key==="outdoor"){ value=p.name+" — "+priceClean; }
+    else { value=tab+" — "+p.name+" — "+priceClean; }
+    var displayName=(key==="outdoor") ? p.name : (tab+" — "+p.name);
+    return { category:category, value:value, price:price, planName:p.name, group:tab||"", displayName:displayName };
+  }
+  function openPlan(p, key, tab){
+    pendingPkgInfo=resolvePkgWizardInfo(key||"wedding", tab||"", p);
+    function list(title, items){
+      return "<h4>"+title+"</h4><ul>"+items.map(function(x){ return "<li>"+x+"</li>"; }).join("")+"</ul>";
+    }
+    modalBody.innerHTML="<h3>"+p.name+"</h3><p class='m-price'>"+p.price+"</p>"+
+      list("Photo Service", p.photo)+
+      list("Video Service", p.video)+
+      list("Delivery Service", p.delivery)+
+      list("Terms &amp; Conditions", TERMS)+
+      '<div class="m-book"><a class="btn-outline pkg-book-link" href="#book">Book us now!</a></div>';
+    modal.classList.add("open"); document.body.style.overflow="hidden";
+  }
+  function closeModal(){ modal.classList.remove("open"); if(!$("#lightbox").classList.contains("open") && !menuPanel.classList.contains("open")) document.body.style.overflow=""; }
+  $("#pkgModalX").addEventListener("click",closeModal);
+  modal.addEventListener("click",function(e){ if(e.target===modal) closeModal(); });
+
+  function planCard(p, key, tab){
+    var d=document.createElement("div");
+    d.className="plan";
+    d.innerHTML="<h3>"+p.name+"</h3><p class='price'>"+p.price+"</p><ul>"+
+      p.specs.map(function(x){ return "<li>"+x+"</li>"; }).join("")+"</ul>";
+    var b=document.createElement("button");
+    b.className="btn-outline"; b.type="button"; b.textContent="Details";
+    b.addEventListener("click",function(){ openPlan(p, key, tab); });
+    d.appendChild(b);
+    return d;
+  }
+  function buildPkg(key){
+    var data=PKG[key], tabsBox=$("#tabs-"+key), grid=$("#plans-"+key);
+    if(!grid) return;
+    function show(tab){
+      grid.innerHTML="";
+      data.plans[tab].forEach(function(p){ grid.appendChild(planCard(p, key, tab)); });
+      if(tabsBox) $$(".tab-btn",tabsBox).forEach(function(b){ b.classList.toggle("active", b.textContent===tab); });
+    }
+    if(tabsBox){
+      data.tabs.forEach(function(t, i){
+        var b=document.createElement("button");
+        b.className="tab-btn"+(i===0?" active":""); b.type="button"; b.textContent=t;
+        b.addEventListener("click",function(){ show(t); });
+        tabsBox.appendChild(b);
+      });
+    }
+    show(data.tabs[0]);
+  }
+  buildPkg("wedding"); buildPkg("outdoor");
+
+  /* ================= SAMPLE WORKS + LIGHTBOX ================= */
+  var lb=$("#lightbox"), lbImg=$("#lbImg"), lbCounter=$("#lbCounter"), lbThumbs=$("#lbThumbs");
+  var lbSet=[], lbIdx=0;
+  function pad(n){ return (n<10?"0":"")+n; }
+  function renderLb(){
+    if(!lbSet.length) return;
+    lbIdx=(lbIdx+lbSet.length)%lbSet.length;
+    lbImg.src=lbSet[lbIdx][0]; lbImg.alt=lbSet[lbIdx][1];
+    lbCounter.textContent=pad(lbIdx+1)+" / "+pad(lbSet.length);
+    $$("button",lbThumbs).forEach(function(b,i){ b.classList.toggle("active", i===lbIdx); });
+    var active=$(".active",lbThumbs);
+    if(active && active.scrollIntoView) active.scrollIntoView({block:"nearest", inline:"center"});
+  }
+  function openLb(set, i){
+    lbSet=set; lbIdx=i;
+    lbThumbs.innerHTML="";
+    set.forEach(function(p, j){
+      var b=document.createElement("button");
+      b.setAttribute("aria-label","Photo "+(j+1));
+      b.innerHTML='<img src="'+p[0]+'" alt="" loading="lazy" />';
+      b.addEventListener("click",function(){ lbIdx=j; renderLb(); });
+      lbThumbs.appendChild(b);
+    });
+    renderLb();
+    lb.classList.add("open"); document.body.style.overflow="hidden";
+  }
+  function closeLb(){ lb.classList.remove("open"); if(!menuPanel.classList.contains("open")) document.body.style.overflow=""; }
+  var lbTouchX=null;
+  lb.addEventListener("touchstart",function(e){ lbTouchX=e.touches[0].clientX; },{passive:true});
+  lb.addEventListener("touchend",function(e){
+    if(lbTouchX===null) return;
+    var dx=e.changedTouches[0].clientX-lbTouchX;
+    if(Math.abs(dx)>42){ lbIdx+=(dx<0?1:-1); renderLb(); }
+    lbTouchX=null;
+  },{passive:true});
+  $("#lbClose").addEventListener("click",closeLb);
+  $("#lbPrev").addEventListener("click",function(){ lbIdx--; renderLb(); });
+  $("#lbNext").addEventListener("click",function(){ lbIdx++; renderLb(); });
+
+  function buildWorks(tabsId, gridId){
+    var tabsBox=document.getElementById(tabsId), grid=document.getElementById(gridId);
+    var current="indoor";
+    function show(cat){
+      current=cat; grid.innerHTML="";
+      PHOTOS[cat].forEach(function(p, i){
+        var b=document.createElement("button");
+        b.type="button";
+        b.setAttribute("aria-label","View photo: "+p[1]);
+        b.innerHTML='<img src="'+p[0]+'" alt="'+p[1]+'" loading="lazy" />';
+        b.addEventListener("click",function(){ openLb(PHOTOS[current], i); });
+        grid.appendChild(b);
+      });
+      $$(".tab-btn",tabsBox).forEach(function(x){ x.classList.toggle("active", x.getAttribute("data-cat")===cat); });
+    }
+    WORKS_TABS.forEach(function(t, i){
+      var b=document.createElement("button");
+      b.className="tab-btn"+(i===0?" active":""); b.type="button"; b.textContent=t.label; b.setAttribute("data-cat",t.id);
+      b.addEventListener("click",function(){ show(t.id); });
+      tabsBox.appendChild(b);
+    });
+    show("indoor");
+  }
+  buildWorks("filmTabs","filmGrid");
+  buildWorks("photoTabs","photoGrid");
+
+  /* ================= FAQ ================= */
+  var faqBox=$("#faqList");
+  FAQ.forEach(function(pair, i){
+    var item=document.createElement("div");
+    item.className="faq-item"+(i===0?" open":"");
+    item.innerHTML='<button class="faq-q" type="button" aria-expanded="'+(i===0)+'">'+pair[0]+
+      '<span class="chev"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></span></button>'+
+      '<div class="faq-a">'+pair[1]+'</div>';
+    $(".faq-q",item).addEventListener("click",function(){
+      var wasOpen=item.classList.contains("open");
+      $$(".faq-item",faqBox).forEach(function(x){ x.classList.remove("open"); $(".faq-q",x).setAttribute("aria-expanded","false"); });
+      if(!wasOpen){ item.classList.add("open"); $(".faq-q",item).setAttribute("aria-expanded","true"); }
+    });
+    faqBox.appendChild(item);
+  });
+
+  /* ================= WIZARD ENGINE ================= */
+  function createWizard(root, steps, subject){
+    var state={ step:0, answers:{}, done:false };
+    function isVisible(st){ return !st.visibleIf || st.visibleIf(state.answers); }
+    function visibleSteps(){ return steps.filter(isVisible); }
+    function reviewSteps(){
+      var vis=visibleSteps();
+      if(!state.answers._fromPackage) return vis;
+      var out=vis.slice();
+      steps.forEach(function(st){
+        if((st.key==="package" || st.key==="packageChoice") && out.indexOf(st)<0) out.push(st);
+      });
+      out.sort(function(a,b){ return steps.indexOf(a)-steps.indexOf(b); });
+      return out;
+    }
+    function getOptions(st){
+      if(typeof st.options==="function") return st.options(state.answers)||[];
+      return st.options||[];
+    }
+    function optValue(o){ return (o && typeof o==="object") ? o.value : o; }
+    function optLabel(o){ return (o && typeof o==="object") ? o.label : o; }
+    function optPrice(o){ return (o && typeof o==="object") ? (o.price||"") : ""; }
+    function optGroup(o){ return (o && typeof o==="object") ? (o.group||"") : ""; }
+    function findOpt(st, value){
+      var opts=getOptions(st);
+      for(var i=0;i<opts.length;i++){ if(optValue(opts[i])===value) return opts[i]; }
+      return null;
+    }
+    function stepText(v){ return (typeof v==="function") ? v(state.answers) : v; }
+    function val(st){
+      var v=state.answers[st.key];
+      if(st.type==="multi") return (v||[]).join(", ");
+      return v||"";
+    }
+    function validate(){
+      var st=steps[state.step];
+      if(!st || !st.required) return true;
+      var v=state.answers[st.key];
+      if(st.type==="multi") return !!(v && v.length);
+      if(st.type==="email") return !!(v && v.indexOf("@")>0 && v.indexOf(".")>0);
+      return !!(v && String(v).trim().length>1);
+    }
+    function nextIndex(from){
+      for(var i=from+1;i<steps.length;i++){ if(isVisible(steps[i])) return i; }
+      return steps.length;
+    }
+    function prevIndex(from){
+      if(from>=steps.length) from=steps.length;
+      for(var i=from-1;i>=0;i--){ if(isVisible(steps[i])) return i; }
+      return 0;
+    }
+    function hasPrev(){ return state.step>0 && prevIndex(state.step)!==state.step; }
+    function isLastVisible(){
+      return nextIndex(state.step)>=steps.length;
+    }
+    function render(){
+      var vis=visibleSteps();
+      var pos;
+      if(state.step>=steps.length){ pos=vis.length; }
+      else {
+        pos=0;
+        for(var vi=0;vi<vis.length;vi++){ if(steps.indexOf(vis[vi])===state.step){ pos=vi; break; } if(steps.indexOf(vis[vi])<state.step) pos=vi+1; }
+      }
+      var total=vis.length+1;
+      var pct=Math.round(((pos+1)/total)*100);
+      if(state.done) pct=100;
+      var html='<div class="wiz-progress"><div class="bar"><i style="width:'+pct+'%"></i></div><span class="pct">'+pct+'%</span></div>';
+      if(state.done){
+        html+='<div class="wiz-done"><h3 class="wiz-q">Thank you!</h3><p>Your email app should now be open with everything filled in — just press send, and we will reply as soon as we can. Prefer to talk? Call us at <b>01617-666229</b>.</p></div>';
+        root.innerHTML=html; return;
+      }
+      if(state.answers._fromPackage && state.step<steps.length){
+        html+='<div class="wiz-price-box" style="margin-bottom:20px"><span class="wpb-label">Your selected package</span><span class="wpb-name">'+escapeHtml(state.answers._preselectedDisplay||state.answers.packageChoice||"")+'</span><span class="wpb-price">'+escapeHtml(state.answers.packageChoice_price||state.answers._preselectedPrice||"")+'</span></div>';
+      }
+      if(state.step>=steps.length){
+        html+='<h3 class="wiz-q">Review &amp; send</h3><p class="wiz-hint">Check everything looks right, then send it to us by email.</p><div class="wiz-review">';
+        reviewSteps().forEach(function(st){
+          var v=val(st);
+          html+='<div class="r-row"><b>'+st.label+'</b><span>'+(v? escapeHtml(v) : "—")+'</span></div>';
+          var pr=state.answers[st.key+"_price"];
+          if(pr){
+            html+='<div class="r-row price-row"><b>Package price</b><span>'+escapeHtml(pr)+'</span></div>';
+          }
+        });
+        html+='</div><div class="wiz-nav"><button class="btn-outline" type="button" data-act="prev">Previous</button><span class="spacer"></span><button class="btn-solid" type="button" data-act="send">Send via Email</button></div>';
+        root.innerHTML=html; bindNav(); return;
+      }
+      /* If the current step became hidden (e.g. answers changed), jump to the next visible step */
+      if(!isVisible(steps[state.step])){
+        state.step=nextIndex(state.step-1);
+        render(); return;
+      }
+      var st=steps[state.step];
+      html+='<h3 class="wiz-q">'+escapeHtml(stepText(st.q)||"")+'</h3>';
+      var hintText=stepText(st.hint);
+      if(hintText) html+='<p class="wiz-hint">'+escapeHtml(hintText)+'</p>';
+      if(st.layout==="packages" && (st.type==="single" || st.type==="multi")){
+        var opts=getOptions(st);
+        var lastGroup=null;
+        var groupOpen=false;
+        opts.forEach(function(o){
+          var g=optGroup(o);
+          if(g && g!==lastGroup){
+            if(groupOpen) html+='</div>';
+            html+='<p class="wiz-group-label">'+escapeHtml(g)+'</p><div class="pkg-opts">';
+            groupOpen=true;
+            lastGroup=g;
+          } else if(!groupOpen){
+            html+='<div class="pkg-opts">';
+            groupOpen=true;
+          }
+          var ov=optValue(o), ol=optLabel(o), op=optPrice(o);
+          var sel = state.answers[st.key]===ov;
+          html+='<button class="pkg-opt'+(sel?" sel":"")+'" type="button" data-opt="'+escapeHtml(ov)+'" data-price="'+escapeHtml(op)+'"><span class="pkg-opt-name">'+escapeHtml(ol)+'</span>'+(op? '<span class="pkg-opt-price">'+escapeHtml(op)+'</span>' : '')+'</button>';
+        });
+        if(groupOpen) html+='</div>';
+        var selOpt=findOpt(st, state.answers[st.key]);
+        if(selOpt && optPrice(selOpt)){
+          html+='<div class="wiz-price-box"><span class="wpb-label">Selected package price</span><span class="wpb-name">'+escapeHtml(optLabel(selOpt))+'</span><span class="wpb-price">'+escapeHtml(optPrice(selOpt))+'</span></div>';
+        }
+      } else if(st.type==="multi" || st.type==="single"){
+        html+='<div class="wiz-opts">';
+        getOptions(st).forEach(function(o){
+          var ov=optValue(o), ol=optLabel(o);
+          var sel = st.type==="multi" ? (state.answers[st.key]||[]).indexOf(ov)>=0 : state.answers[st.key]===ov;
+          html+='<button class="opt-chip'+(sel?" sel":"")+'" type="button" data-opt="'+escapeHtml(ov)+'">'+escapeHtml(ol)+'</button>';
+        });
+        html+='</div>';
+        var selOpt2=findOpt(st, state.answers[st.key]);
+        if(selOpt2 && optPrice(selOpt2)){
+          html+='<div class="wiz-price-box"><span class="wpb-label">Selected package price</span><span class="wpb-price">'+escapeHtml(optPrice(selOpt2))+'</span></div>';
+        }
+      } else if(st.type==="textarea"){
+        html+='<textarea data-in placeholder="'+(st.ph||"Write here…")+'">'+escapeHtml(state.answers[st.key]||"")+'</textarea>';
+      } else {
+        html+='<input data-in type="'+st.type+'" placeholder="'+(st.ph||"")+'" value="'+escapeHtml(state.answers[st.key]||"")+'" '+(st.autocomplete? 'autocomplete="'+st.autocomplete+'"':"")+' />';
+      }
+      html+='<p class="wiz-error">Please complete this step before continuing.</p>';
+      html+='<div class="wiz-nav">'+(hasPrev()? '<button class="btn-outline" type="button" data-act="prev">Previous</button>' : '<span></span>')+
+        '<span class="spacer"></span><button class="btn-solid" type="button" data-act="next">'+(isLastVisible()? "Review" : "Next step")+'</button></div>';
+      root.innerHTML=html;
+      $$(".opt-chip, .pkg-opt",root).forEach(function(chip){
+        chip.addEventListener("click",function(){
+          var o=chip.getAttribute("data-opt");
+          var price=chip.getAttribute("data-price")||"";
+          if(st.type==="multi"){
+            var arr=state.answers[st.key]||[];
+            var ix=arr.indexOf(o);
+            if(ix>=0) arr.splice(ix,1); else arr.push(o);
+            state.answers[st.key]=arr;
+            chip.classList.toggle("sel");
+          } else {
+            var prevVal=state.answers[st.key];
+            state.answers[st.key]=o;
+            if(price) state.answers[st.key+"_price"]=price;
+            else delete state.answers[st.key+"_price"];
+            /* Changing the package category clears the specific package choice */
+            if(st.key==="package" && prevVal!==o){
+              delete state.answers["packageChoice"];
+              delete state.answers["packageChoice_price"];
+            }
+            if(st.layout==="packages"){ render(); return; }
+            $$(".opt-chip, .pkg-opt",root).forEach(function(c){ c.classList.toggle("sel", c===chip); });
+          }
+          hideError();
+        });
+      });
+      var input=$("[data-in]",root);
+      if(input){
+        input.addEventListener("input",function(){ state.answers[st.key]=input.value; hideError(); });
+      }
+      bindNav();
+    }
+    function escapeHtml(s){ return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
+    function hideError(){ var e=$(".wiz-error",root); if(e) e.style.display="none"; }
+    function bindNav(){
+      var prev=$('[data-act="prev"]',root), next=$('[data-act="next"]',root), send=$('[data-act="send"]',root);
+      if(prev) prev.addEventListener("click",function(){ state.step=prevIndex(state.step); render(); });
+      if(next) next.addEventListener("click",function(){
+        if(!validate()){ var e=$(".wiz-error",root); if(e) e.style.display="block"; return; }
+        state.step=nextIndex(state.step); render();
+      });
+      if(send) send.addEventListener("click",function(){
+        var lines=[];
+        reviewSteps().forEach(function(st){
+          lines.push(st.label+": "+(val(st)||"—"));
+          var pr=state.answers[st.key+"_price"];
+          if(pr) lines.push("Package price: "+pr);
+        });
+        var url="mailto:pkphotography666229@gmail.com?subject="+encodeURIComponent(subject)+
+          "&body="+encodeURIComponent(lines.join("\n"));
+        state.done=true; render();
+        window.location.href=url;
+      });
+    }
+    render();
+    var api={
+      state:state,
+      render:render,
+      applyPreselect:function(info){
+        if(!info) return;
+        state.answers.package=info.category;
+        state.answers.packageChoice=info.value;
+        if(info.price) state.answers.packageChoice_price=info.price;
+        else delete state.answers.packageChoice_price;
+        state.answers._fromPackage=true;
+        state.answers._preselectedDisplay=info.displayName||info.value;
+        state.answers._preselectedPrice=info.price||"";
+        state.step=0;
+        state.done=false;
+        render();
+      },
+      clearPreselect:function(){
+        if(!state.answers._fromPackage) return;
+        delete state.answers.package;
+        delete state.answers.packageChoice;
+        delete state.answers.packageChoice_price;
+        delete state.answers._fromPackage;
+        delete state.answers._preselectedDisplay;
+        delete state.answers._preselectedPrice;
+        state.step=0;
+        state.done=false;
+        render();
+      }
+    };
+    return api;
+  }
+
+  var SHOOT_TYPES=["Wedding","Gaye Holud","Reception","Post / Pre Wedding Outdoor","Birthday / Annaprashan","Corporate / Event Documentation"];
+  var SOURCES=["Facebook","Instagram","YouTube","Friend or family","Google","Other"];
+  var WEDDING_PKG_OPTIONS=[
+    {group:"Premium", label:"লাক্সারি প্রিমিয়াম পেকেজ (Diamond)", value:"Premium — লাক্সারি প্রিমিয়াম পেকেজ (Diamond) — 2,00,000 BDT", price:"2,00,000 BDT"},
+    {group:"Premium", label:"লাক্সারি প্রিমিয়াম পেকেজ (Gold)", value:"Premium — লাক্সারি প্রিমিয়াম পেকেজ (Gold) — 1,50,000 BDT", price:"1,50,000 BDT"},
+    {group:"Premium", label:"লাক্সারি প্রিমিয়াম পেকেজ (Silver)", value:"Premium — লাক্সারি প্রিমিয়াম পেকেজ (Silver) — 1,20,000 BDT", price:"1,20,000 BDT"},
+    {group:"Sonaton", label:"লাক্সারি প্রিমিয়াম পেকেজ (Diamond)", value:"Sonaton — লাক্সারি প্রিমিয়াম পেকেজ (Diamond) — 99,000 BDT", price:"99,000 BDT"},
+    {group:"Sonaton", label:"লাক্সারি প্রিমিয়াম পেকেজ (Gold)", value:"Sonaton — লাক্সারি প্রিমিয়াম পেকেজ (Gold) — 75,000 BDT", price:"75,000 BDT"},
+    {group:"Sonaton", label:"স্পেশাল পেকেজ", value:"Sonaton — স্পেশাল পেকেজ — 60,000 BDT", price:"60,000 BDT"},
+    {group:"Muslim", label:"LUXURY PACKAGE (DIAMOND)", value:"Muslim — LUXURY PACKAGE (DIAMOND) — 1,49,000 BDT", price:"1,49,000 BDT"},
+    {group:"Muslim", label:"LUXURY PACKAGE (GOLD)", value:"Muslim — LUXURY PACKAGE (GOLD) — 99,000 BDT", price:"99,000 BDT"},
+    {group:"Muslim", label:"LUXURY PACKAGE – SINGLE SIDE", value:"Muslim — LUXURY PACKAGE – SINGLE SIDE — 50,000 BDT", price:"50,000 BDT"},
+    {group:"Muslim", label:"SPECIAL PACKAGE – COUPLE", value:"Muslim — SPECIAL PACKAGE – COUPLE — 75,000 BDT", price:"75,000 BDT"},
+    {group:"Muslim", label:"SPECIAL PACKAGE", value:"Muslim — SPECIAL PACKAGE — 40,000 BDT", price:"40,000 BDT"},
+    {group:"Muslim", label:"LUXURY PREMIUM PHOTOGRAPHY PACKAGE", value:"Muslim — LUXURY PREMIUM PHOTOGRAPHY PACKAGE — 65,000 BDT (Couple – Both Sides) / 35,000 BDT (Single Side)", price:"65,000 BDT (Couple – Both Sides) / 35,000 BDT (Single Side)"},
+    {group:"Muslim", label:"SPECIAL PHOTOGRAPHY PACKAGE", value:"Muslim — SPECIAL PHOTOGRAPHY PACKAGE — 19,000 BDT", price:"19,000 BDT"}
+  ];
+  var OUTDOOR_PKG_OPTIONS=[
+    {group:"", label:"Premium", value:"Premium — 20,000 BDT", price:"20,000 BDT"},
+    {group:"", label:"SPECIAL PACKAGE", value:"SPECIAL PACKAGE — 15,000 BDT", price:"15,000 BDT"}
+  ];
+  bookWizardApi=createWizard($("#bookWiz"), [
+    {key:"type", label:"Shoot type", q:"What type of shoot do you want to book?", type:"multi", options:SHOOT_TYPES, required:true, visibleIf:function(a){ return !a._fromPackage; }},
+    {key:"date", label:"Event date", q:"When is your event?", type:"date", required:true},
+    {key:"venue", label:"Venue", q:"What is the name of the venue?", type:"text", ph:"e.g. A community centre in Sreemangal", required:true},
+    {key:"story", label:"Anything we should know", q:"Is there anything we should know about your event?", hint:"Or tell us your love story — we would love to hear it.", type:"textarea"},
+    {key:"name", label:"Your name", q:"What is your name?", type:"text", ph:"Your full name", required:true, autocomplete:"name"},
+    {key:"email", label:"Your email", q:"What is your email address?", type:"email", ph:"you@example.com", required:true, autocomplete:"email"},
+    {key:"phone", label:"Phone number", q:"What is your phone number?", hint:"Please include the country code.", type:"tel", ph:"+880 1XXX-XXXXXX", required:true, autocomplete:"tel"},
+    {key:"package", label:"Package / service", q:"Which package or service are you interested in?", type:"single", options:["Wedding Packages","Outdoor"], visibleIf:function(a){ return !a._fromPackage; }},
+    {key:"packageChoice", label:"Selected package", q:function(a){ return a.package==="Outdoor" ? "Which outdoor package would you like?" : "Which wedding package would you like?"; }, hint:"Tap a package to select it — its price is shown with it and confirmed below.", type:"single", layout:"packages", required:true, visibleIf:function(a){ return !a._fromPackage && (a.package==="Wedding Packages" || a.package==="Outdoor"); }, options:function(a){ return a.package==="Outdoor" ? OUTDOOR_PKG_OPTIONS : WEDDING_PKG_OPTIONS; }},
+    {key:"planned", label:"What you have planned", q:"What do you have planned for the day?", type:"textarea"},
+    {key:"otherteam", label:"Other professional team", q:"Do you have any other professional team booked?", hint:"For example — a decorator, makeup artist or event planner.", type:"single", options:["Yes","No","Not yet"]},
+    {key:"source", label:"How you found us", q:"How did you discover our work?", type:"single", options:SOURCES}
+  ], "Booking Request — PK Photography");
+
+  createWizard($("#inquireWiz"), [
+    {key:"type", label:"Shoot type", q:"What type of shoot are you asking about?", type:"multi", options:SHOOT_TYPES, required:true},
+    {key:"questions", label:"Your questions", q:"What would you like to ask us?", type:"textarea", ph:"Ask us anything about packages, dates or coverage…", required:true},
+    {key:"planned", label:"What you have planned", q:"What do you have planned?", type:"textarea"},
+    {key:"name", label:"Your name", q:"What is your name?", type:"text", ph:"Your full name", required:true, autocomplete:"name"},
+    {key:"email", label:"Your email", q:"What is your email address?", type:"email", ph:"you@example.com", required:true, autocomplete:"email"},
+    {key:"phone", label:"Phone number", q:"What is your phone number?", hint:"Please include the country code.", type:"tel", ph:"+880 1XXX-XXXXXX", required:true, autocomplete:"tel"},
+    {key:"source", label:"How you found us", q:"How did you discover our work?", type:"single", options:SOURCES}
+  ], "Inquiry — PK Photography");
+
+  createWizard($("#careerWiz"), [
+    {key:"position", label:"Position", q:"Which position are you applying for?", type:"single", options:["Photographer","Cinematographer","Photo Editor","Video Editor","Others"], required:true},
+    {key:"name", label:"Your name", q:"What is your name?", type:"text", ph:"Your full name", required:true, autocomplete:"name"},
+    {key:"about", label:"About yourself", q:"Tell us about yourself", hint:"Your experience, the gear you use, and why you want to join PK Photography.", type:"textarea", required:true},
+    {key:"portfolio", label:"Portfolio link", q:"Where can we see your work?", type:"text", ph:"Facebook / Google Drive / YouTube link"},
+    {key:"email", label:"Your email", q:"What is your email address?", type:"email", ph:"you@example.com", required:true, autocomplete:"email"},
+    {key:"phone", label:"Contact number", q:"What is your contact number?", hint:"Please include the country code.", type:"tel", ph:"+880 1XXX-XXXXXX", required:true, autocomplete:"tel"}
+  ], "Career Application — PK Photography");
+
+  /* Book / Inquire tabs */
+  var tabBookBtn=$("#tabBookBtn"), tabInquireBtn=$("#tabInquireBtn");
+  tabBookBtn.addEventListener("click",function(){
+    tabBookBtn.classList.add("active"); tabInquireBtn.classList.remove("active");
+    $("#bookWiz").style.display=""; $("#inquireWiz").style.display="none";
+  });
+  tabInquireBtn.addEventListener("click",function(){
+    tabInquireBtn.classList.add("active"); tabBookBtn.classList.remove("active");
+    $("#inquireWiz").style.display=""; $("#bookWiz").style.display="none";
+  });
+
+  /* ================= KEYS ================= */
+  document.addEventListener("keydown",function(e){
+    if(e.key==="Escape"){ closeLb(); closeModal(); closeMenu(); }
+    if(lb.classList.contains("open")){
+      if(e.key==="ArrowLeft"){ lbIdx--; renderLb(); }
+      if(e.key==="ArrowRight"){ lbIdx++; renderLb(); }
+    }
+  });
+
+  routeFromHash();
+})();
+</script>
+</body>
+</html>
