@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { BrandBoxLogo } from '../components/PublicLayout';
 import { ResilientImage } from '../components/ResilientImage';
 import { useSiteSettings } from '../context/SiteSettingsContext';
-import { BRAND, FEATURED_STORIES_SPEC, HERO_SLIDES } from '../data/brand';
+import { BRAND, HERO_SLIDES } from '../data/brand';
 import type { CmsAlbum, CmsHeroSlide } from '../types/cms';
 
 interface DisplayHeroSlide {
@@ -11,14 +11,6 @@ interface DisplayHeroSlide {
   imageUrl: string;
   alt: string;
   objectPosition?: string;
-}
-
-interface HomeStoryCard {
-  slug: string;
-  title: string;
-  cover: string;
-  coverPos?: string;
-  coverAlt: string;
 }
 
 export function HomePage() {
@@ -32,6 +24,7 @@ export function HomePage() {
     }))
   );
   const [cmsAlbums, setCmsAlbums] = useState<CmsAlbum[]>([]);
+  const [loadingStories, setLoadingStories] = useState(true);
 
   // Infinite-loop horizontal carousel state (matches index.html exactly)
   const viewportRef = useRef<HTMLDivElement | null>(null);
@@ -61,14 +54,18 @@ export function HomePage() {
         /* keep bundled fallback slides */
       });
 
+    setLoadingStories(true);
     fetch('/api/albums?featured=true')
       .then((res) => res.json())
       .then((data) => {
-        if (!active || !Array.isArray(data?.albums)) return;
-        setCmsAlbums(data.albums as CmsAlbum[]);
+        if (!active) return;
+        setCmsAlbums(Array.isArray(data?.albums) ? (data.albums as CmsAlbum[]) : []);
       })
       .catch(() => {
-        /* keep bundled featured stories */
+        if (active) setCmsAlbums([]);
+      })
+      .finally(() => {
+        if (active) setLoadingStories(false);
       });
 
     return () => {
@@ -152,47 +149,18 @@ export function HomePage() {
     };
   }, [totalSlides, setTrackX, restartAutoplay]);
 
-  // Merge exact 6 Featured Stories with live CMS featured albums (CMS cover overrides matching slug; extra admin featured albums appear cleanly after)
-  const featuredStories = useMemo<HomeStoryCard[]>(() => {
-    const cmsBySlug = new Map<string, CmsAlbum>();
-    for (const album of cmsAlbums) {
-      cmsBySlug.set(album.slug, album);
-    }
-
-    const officialSlugs = new Set<string>();
-    const merged: HomeStoryCard[] = FEATURED_STORIES_SPEC.map((spec) => {
-      officialSlugs.add(spec.id);
-      // Also match slight slug variants from older seed (e.g. gitesh-and-purnima-full-story, shawon-and-jui-full-story, pritom-and-mukta-full-story)
-      const altSlug = spec.id
-        .replace('gitesh-purnima-full-story', 'gitesh-and-purnima-full-story')
-        .replace(/^shawon-jui$/, 'shawon-and-jui-full-story')
-        .replace(/^pritom-mukta$/, 'pritom-and-mukta-full-story');
-      officialSlugs.add(altSlug);
-
-      const cmsMatch = cmsBySlug.get(spec.id) || cmsBySlug.get(altSlug);
-      return {
-        slug: spec.id,
-        title: spec.en,
-        cover: cmsMatch?.coverLargeUrl || cmsMatch?.coverMediumUrl || spec.cover,
-        coverPos: spec.coverPos,
-        coverAlt: spec.coverAlt,
-      };
-    });
-
-    // Append any newly created custom featured albums from Admin Portfolio CMS
-    for (const album of cmsAlbums) {
-      if (!officialSlugs.has(album.slug)) {
-        merged.push({
-          slug: album.slug,
-          title: album.title,
-          cover: album.coverLargeUrl || album.coverMediumUrl || album.coverThumbUrl,
-          coverAlt: `${album.title} — photographed by PK Photography`,
-        });
-      }
-    }
-
-    return merged;
-  }, [cmsAlbums]);
+  // 100% live database-driven featured stories (zero hardcoded fallbacks)
+  const featuredStories = useMemo(
+    () =>
+      cmsAlbums.map((album) => ({
+        id: album.id,
+        slug: album.slug,
+        title: album.title,
+        cover: album.coverLargeUrl || album.coverMediumUrl || album.coverThumbUrl || '',
+        coverAlt: `${album.title} — photographed by PK Photography`,
+      })),
+    [cmsAlbums]
+  );
 
   const phoneDisplay = settings.phone || BRAND.phoneDisplay;
   const phoneHref = `tel:${phoneDisplay.replace(/[^+\d]/g, '') || '01617666229'}`;
@@ -330,25 +298,44 @@ export function HomePage() {
       <section className="stories-sec" id="featured">
         <h2 className="sec-title">Featured Stories</h2>
         <p className="sec-intro">Real weddings and celebrations, photographed by our own team.</p>
-        <div className="story-grid">
-          {featuredStories.map((story) => (
-            <figure className="story-card" key={story.slug}>
-              <Link className="ph" to={`/story/${story.slug}`}>
-                <ResilientImage
-                  src={story.cover}
-                  alt={story.coverAlt}
-                  loading="lazy"
-                  style={story.coverPos ? { objectPosition: story.coverPos } : undefined}
-                />
-              </Link>
-              <figcaption>
-                <Link className="st-title" to={`/story/${story.slug}`}>
-                  {story.title}
+
+        {loadingStories ? (
+          <div className="story-grid" aria-busy="true">
+            {[1, 2, 3].map((n) => (
+              <div key={n} className="story-card">
+                <div className="ph bg-[#F6F6F3] animate-pulse" />
+              </div>
+            ))}
+          </div>
+        ) : featuredStories.length === 0 ? (
+          <p className="album-empty">No stories published yet.</p>
+        ) : (
+          <div className="story-grid">
+            {featuredStories.map((story) => (
+              <figure className="story-card" key={story.id}>
+                <Link className="ph" to={`/story/${story.slug}`}>
+                  {story.cover ? (
+                    <ResilientImage
+                      src={story.cover}
+                      alt={story.coverAlt}
+                      loading="lazy"
+                    />
+                  ) : (
+                    <span className="empty-cover">
+                      <span className="ec-name">{story.title}</span>
+                      <span className="ec-soon">Coming Soon</span>
+                    </span>
+                  )}
                 </Link>
-              </figcaption>
-            </figure>
-          ))}
-        </div>
+                <figcaption>
+                  <Link className="st-title" to={`/story/${story.slug}`}>
+                    {story.title}
+                  </Link>
+                </figcaption>
+              </figure>
+            ))}
+          </div>
+        )}
       </section>
     </div>
   );

@@ -68,6 +68,7 @@ interface CareerRecord {
 const ADMIN_NAV = [
   { label: 'Dashboard', to: '/admin', icon: LayoutDashboard, end: true, editorAllowed: true },
   { label: 'Portfolio & Galleries', to: '/admin/portfolio', icon: ImageIcon, editorAllowed: true },
+  { label: 'Team', to: '/admin/team', icon: Users, editorAllowed: true },
   { label: 'Client Proofing', to: '/admin/proofing', icon: FolderKanban, editorAllowed: false },
   { label: 'Bookings & Calendar', to: '/admin/bookings', icon: Calendar, editorAllowed: false },
   { label: 'Packages', to: '/admin/packages', icon: Package, editorAllowed: false },

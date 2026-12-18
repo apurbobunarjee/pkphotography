@@ -311,6 +311,7 @@ async function runMigrations(db: DbClient): Promise<void> {
       title_bn VARCHAR(220) NOT NULL DEFAULT '',
       slug VARCHAR(160) NOT NULL UNIQUE,
       category_id INT NULL,
+      parent_album_id INT NULL,
       cover_image_id INT NULL,
       event_date VARCHAR(80) NOT NULL DEFAULT '',
       location VARCHAR(180) NOT NULL DEFAULT '',
@@ -320,9 +321,12 @@ async function runMigrations(db: DbClient): Promise<void> {
       sort_order INT NOT NULL DEFAULT 0,
       view_count INT NOT NULL DEFAULT 0,
       created_at ${timestampDefault},
-      FOREIGN KEY (category_id) REFERENCES categories(id) ON DELETE SET NULL
+      FOREIGN KEY (category_id) REFERENCES categories(id) ON DELETE SET NULL,
+      FOREIGN KEY (parent_album_id) REFERENCES albums(id) ON DELETE CASCADE
     )
   `);
+
+  await ensureColumn(db, 'albums', 'parent_album_id', 'INTEGER NULL', 'INT NULL');
 
   await db.execute(`
     CREATE TABLE IF NOT EXISTS media_items (
@@ -653,6 +657,24 @@ async function runMigrations(db: DbClient): Promise<void> {
       status VARCHAR(30) NOT NULL DEFAULT 'logged_preview',
       is_read INT NOT NULL DEFAULT 0,
       created_at ${timestampDefault}
+    )
+  `);
+
+  // Team & Founding Members CMS Table
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS team_members (
+      id ${autoInc},
+      name VARCHAR(160) NOT NULL,
+      role VARCHAR(160) NOT NULL,
+      group_type VARCHAR(20) NOT NULL DEFAULT 'member',
+      photo_url VARCHAR(400) NULL,
+      facebook_url VARCHAR(400) NULL,
+      instagram_url VARCHAR(400) NULL,
+      bio ${textType} NULL,
+      sort_order INT NOT NULL DEFAULT 0,
+      is_active INT NOT NULL DEFAULT 1,
+      created_at ${timestampDefault},
+      updated_at ${timestampDefault}
     )
   `);
 }
@@ -1220,9 +1242,15 @@ async function seedInitialData(db: DbClient): Promise<void> {
     );
   }
 
-  // 3. Seed legacy stories table (Phase 1 compatibility)
+  // Check one-time stories & sub-albums v2 seed flag (NEVER resurrect deleted stories/sub-albums!)
+  const storiesSeedV2Done = await db.queryOne<{ id: number }>(
+    'SELECT id FROM site_settings WHERE setting_key = ? LIMIT 1',
+    ['stories_seed_v2_done']
+  );
+
+  // 3. Seed legacy stories table (Phase 1 compatibility — gated behind stories_seed_v2_done)
   const existingStory = await db.queryOne<{ id: number }>('SELECT id FROM stories LIMIT 1');
-  if (!existingStory) {
+  if (!existingStory && !storiesSeedV2Done) {
     const seededStories = [
       {
         slug: 'purnima-full-story',
@@ -1476,13 +1504,44 @@ async function seedInitialData(db: DbClient): Promise<void> {
     );
   }
 
-  // 6. Seed CMS Albums & Media Items connecting all 6 Homepage Featured Stories + Film Albums
-  const existingAlbum = await db.queryOne<{ id: number }>('SELECT id FROM albums LIMIT 1');
-  if (!existingAlbum) {
+  // 6. One-Time Seed of All 6 Official Featured Stories, Nested Sub-Albums (e.g. Alta), and Film Albums
+  // Strictly gated by `stories_seed_v2_done` in `site_settings` so deleted stories, sub-albums, or photos NEVER reappear.
+  if (!storiesSeedV2Done) {
     const catRows = await db.query<{ id: number; slug: string }>('SELECT id, slug FROM categories');
     const catBySlug = new Map(catRows.map((c) => [c.slug, Number(c.id)]));
 
-    const seededAlbums = [
+    interface SeedMediaSpec {
+      type: 'image' | 'video';
+      url: string;
+      videoEmbedUrl?: string;
+      title: string;
+      alt: string;
+      exif: Record<string, string>;
+    }
+    interface SeedSubAlbumSpec {
+      title: string;
+      titleBn: string;
+      slug: string;
+      description: string;
+      sortOrder: number;
+      media: SeedMediaSpec[];
+    }
+    interface SeedStorySpec {
+      title: string;
+      titleBn: string;
+      slug: string;
+      legacySlug?: string;
+      categorySlug: string;
+      eventDate: string;
+      location: string;
+      description: string;
+      isFeatured: number;
+      sortOrder: number;
+      media: SeedMediaSpec[];
+      subAlbums?: SeedSubAlbumSpec[];
+    }
+
+    const officialStoriesV2: SeedStorySpec[] = [
       {
         title: 'Purnima Full Story',
         titleBn: 'পূর্ণিমা — ব্রাইডাল ও বিবাহ গল্প',
@@ -1491,65 +1550,232 @@ async function seedInitialData(db: DbClient): Promise<void> {
         eventDate: 'November 2025',
         location: 'Sreemangal, Moulvibazar',
         description:
-          'Set amidst the warm lantern glow of a winter evening in Sreemangal, Purnima’s bridal story unfolded with unhurried grace. From the quiet rustle of crimson silk and heirloom gold jewelry to the emotional embrace of family elders, our team documented every glance with quiet documentary restraint.',
+          'Set amidst the warm lantern glow of a winter evening in Sreemangal, Purnima’s bridal story unfolded with unhurried grace — spanning Wedding Story and Alta rituals.',
         isFeatured: 1,
         sortOrder: 1,
         media: [
           {
-            type: 'image' as const,
+            type: 'image',
             url: SEEDED_MEDIA.heroBride,
             title: 'Candlelit Banarasi Portrait',
-            alt: 'Bengali bride in crimson Banarasi silk saree under warm candlelight',
+            alt: 'Purnima Full Story — wedding and alta photography by PK Photography',
             exif: { camera: 'Sony A7R V', lens: '50mm f/1.2 GM', aperture: 'f/1.4', shutter: '1/200s', iso: '640' },
           },
           {
-            type: 'image' as const,
+            type: 'image',
             url: SEEDED_MEDIA.portraitCouple,
             title: 'Quiet Stillness Before Vows',
             alt: 'Intimate portrait of bride and groom touching foreheads',
             exif: { camera: 'Sony A7R V', lens: '85mm f/1.4 GM', aperture: 'f/1.6', shutter: '1/160s', iso: '800' },
           },
           {
-            type: 'image' as const,
+            type: 'image',
             url: SEEDED_MEDIA.heroMandap,
             title: 'Evening Reception Entrance',
             alt: 'Couple beneath jasmine chandelier arch',
             exif: { camera: 'Sony A7 IV', lens: '35mm f/1.4 GM', aperture: 'f/1.8', shutter: '1/250s', iso: '1000' },
           },
         ],
+        subAlbums: [
+          {
+            title: 'Wedding Story',
+            titleBn: 'বিবাহ গল্প',
+            slug: 'wedding-story',
+            description: 'The couple in wedding dress with flower garlands — photographed by PK Photography.',
+            sortOrder: 1,
+            media: [
+              {
+                type: 'image',
+                url: SEEDED_MEDIA.heroMandap,
+                title: 'Wedding Story — Frame 1',
+                alt: 'Purnima Full Story — Wedding Story photo 1, by PK Photography',
+                exif: { camera: 'Sony A7R V', lens: '35mm f/1.4 GM', aperture: 'f/1.8', shutter: '1/250s', iso: '800' },
+              },
+              {
+                type: 'image',
+                url: SEEDED_MEDIA.heroBride,
+                title: 'Wedding Story — Frame 2',
+                alt: 'Purnima Full Story — Wedding Story photo 2, by PK Photography',
+                exif: { camera: 'Sony A7R V', lens: '50mm f/1.2 GM', aperture: 'f/1.4', shutter: '1/200s', iso: '640' },
+              },
+              {
+                type: 'image',
+                url: SEEDED_MEDIA.portraitCouple,
+                title: 'Wedding Story — Frame 3',
+                alt: 'Purnima Full Story — Wedding Story photo 3, by PK Photography',
+                exif: { camera: 'Sony A7R V', lens: '85mm f/1.4 GM', aperture: 'f/1.6', shutter: '1/160s', iso: '800' },
+              },
+              {
+                type: 'image',
+                url: SEEDED_MEDIA.heroHolud,
+                title: 'Wedding Story — Frame 4',
+                alt: 'Purnima Full Story — Wedding Story photo 4, by PK Photography',
+                exif: { camera: 'Sony A7 IV', lens: '35mm f/1.4 GM', aperture: 'f/2.0', shutter: '1/320s', iso: '500' },
+              },
+              {
+                type: 'image',
+                url: SEEDED_MEDIA.outdoorForest,
+                title: 'Wedding Story — Frame 5',
+                alt: 'Purnima Full Story — Wedding Story photo 5, by PK Photography',
+                exif: { camera: 'Sony A7R V', lens: '35mm f/1.4 GM', aperture: 'f/2.0', shutter: '1/640s', iso: '200' },
+              },
+              {
+                type: 'image',
+                url: SEEDED_MEDIA.sreemangalTea,
+                title: 'Wedding Story — Frame 6',
+                alt: 'Purnima Full Story — Wedding Story photo 6, by PK Photography',
+                exif: { camera: 'Sony A7 IV', lens: '50mm f/1.2 GM', aperture: 'f/2.2', shutter: '1/1000s', iso: '125' },
+              },
+            ],
+          },
+          {
+            title: 'Alta',
+            titleBn: 'আলতা',
+            slug: 'alta',
+            description: 'Purnima Alta ceremony photographed by PK Photography.',
+            sortOrder: 2,
+            media: [
+              {
+                type: 'image',
+                url: SEEDED_MEDIA.heroHolud,
+                title: 'Alta Ceremony — Frame 1',
+                alt: 'Purnima Full Story — Alta photo 1, by PK Photography',
+                exif: { camera: 'Sony A7 IV', lens: '50mm f/1.2 GM', aperture: 'f/1.6', shutter: '1/250s', iso: '640' },
+              },
+              {
+                type: 'image',
+                url: SEEDED_MEDIA.heroBride,
+                title: 'Alta Ceremony — Frame 2',
+                alt: 'Purnima Full Story — Alta photo 2, by PK Photography',
+                exif: { camera: 'Sony A7R V', lens: '50mm f/1.2 GM', aperture: 'f/1.4', shutter: '1/200s', iso: '500' },
+              },
+              {
+                type: 'image',
+                url: SEEDED_MEDIA.portraitCouple,
+                title: 'Alta Ceremony — Frame 3',
+                alt: 'Purnima Full Story — Alta photo 3, by PK Photography',
+                exif: { camera: 'Sony A7R V', lens: '85mm f/1.4 GM', aperture: 'f/1.4', shutter: '1/200s', iso: '640' },
+              },
+              {
+                type: 'image',
+                url: SEEDED_MEDIA.heroMandap,
+                title: 'Alta Ceremony — Frame 4',
+                alt: 'Purnima Full Story — Alta photo 4, by PK Photography',
+                exif: { camera: 'Sony A7 IV', lens: '35mm f/1.4 GM', aperture: 'f/1.8', shutter: '1/250s', iso: '800' },
+              },
+            ],
+          },
+        ],
       },
       {
         title: 'Gitesh & Purnima Full Story',
         titleBn: 'গীতেশ ও পূর্ণিমা — রিসেপশন গল্প',
-        slug: 'gitesh-and-purnima-full-story',
+        slug: 'gitesh-purnima-full-story',
+        legacySlug: 'gitesh-and-purnima-full-story',
         categorySlug: 'reception',
         eventDate: 'December 2025',
         location: 'Grand Sultan Resort, Sreemangal',
         description:
-          'Under a canopy of white jasmine and thousands of warm fairy lights, Gitesh and Purnima celebrated their union surrounded by loved ones from across Bangladesh. Captured across three days of rituals and festivities, this full story blends grand architectural frames with unscripted laughter.',
+          'Under a canopy of white jasmine and thousands of warm fairy lights, Gitesh and Purnima celebrated their union surrounded by loved ones from across Bangladesh.',
         isFeatured: 1,
         sortOrder: 2,
         media: [
           {
-            type: 'image' as const,
+            type: 'image',
             url: SEEDED_MEDIA.heroMandap,
             title: 'Jasmine Chandelier Reception',
-            alt: 'Gitesh and Purnima beneath jasmine floral chandelier arch',
+            alt: 'Gitesh and Purnima in wedding dress — photographed by PK Photography',
             exif: { camera: 'Sony A7R V', lens: '35mm f/1.4 GM', aperture: 'f/1.8', shutter: '1/250s', iso: '800' },
           },
           {
-            type: 'image' as const,
+            type: 'image',
             url: SEEDED_MEDIA.heroBride,
             title: 'Heirloom Bridal Glow',
             alt: 'Bridal portrait in crimson and antique gold silk',
             exif: { camera: 'Sony A7R V', lens: '50mm f/1.2 GM', aperture: 'f/1.4', shutter: '1/200s', iso: '640' },
           },
           {
-            type: 'image' as const,
+            type: 'image',
             url: SEEDED_MEDIA.sreemangalTea,
             title: 'Morning Walk in Sreemangal',
             alt: 'Couple walking through misty emerald tea garden',
             exif: { camera: 'Sony A7 IV', lens: '50mm f/1.2 GM', aperture: 'f/2.0', shutter: '1/1000s', iso: '160' },
+          },
+        ],
+        subAlbums: [
+          {
+            title: 'Gitesh purnima',
+            titleBn: 'গীতেশ ও পূর্ণিমা',
+            slug: 'gitesh-purnima',
+            description: 'Gitesh and Purnima wedding ceremony portraits by PK Photography.',
+            sortOrder: 1,
+            media: [
+              {
+                type: 'image',
+                url: SEEDED_MEDIA.heroMandap,
+                title: 'Gitesh purnima — Frame 1',
+                alt: 'Gitesh & Purnima Full Story — Gitesh purnima photo 1, by PK Photography',
+                exif: { camera: 'Sony A7R V', lens: '35mm f/1.4 GM', aperture: 'f/1.8', shutter: '1/250s', iso: '800' },
+              },
+              {
+                type: 'image',
+                url: SEEDED_MEDIA.heroBride,
+                title: 'Gitesh purnima — Frame 2',
+                alt: 'Gitesh & Purnima Full Story — Gitesh purnima photo 2, by PK Photography',
+                exif: { camera: 'Sony A7R V', lens: '50mm f/1.2 GM', aperture: 'f/1.4', shutter: '1/200s', iso: '640' },
+              },
+              {
+                type: 'image',
+                url: SEEDED_MEDIA.portraitCouple,
+                title: 'Gitesh purnima — Frame 3',
+                alt: 'Gitesh & Purnima Full Story — Gitesh purnima photo 3, by PK Photography',
+                exif: { camera: 'Sony A7R V', lens: '85mm f/1.4 GM', aperture: 'f/1.6', shutter: '1/200s', iso: '640' },
+              },
+              {
+                type: 'image',
+                url: SEEDED_MEDIA.heroHolud,
+                title: 'Gitesh purnima — Frame 4',
+                alt: 'Gitesh & Purnima Full Story — Gitesh purnima photo 4, by PK Photography',
+                exif: { camera: 'Sony A7 IV', lens: '35mm f/1.4 GM', aperture: 'f/2.0', shutter: '1/320s', iso: '500' },
+              },
+            ],
+          },
+          {
+            title: 'Outdoor',
+            titleBn: 'আউটডোর',
+            slug: 'outdoor',
+            description: 'Gitesh and Purnima outdoor couple session by PK Photography.',
+            sortOrder: 2,
+            media: [
+              {
+                type: 'image',
+                url: SEEDED_MEDIA.sreemangalTea,
+                title: 'Outdoor — Frame 1',
+                alt: 'Gitesh & Purnima Full Story — Outdoor photo 1, by PK Photography',
+                exif: { camera: 'Sony A7R V', lens: '50mm f/1.2 GM', aperture: 'f/2.2', shutter: '1/1250s', iso: '100' },
+              },
+              {
+                type: 'image',
+                url: SEEDED_MEDIA.outdoorForest,
+                title: 'Outdoor — Frame 2',
+                alt: 'Gitesh & Purnima Full Story — Outdoor photo 2, by PK Photography',
+                exif: { camera: 'Sony A7R V', lens: '35mm f/1.4 GM', aperture: 'f/2.0', shutter: '1/640s', iso: '200' },
+              },
+              {
+                type: 'image',
+                url: SEEDED_MEDIA.portraitCouple,
+                title: 'Outdoor — Frame 3',
+                alt: 'Gitesh & Purnima Full Story — Outdoor photo 3, by PK Photography',
+                exif: { camera: 'Sony A7R V', lens: '85mm f/1.4 GM', aperture: 'f/1.6', shutter: '1/500s', iso: '160' },
+              },
+              {
+                type: 'image',
+                url: SEEDED_MEDIA.heroMandap,
+                title: 'Outdoor — Frame 4',
+                alt: 'Gitesh & Purnima Full Story — Outdoor photo 4, by PK Photography',
+                exif: { camera: 'Sony A7 IV', lens: '35mm f/1.4 GM', aperture: 'f/1.8', shutter: '1/250s', iso: '800' },
+              },
+            ],
           },
         ],
       },
@@ -1561,65 +1787,163 @@ async function seedInitialData(db: DbClient): Promise<void> {
         eventDate: 'January 2026',
         location: 'Moulvibazar Town',
         description:
-          'Plabon’s wedding celebrations burst to life with the unmistakable warmth of a classic Bengali Gaye Holud. Surrounded by marigold garlands, golden silk, and generations dancing together, our photographers and cinematographers stayed right in the heartbeat of the celebration.',
+          'Plabon’s wedding celebrations burst to life with the unmistakable warmth of a classic Bengali Gaye Holud, wedding rituals, and post-wedding outdoor portraits.',
         isFeatured: 1,
         sortOrder: 3,
         media: [
           {
-            type: 'image' as const,
+            type: 'image',
             url: SEEDED_MEDIA.heroHolud,
             title: 'Marigold Twilight Gaye Holud',
-            alt: 'Joyful Bengali couple laughing during Gaye Holud ceremony',
+            alt: 'Plabon Wedding Story photographed by PK Photography',
             exif: { camera: 'Sony A7 IV', lens: '35mm f/1.4 GM', aperture: 'f/2.0', shutter: '1/320s', iso: '500' },
           },
           {
-            type: 'image' as const,
+            type: 'image',
             url: SEEDED_MEDIA.portraitCouple,
             title: 'Mehendi & Evening Vows',
             alt: 'Close-up fine-art wedding couple portrait',
             exif: { camera: 'Sony A7R V', lens: '85mm f/1.4 GM', aperture: 'f/1.4', shutter: '1/200s', iso: '640' },
           },
           {
-            type: 'image' as const,
+            type: 'image',
             url: SEEDED_MEDIA.outdoorForest,
             title: 'Golden Sunbeams',
             alt: 'Post-wedding couple in rainforest sunbeams',
             exif: { camera: 'Sony A7R V', lens: '35mm f/1.4 GM', aperture: 'f/2.0', shutter: '1/640s', iso: '250' },
           },
         ],
+        subAlbums: [
+          {
+            title: 'Wedding all Pick',
+            titleBn: 'বিবাহ অ্যালবাম',
+            slug: 'wedding-all-pick',
+            description: 'Plabon Wedding Story — Wedding all Pick by PK Photography.',
+            sortOrder: 1,
+            media: [
+              {
+                type: 'image',
+                url: SEEDED_MEDIA.heroHolud,
+                title: 'Wedding all Pick — Frame 1',
+                alt: 'Plabon Wedding Story — Wedding all Pick photo 1, by PK Photography',
+                exif: { camera: 'Sony A7 IV', lens: '35mm f/1.4 GM', aperture: 'f/2.0', shutter: '1/320s', iso: '500' },
+              },
+              {
+                type: 'image',
+                url: SEEDED_MEDIA.heroMandap,
+                title: 'Wedding all Pick — Frame 2',
+                alt: 'Plabon Wedding Story — Wedding all Pick photo 2, by PK Photography',
+                exif: { camera: 'Sony A7R V', lens: '35mm f/1.4 GM', aperture: 'f/1.8', shutter: '1/250s', iso: '800' },
+              },
+              {
+                type: 'image',
+                url: SEEDED_MEDIA.heroBride,
+                title: 'Wedding all Pick — Frame 3',
+                alt: 'Plabon Wedding Story — Wedding all Pick photo 3, by PK Photography',
+                exif: { camera: 'Sony A7R V', lens: '50mm f/1.2 GM', aperture: 'f/1.4', shutter: '1/200s', iso: '640' },
+              },
+              {
+                type: 'image',
+                url: SEEDED_MEDIA.portraitCouple,
+                title: 'Wedding all Pick — Frame 4',
+                alt: 'Plabon Wedding Story — Wedding all Pick photo 4, by PK Photography',
+                exif: { camera: 'Sony A7R V', lens: '85mm f/1.4 GM', aperture: 'f/1.4', shutter: '1/200s', iso: '640' },
+              },
+            ],
+          },
+          {
+            title: 'Post wedding',
+            titleBn: 'পোস্ট ওয়েডিং',
+            slug: 'post-wedding',
+            description: 'Plabon Wedding Story — Post wedding outdoor portraits by PK Photography.',
+            sortOrder: 2,
+            media: [
+              {
+                type: 'image',
+                url: SEEDED_MEDIA.outdoorForest,
+                title: 'Post wedding — Frame 1',
+                alt: 'Plabon Wedding Story — Post wedding photo 1, by PK Photography',
+                exif: { camera: 'Sony A7R V', lens: '35mm f/1.4 GM', aperture: 'f/2.0', shutter: '1/640s', iso: '200' },
+              },
+              {
+                type: 'image',
+                url: SEEDED_MEDIA.sreemangalTea,
+                title: 'Post wedding — Frame 2',
+                alt: 'Plabon Wedding Story — Post wedding photo 2, by PK Photography',
+                exif: { camera: 'Sony A7 IV', lens: '50mm f/1.2 GM', aperture: 'f/2.2', shutter: '1/1000s', iso: '125' },
+              },
+              {
+                type: 'image',
+                url: SEEDED_MEDIA.portraitCouple,
+                title: 'Post wedding — Frame 3',
+                alt: 'Plabon Wedding Story — Post wedding photo 3, by PK Photography',
+                exif: { camera: 'Sony A7R V', lens: '85mm f/1.4 GM', aperture: 'f/1.6', shutter: '1/400s', iso: '200' },
+              },
+              {
+                type: 'image',
+                url: SEEDED_MEDIA.heroMandap,
+                title: 'Post wedding — Frame 4',
+                alt: 'Plabon Wedding Story — Post wedding photo 4, by PK Photography',
+                exif: { camera: 'Sony A7 IV', lens: '35mm f/1.4 GM', aperture: 'f/1.8', shutter: '1/250s', iso: '800' },
+              },
+            ],
+          },
+        ],
       },
       {
-        title: 'Shawon & Jui Full Story',
+        title: 'Shawon & jui full story',
         titleBn: 'শাওন ও জুঁই — শ্রীমঙ্গল চা-বাগান প্রি-ওয়েডিং',
-        slug: 'shawon-and-jui-full-story',
+        slug: 'shawon-jui',
+        legacySlug: 'shawon-and-jui-full-story',
         categorySlug: 'pre-post-wedding-outdoor',
         eventDate: 'February 2026',
         location: 'Finlay Tea Estate, Sreemangal',
         description:
-          'We set out at 5:30 AM to catch the first silver mist lifting over Sreemangal’s tea gardens. Shawon and Jui walked along quiet estate trails while soft morning sunbeams gilded the hills—creating an ethereal pre-wedding collection rooted deeply in the natural poetry of our hometown.',
+          'We set out at 5:30 AM to catch the first silver mist lifting over Sreemangal’s tea gardens. Shawon and Jui walked along quiet estate trails while soft morning sunbeams gilded the hills.',
         isFeatured: 1,
         sortOrder: 4,
         media: [
           {
-            type: 'image' as const,
+            type: 'image',
             url: SEEDED_MEDIA.sreemangalTea,
             title: 'Emerald Tea Hills at Dawn',
-            alt: 'Bangladeshi couple walking through misty Sreemangal tea gardens at sunrise',
+            alt: 'Shawon & jui full story — photo 1, by PK Photography',
             exif: { camera: 'Sony A7R V', lens: '50mm f/1.2 GM', aperture: 'f/2.2', shutter: '1/1250s', iso: '100' },
           },
           {
-            type: 'image' as const,
-            url: SEEDED_MEDIA.outdoorForest,
-            title: 'Canopy Light in Sylhet',
-            alt: 'Couple framed by golden forest sunbeams',
-            exif: { camera: 'Sony A7R V', lens: '35mm f/1.4 GM', aperture: 'f/2.0', shutter: '1/800s', iso: '200' },
+            type: 'image',
+            url: SEEDED_MEDIA.heroBride,
+            title: 'Bridal Portrait',
+            alt: 'Shawon & jui full story — photo 2, by PK Photography',
+            exif: { camera: 'Sony A7R V', lens: '50mm f/1.2 GM', aperture: 'f/1.4', shutter: '1/200s', iso: '500' },
           },
           {
-            type: 'image' as const,
+            type: 'image',
             url: SEEDED_MEDIA.heroMandap,
             title: 'Celebration Night',
-            alt: 'Couple standing beneath evening floral lights',
+            alt: 'Shawon & jui full story — photo 3, by PK Photography',
             exif: { camera: 'Sony A7 IV', lens: '35mm f/1.4 GM', aperture: 'f/1.8', shutter: '1/250s', iso: '1000' },
+          },
+          {
+            type: 'image',
+            url: SEEDED_MEDIA.heroHolud,
+            title: 'Gaye Holud Moments',
+            alt: 'Shawon & jui full story — photo 4, by PK Photography',
+            exif: { camera: 'Sony A7 IV', lens: '35mm f/1.4 GM', aperture: 'f/2.0', shutter: '1/320s', iso: '500' },
+          },
+          {
+            type: 'image',
+            url: SEEDED_MEDIA.portraitCouple,
+            title: 'Intimate Portrait',
+            alt: 'Shawon & jui full story — photo 5, by PK Photography',
+            exif: { camera: 'Sony A7R V', lens: '85mm f/1.4 GM', aperture: 'f/1.6', shutter: '1/200s', iso: '640' },
+          },
+          {
+            type: 'image',
+            url: SEEDED_MEDIA.outdoorForest,
+            title: 'Canopy Light in Sylhet',
+            alt: 'Shawon & jui full story — photo 6, by PK Photography',
+            exif: { camera: 'Sony A7R V', lens: '35mm f/1.4 GM', aperture: 'f/2.0', shutter: '1/800s', iso: '200' },
           },
         ],
       },
@@ -1631,65 +1955,163 @@ async function seedInitialData(db: DbClient): Promise<void> {
         eventDate: 'February 2026',
         location: 'Sylhet City',
         description:
-          'In the stillness between bustling wedding rituals, we stole fifteen quiet minutes with Amio for a candlelit fine-art portrait session. Stripping away distractions left only raw emotion, subtle gold shimmer, and the timeless connection that defines PK Photography.',
+          'In the stillness between bustling wedding rituals, we documented Amio’s wedding and reception with quiet emotional focus and fine-art portraiture.',
         isFeatured: 1,
         sortOrder: 5,
         media: [
           {
-            type: 'image' as const,
+            type: 'image',
             url: SEEDED_MEDIA.portraitCouple,
             title: 'Velvet Twilight Vows',
-            alt: 'Fine-art intimate wedding portrait with mehendi hands and warm candlelight',
+            alt: 'Amio Wedding Story — wedding and reception photography by PK Photography',
             exif: { camera: 'Sony A7R V', lens: '85mm f/1.4 GM', aperture: 'f/1.4', shutter: '1/200s', iso: '640' },
           },
           {
-            type: 'image' as const,
+            type: 'image',
             url: SEEDED_MEDIA.heroBride,
             title: 'Royal Crimson Portrait',
             alt: 'Bengali bride in traditional silk and gold jewelry',
             exif: { camera: 'Sony A7R V', lens: '50mm f/1.2 GM', aperture: 'f/1.4', shutter: '1/200s', iso: '500' },
           },
           {
-            type: 'image' as const,
+            type: 'image',
             url: SEEDED_MEDIA.heroHolud,
             title: 'Golden Marigold Evening',
             alt: 'Joyful Holud laughter beneath string lights',
             exif: { camera: 'Sony A7 IV', lens: '35mm f/1.4 GM', aperture: 'f/2.0', shutter: '1/320s', iso: '500' },
           },
         ],
+        subAlbums: [
+          {
+            title: 'Wedding',
+            titleBn: 'বিয়ে',
+            slug: 'wedding',
+            description: 'Amio Wedding Story — Wedding ceremony photographed by PK Photography.',
+            sortOrder: 1,
+            media: [
+              {
+                type: 'image',
+                url: SEEDED_MEDIA.portraitCouple,
+                title: 'Wedding — Frame 1',
+                alt: 'Amio Wedding Story — Wedding photo 1, by PK Photography',
+                exif: { camera: 'Sony A7R V', lens: '85mm f/1.4 GM', aperture: 'f/1.4', shutter: '1/200s', iso: '640' },
+              },
+              {
+                type: 'image',
+                url: SEEDED_MEDIA.heroBride,
+                title: 'Wedding — Frame 2',
+                alt: 'Amio Wedding Story — Wedding photo 2, by PK Photography',
+                exif: { camera: 'Sony A7R V', lens: '50mm f/1.2 GM', aperture: 'f/1.4', shutter: '1/200s', iso: '500' },
+              },
+              {
+                type: 'image',
+                url: SEEDED_MEDIA.heroHolud,
+                title: 'Wedding — Frame 3',
+                alt: 'Amio Wedding Story — Wedding photo 3, by PK Photography',
+                exif: { camera: 'Sony A7 IV', lens: '35mm f/1.4 GM', aperture: 'f/2.0', shutter: '1/320s', iso: '500' },
+              },
+              {
+                type: 'image',
+                url: SEEDED_MEDIA.heroMandap,
+                title: 'Wedding — Frame 4',
+                alt: 'Amio Wedding Story — Wedding photo 4, by PK Photography',
+                exif: { camera: 'Sony A7 IV', lens: '35mm f/1.4 GM', aperture: 'f/1.8', shutter: '1/250s', iso: '800' },
+              },
+            ],
+          },
+          {
+            title: 'Reciption',
+            titleBn: 'রিসেপশন',
+            slug: 'reciption',
+            description: 'Amio Wedding Story — Reciption portraits by PK Photography.',
+            sortOrder: 2,
+            media: [
+              {
+                type: 'image',
+                url: SEEDED_MEDIA.heroMandap,
+                title: 'Reciption — Frame 1',
+                alt: 'Amio Wedding Story — Reciption photo 1, by PK Photography',
+                exif: { camera: 'Sony A7R V', lens: '35mm f/1.4 GM', aperture: 'f/1.8', shutter: '1/250s', iso: '800' },
+              },
+              {
+                type: 'image',
+                url: SEEDED_MEDIA.outdoorForest,
+                title: 'Reciption — Frame 2',
+                alt: 'Amio Wedding Story — Reciption photo 2, by PK Photography',
+                exif: { camera: 'Sony A7R V', lens: '35mm f/1.4 GM', aperture: 'f/2.0', shutter: '1/640s', iso: '200' },
+              },
+              {
+                type: 'image',
+                url: SEEDED_MEDIA.sreemangalTea,
+                title: 'Reciption — Frame 3',
+                alt: 'Amio Wedding Story — Reciption photo 3, by PK Photography',
+                exif: { camera: 'Sony A7 IV', lens: '50mm f/1.2 GM', aperture: 'f/2.2', shutter: '1/1000s', iso: '125' },
+              },
+              {
+                type: 'image',
+                url: SEEDED_MEDIA.portraitCouple,
+                title: 'Reciption — Frame 4',
+                alt: 'Amio Wedding Story — Reciption photo 4, by PK Photography',
+                exif: { camera: 'Sony A7R V', lens: '85mm f/1.4 GM', aperture: 'f/1.6', shutter: '1/200s', iso: '640' },
+              },
+            ],
+          },
+        ],
       },
       {
         title: 'Pritom & Mukta Full Story',
         titleBn: 'প্রীতম ও মুক্তা — লাউয়াছড়া পোস্ট-ওয়েডিং',
-        slug: 'pritom-and-mukta-full-story',
+        slug: 'pritom-mukta',
+        legacySlug: 'pritom-and-mukta-full-story',
         categorySlug: 'outdoor-events',
         eventDate: 'March 2026',
         location: 'Lawachara Sanctuary, Sreemangal',
         description:
-          'After the whirlwind of their three-day wedding, Pritom and Mukta returned in full bridal attire for an editorial post-wedding session beneath the towering canopy of Sylhet’s rainforest. Dramatic golden sunbeams and deep emerald shadows turned every frame into living cinema.',
+          'After the whirlwind of their three-day wedding, Pritom and Mukta returned in full bridal attire for an editorial post-wedding session beneath the towering canopy of Sylhet’s rainforest.',
         isFeatured: 1,
         sortOrder: 6,
         media: [
           {
-            type: 'image' as const,
+            type: 'image',
             url: SEEDED_MEDIA.outdoorForest,
             title: 'Sunbeams in Lawachara',
-            alt: 'Bangladeshi couple standing beneath golden rainforest sunbeams',
+            alt: 'Pritom & Mukta Full Story — photo 1, by PK Photography',
             exif: { camera: 'Sony A7R V', lens: '35mm f/1.4 GM', aperture: 'f/2.0', shutter: '1/640s', iso: '200' },
           },
           {
-            type: 'image' as const,
+            type: 'image',
+            url: SEEDED_MEDIA.heroMandap,
+            title: 'Reception Chandelier',
+            alt: 'Pritom & Mukta Full Story — photo 2, by PK Photography',
+            exif: { camera: 'Sony A7 IV', lens: '35mm f/1.4 GM', aperture: 'f/1.8', shutter: '1/250s', iso: '1000' },
+          },
+          {
+            type: 'image',
+            url: SEEDED_MEDIA.heroBride,
+            title: 'Bridal Silk Portrait',
+            alt: 'Pritom & Mukta Full Story — photo 3, by PK Photography',
+            exif: { camera: 'Sony A7R V', lens: '50mm f/1.2 GM', aperture: 'f/1.4', shutter: '1/200s', iso: '640' },
+          },
+          {
+            type: 'image',
+            url: SEEDED_MEDIA.portraitCouple,
+            title: 'Quiet Embrace',
+            alt: 'Pritom & Mukta Full Story — photo 4, by PK Photography',
+            exif: { camera: 'Sony A7R V', lens: '85mm f/1.4 GM', aperture: 'f/1.6', shutter: '1/200s', iso: '640' },
+          },
+          {
+            type: 'image',
             url: SEEDED_MEDIA.sreemangalTea,
             title: 'Misty Morning Trail',
-            alt: 'Couple hand-in-hand in Sreemangal tea estate',
+            alt: 'Pritom & Mukta Full Story — photo 5, by PK Photography',
             exif: { camera: 'Sony A7 IV', lens: '50mm f/1.2 GM', aperture: 'f/2.2', shutter: '1/1000s', iso: '125' },
           },
           {
-            type: 'image' as const,
-            url: SEEDED_MEDIA.heroMandap,
-            title: 'Reception Chandelier',
-            alt: 'Evening wedding reception couple portrait',
-            exif: { camera: 'Sony A7 IV', lens: '35mm f/1.4 GM', aperture: 'f/1.8', shutter: '1/250s', iso: '1000' },
+            type: 'image',
+            url: SEEDED_MEDIA.heroHolud,
+            title: 'Evening Festivities',
+            alt: 'Pritom & Mukta Full Story — photo 6, by PK Photography',
+            exif: { camera: 'Sony A7 IV', lens: '35mm f/1.4 GM', aperture: 'f/2.0', shutter: '1/320s', iso: '500' },
           },
         ],
       },
@@ -1706,7 +2128,7 @@ async function seedInitialData(db: DbClient): Promise<void> {
         sortOrder: 7,
         media: [
           {
-            type: 'video' as const,
+            type: 'video',
             url: SEEDED_MEDIA.heroMandap,
             videoEmbedUrl: 'https://www.youtube.com/embed/dQw4w9WgXcQ',
             title: 'Official Reception Trailer (4K)',
@@ -1714,7 +2136,7 @@ async function seedInitialData(db: DbClient): Promise<void> {
             exif: { camera: 'Sony FX3', lens: '35mm f/1.4 GM', aperture: 'f/1.8', shutter: '1/50s', iso: '800' },
           },
           {
-            type: 'video' as const,
+            type: 'video',
             url: SEEDED_MEDIA.heroBride,
             videoEmbedUrl: 'https://www.youtube.com/embed/dQw4w9WgXcQ',
             title: 'Bridal Monograph Teaser',
@@ -1736,7 +2158,7 @@ async function seedInitialData(db: DbClient): Promise<void> {
         sortOrder: 8,
         media: [
           {
-            type: 'video' as const,
+            type: 'video',
             url: SEEDED_MEDIA.sreemangalTea,
             videoEmbedUrl: 'https://www.youtube.com/embed/dQw4w9WgXcQ',
             title: 'Mist Over Sreemangal (4K Promo)',
@@ -1744,7 +2166,7 @@ async function seedInitialData(db: DbClient): Promise<void> {
             exif: { camera: 'Sony FX3 + Mavic 3 Pro', lens: '24-70mm GM II', aperture: 'f/2.8', shutter: '1/100s', iso: '200' },
           },
           {
-            type: 'video' as const,
+            type: 'video',
             url: SEEDED_MEDIA.outdoorForest,
             videoEmbedUrl: 'https://www.youtube.com/embed/dQw4w9WgXcQ',
             title: 'Lawachara Sunbeams (Post-Wedding Film)',
@@ -1755,29 +2177,26 @@ async function seedInitialData(db: DbClient): Promise<void> {
       },
     ];
 
-    for (const album of seededAlbums) {
-      const categoryId = catBySlug.get(album.categorySlug) ?? null;
-      const albumRes = await db.execute(
-        `INSERT INTO albums
-          (title, title_bn, slug, category_id, cover_image_id, event_date, location, description, is_featured, is_published, sort_order, view_count)
-         VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, 1, ?, 0)`,
-        [
-          album.title,
-          album.titleBn,
-          album.slug,
-          categoryId,
-          album.eventDate,
-          album.location,
-          album.description,
-          album.isFeatured,
-          album.sortOrder,
-        ]
+    const seedMediaIfEmpty = async (
+      albumId: number,
+      description: string,
+      items: SeedMediaSpec[]
+    ): Promise<void> => {
+      const existingMedia = await db.queryOne<{ id: number }>(
+        'SELECT id FROM media_items WHERE album_id = ? LIMIT 1',
+        [albumId]
       );
-      const albumId = Number(albumRes.insertId || 0);
-      let firstMediaId: number | null = null;
+      if (existingMedia) {
+        await db.execute(
+          'UPDATE albums SET cover_image_id = COALESCE(cover_image_id, ?) WHERE id = ?',
+          [Number(existingMedia.id), albumId]
+        );
+        return;
+      }
 
-      for (let i = 0; i < album.media.length; i++) {
-        const m = album.media[i];
+      let firstMediaId: number | null = null;
+      for (let i = 0; i < items.length; i++) {
+        const m = items[i];
         const mediaRes = await db.execute(
           `INSERT INTO media_items
             (album_id, type, original_filename, thumb_url, medium_url, large_url, video_embed_url, alt_text, title, description, exif_json, is_watermarked, sort_order)
@@ -1789,10 +2208,10 @@ async function seedInitialData(db: DbClient): Promise<void> {
             m.url,
             m.url,
             m.url,
-            'videoEmbedUrl' in m ? m.videoEmbedUrl : null,
+            m.videoEmbedUrl || null,
             m.alt,
             m.title,
-            album.description,
+            description,
             JSON.stringify(m.exif),
             i + 1,
           ]
@@ -1808,7 +2227,97 @@ async function seedInitialData(db: DbClient): Promise<void> {
           albumId,
         ]);
       }
+    };
+
+    for (const story of officialStoriesV2) {
+      const categoryId = catBySlug.get(story.categorySlug) ?? null;
+
+      // Match existing album by canonical slug OR legacy slug (preserving private_galleries FKs)
+      let parentRow = await db.queryOne<{ id: number }>(
+        'SELECT id FROM albums WHERE slug = ? LIMIT 1',
+        [story.slug]
+      );
+      if (!parentRow && story.legacySlug) {
+        parentRow = await db.queryOne<{ id: number }>(
+          'SELECT id FROM albums WHERE slug = ? LIMIT 1',
+          [story.legacySlug]
+        );
+        if (parentRow) {
+          await db.execute(
+            'UPDATE albums SET slug = ?, title = ?, sort_order = ?, parent_album_id = NULL WHERE id = ?',
+            [story.slug, story.title, story.sortOrder, Number(parentRow.id)]
+          );
+        }
+      }
+
+      let parentId: number;
+      if (parentRow) {
+        parentId = Number(parentRow.id);
+      } else {
+        const res = await db.execute(
+          `INSERT INTO albums
+            (title, title_bn, slug, category_id, parent_album_id, cover_image_id, event_date, location, description, is_featured, is_published, sort_order, view_count)
+           VALUES (?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, 1, ?, 0)`,
+          [
+            story.title,
+            story.titleBn,
+            story.slug,
+            categoryId,
+            story.eventDate,
+            story.location,
+            story.description,
+            story.isFeatured,
+            story.sortOrder,
+          ]
+        );
+        parentId = Number(res.insertId || 0);
+      }
+
+      await seedMediaIfEmpty(parentId, story.description, story.media);
+
+      // Seed nested Sub-Albums as real child rows in `albums` (parent_album_id = parentId)
+      if (story.subAlbums && story.subAlbums.length > 0) {
+        for (const sub of story.subAlbums) {
+          const existingSub = await db.queryOne<{ id: number }>(
+            'SELECT id FROM albums WHERE slug = ? LIMIT 1',
+            [sub.slug]
+          );
+          let subId: number;
+          if (existingSub) {
+            subId = Number(existingSub.id);
+            await db.execute(
+              'UPDATE albums SET parent_album_id = ?, sort_order = ? WHERE id = ?',
+              [parentId, sub.sortOrder, subId]
+            );
+          } else {
+            const subRes = await db.execute(
+              `INSERT INTO albums
+                (title, title_bn, slug, category_id, parent_album_id, cover_image_id, event_date, location, description, is_featured, is_published, sort_order, view_count)
+               VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, 0, 1, ?, 0)`,
+              [
+                sub.title,
+                sub.titleBn,
+                sub.slug,
+                categoryId,
+                parentId,
+                story.eventDate,
+                story.location,
+                sub.description,
+                sub.sortOrder,
+              ]
+            );
+            subId = Number(subRes.insertId || 0);
+          }
+
+          await seedMediaIfEmpty(subId, sub.description, sub.media);
+        }
+      }
     }
+
+    await db.execute(
+      'INSERT INTO site_settings (setting_key, setting_value) VALUES (?, ?)',
+      ['stories_seed_v2_done', '1']
+    );
   }
 
   // 7. Seed Homepage Hero Slides
@@ -2332,6 +2841,67 @@ async function seedInitialData(db: DbClient): Promise<void> {
         ]
       );
     }
+  }
+
+  // 17. One-Time Seed for Team & Founding Members (NEVER resurrects deleted members)
+  const teamSeedDone = await db.queryOne<{ id: number }>(
+    'SELECT id FROM site_settings WHERE setting_key = ? LIMIT 1',
+    ['team_seed_v1_done']
+  );
+
+  if (!teamSeedDone) {
+    const existingTeam = await db.queryOne<{ id: number }>(
+      'SELECT id FROM team_members LIMIT 1'
+    );
+    if (!existingTeam) {
+      const nowIso = new Date().toISOString().slice(0, 19).replace('T', ' ');
+      const defaultFounders = [
+        {
+          name: 'Bijoy Pk Joy',
+          role: 'Co-Founder',
+          groupType: 'founder',
+          photoUrl: SEEDED_MEDIA.portraitCouple,
+          facebookUrl: 'https://www.facebook.com/bijoy.pk.joy.2024',
+          instagramUrl: null,
+          bio: 'Co-Founder of PK Photography, leading wedding photography and visual storytelling since 2016.',
+          sortOrder: 1,
+        },
+        {
+          name: 'Bikash Pk Hridam',
+          role: 'Director',
+          groupType: 'founder',
+          photoUrl: SEEDED_MEDIA.outdoorForest,
+          facebookUrl: 'https://www.facebook.com/bikash.pkhridam',
+          instagramUrl: null,
+          bio: 'Director of PK Photography, crafting cinematic wedding films and visual direction.',
+          sortOrder: 2,
+        },
+      ];
+
+      for (const founder of defaultFounders) {
+        await db.execute(
+          `INSERT INTO team_members
+            (name, role, group_type, photo_url, facebook_url, instagram_url, bio, sort_order, is_active, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+          [
+            founder.name,
+            founder.role,
+            founder.groupType,
+            founder.photoUrl,
+            founder.facebookUrl,
+            founder.instagramUrl,
+            founder.bio,
+            founder.sortOrder,
+            nowIso,
+          ]
+        );
+      }
+    }
+
+    await db.execute(
+      'INSERT INTO site_settings (setting_key, setting_value) VALUES (?, ?)',
+      ['team_seed_v1_done', 'true']
+    );
   }
 }
 

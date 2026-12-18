@@ -15,6 +15,7 @@ import { AdminProofingPage, AdminProofingReviewPage } from './pages/AdminProofin
 import { AdminSeoBlogPage } from './pages/AdminSeoBlogPage';
 import { AdminSettingsUsersPage } from './pages/AdminSettingsUsersPage';
 import { AdminStorePage } from './pages/AdminStorePage';
+import { AdminTeamPage } from './pages/AdminTeamPage';
 import { BookPage } from './pages/BookPage';
 import { CareerPage } from './pages/CareerPage';
 import { ClientGalleryPage } from './pages/ClientGalleryPage';
@@ -68,6 +69,7 @@ export default function App() {
                 <Route path="packages" element={<AdminPackagesPage />} />
                 <Route path="settings" element={<AdminSettingsUsersPage />} />
                 <Route path="portfolio" element={<AdminPortfolioPage />} />
+                <Route path="team" element={<AdminTeamPage />} />
                 <Route path="proofing" element={<AdminProofingPage />} />
                 <Route path="proofing/:id" element={<AdminProofingReviewPage />} />
                 <Route path="store" element={<AdminStorePage />} />

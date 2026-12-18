@@ -1,6 +1,6 @@
 import type { Express, Request, Response } from 'express';
 import multer from 'multer';
-import { requireAuth } from './auth.ts';
+import { requireAuth, requireRole } from './auth.ts';
 import type { DbClient } from './db.ts';
 import {
   deleteMediaFiles,
@@ -206,15 +206,45 @@ function mapHeroRow(row: Record<string, unknown>) {
   };
 }
 
+interface HydratedAlbumDto {
+  id: number;
+  title: string;
+  titleBn: string;
+  slug: string;
+  parentAlbumId: number | null;
+  categoryId: number | null;
+  categoryName: string;
+  categoryNameBn: string;
+  categorySlug: string;
+  categoryType: 'photo' | 'film';
+  coverImageId: number | null;
+  coverThumbUrl: string;
+  coverMediumUrl: string;
+  coverLargeUrl: string;
+  eventDate: string;
+  location: string;
+  description: string;
+  isFeatured: boolean;
+  isPublished: boolean;
+  sortOrder: number;
+  viewCount: number;
+  mediaCount: number;
+  subAlbumCount: number;
+  subAlbums: HydratedAlbumDto[];
+  previewMedia: ReturnType<typeof mapMediaRow>[];
+  createdAt: string;
+}
+
 async function fetchHydratedAlbums(
   db: DbClient,
   options: {
     onlyPublished?: boolean;
     featuredOnly?: boolean;
+    topLevelOnly?: boolean;
     categorySlug?: string;
     typeFilter?: 'photo' | 'film' | '';
   } = {}
-) {
+): Promise<HydratedAlbumDto[]> {
   const categories = (
     await db.query<Record<string, unknown>>(
       'SELECT * FROM categories ORDER BY sort_order ASC, id ASC'
@@ -231,7 +261,6 @@ async function fetchHydratedAlbums(
       return [];
     }
     allowedCategoryIds = new Set<number>([matched.id]);
-    // BFS for unlimited nested sub-categories
     let expanded = true;
     while (expanded) {
       expanded = false;
@@ -244,18 +273,10 @@ async function fetchHydratedAlbums(
     }
   }
 
-  const whereParts: string[] = [];
-  const params: (string | number)[] = [];
-  if (options.onlyPublished) {
-    whereParts.push('is_published = 1');
-  }
-  if (options.featuredOnly) {
-    whereParts.push('is_featured = 1');
-  }
-  const whereClause = whereParts.length > 0 ? `WHERE ${whereParts.join(' AND ')}` : '';
-  const albumRows = await db.query<Record<string, unknown>>(
-    `SELECT * FROM albums ${whereClause} ORDER BY sort_order ASC, id DESC`,
-    params
+  const allAlbumRows = await db.query<Record<string, unknown>>(
+    options.onlyPublished
+      ? 'SELECT * FROM albums WHERE is_published = 1 ORDER BY sort_order ASC, id ASC'
+      : 'SELECT * FROM albums ORDER BY sort_order ASC, id ASC'
   );
 
   const mediaRows = await db.query<Record<string, unknown>>(
@@ -274,20 +295,19 @@ async function fetchHydratedAlbums(
     }
   }
 
-  const hydrated = [];
-  for (const row of albumRows) {
+  // First hydrate every row so parent albums can attach their child subAlbums cleanly
+  const byId = new Map<number, HydratedAlbumDto>();
+  const orderedAll: HydratedAlbumDto[] = [];
+
+  for (const row of allAlbumRows) {
     const id = Number(row.id);
+    const parentAlbumId =
+      row.parent_album_id !== null && row.parent_album_id !== undefined
+        ? Number(row.parent_album_id)
+        : null;
     const categoryId =
       row.category_id !== null && row.category_id !== undefined ? Number(row.category_id) : null;
     const category = categoryId ? catById.get(categoryId) || null : null;
-
-    if (allowedCategoryIds && (!categoryId || !allowedCategoryIds.has(categoryId))) {
-      continue;
-    }
-    if (options.typeFilter && category && category.type !== options.typeFilter) {
-      continue;
-    }
-
     const items = mediaByAlbum.get(id) || [];
     const coverImageId =
       row.cover_image_id !== null && row.cover_image_id !== undefined
@@ -295,16 +315,17 @@ async function fetchHydratedAlbums(
         : null;
     const coverMedia = (coverImageId ? mediaById.get(coverImageId) : null) || items[0] || null;
 
-    hydrated.push({
+    const dto: HydratedAlbumDto = {
       id,
       title: String(row.title),
       titleBn: String(row.title_bn || ''),
       slug: String(row.slug),
+      parentAlbumId,
       categoryId,
       categoryName: category?.name || 'Uncategorized',
       categoryNameBn: category?.nameBn || '',
       categorySlug: category?.slug || '',
-      categoryType: category?.type || 'photo',
+      categoryType: category?.type === 'film' ? 'film' : 'photo',
       coverImageId,
       coverThumbUrl: coverMedia?.thumbUrl || '',
       coverMediumUrl: coverMedia?.mediumUrl || '',
@@ -317,12 +338,154 @@ async function fetchHydratedAlbums(
       sortOrder: Number(row.sort_order || 0),
       viewCount: Number(row.view_count || 0),
       mediaCount: items.length,
+      subAlbumCount: 0,
+      subAlbums: [],
       previewMedia: items.slice(0, 6),
       createdAt: String(row.created_at || ''),
+    };
+
+    byId.set(id, dto);
+    orderedAll.push(dto);
+  }
+
+  // Attach children onto parent albums
+  for (const dto of orderedAll) {
+    if (dto.parentAlbumId !== null) {
+      const parent = byId.get(dto.parentAlbumId);
+      if (parent) {
+        parent.subAlbums.push(dto);
+        parent.subAlbumCount = parent.subAlbums.length;
+      }
+    }
+  }
+
+  // If a parent story has no direct cover image yet, fallback to its first sub-album cover
+  for (const dto of orderedAll) {
+    if (!dto.coverThumbUrl && dto.subAlbums.length > 0) {
+      const subWithCover = dto.subAlbums.find((s) => s.coverMediumUrl || s.coverThumbUrl);
+      if (subWithCover) {
+        dto.coverThumbUrl = subWithCover.coverThumbUrl;
+        dto.coverMediumUrl = subWithCover.coverMediumUrl;
+        dto.coverLargeUrl = subWithCover.coverLargeUrl;
+      }
+    }
+  }
+
+  // Apply requested filters
+  return orderedAll.filter((dto) => {
+    if (options.topLevelOnly && dto.parentAlbumId !== null) return false;
+    if (options.featuredOnly && !dto.isFeatured) return false;
+    if (allowedCategoryIds && (!dto.categoryId || !allowedCategoryIds.has(dto.categoryId))) {
+      return false;
+    }
+    if (options.typeFilter && dto.categoryType !== options.typeFilter) {
+      return false;
+    }
+    return true;
+  });
+}
+
+function makePlaceholders(count: number): string {
+  return Array.from({ length: count }, () => '?').join(', ');
+}
+
+/**
+ * Permanently deletes one or more albums, recursively cascading to all child sub-albums,
+ * their media_items, private proofing references, and local files inside `/uploads/`.
+ */
+async function permanentlyDeleteAlbums(
+  db: DbClient,
+  rawIds: number[]
+): Promise<{ deletedAlbumIds: number[]; deletedMediaCount: number }> {
+  const initialIds = Array.from(
+    new Set(rawIds.map((v) => Number(v)).filter((v) => Number.isInteger(v) && v > 0))
+  );
+  if (initialIds.length === 0) {
+    return { deletedAlbumIds: [], deletedMediaCount: 0 };
+  }
+
+  // Expand to include all nested child sub-albums
+  const allAlbumIds = new Set<number>(initialIds);
+  let frontier = [...initialIds];
+  let depthGuard = 0;
+  while (frontier.length > 0 && depthGuard < 10) {
+    depthGuard += 1;
+    const childRows = await db.query<{ id: number }>(
+      `SELECT id FROM albums WHERE parent_album_id IN (${makePlaceholders(frontier.length)})`,
+      frontier
+    );
+    const nextFrontier: number[] = [];
+    for (const row of childRows) {
+      const cid = Number(row.id);
+      if (!allAlbumIds.has(cid)) {
+        allAlbumIds.add(cid);
+        nextFrontier.push(cid);
+      }
+    }
+    frontier = nextFrontier;
+  }
+
+  const albumIdList = Array.from(allAlbumIds);
+  const albumPh = makePlaceholders(albumIdList.length);
+
+  // Collect all media items for disk cleanup & FK detaching
+  const mediaRows = await db.query<Record<string, unknown>>(
+    `SELECT id, thumb_url, medium_url, large_url FROM media_items WHERE album_id IN (${albumPh})`,
+    albumIdList
+  );
+
+  for (const row of mediaRows) {
+    deleteMediaFiles({
+      thumbUrl: String(row.thumb_url || ''),
+      mediumUrl: String(row.medium_url || ''),
+      largeUrl: String(row.large_url || ''),
     });
   }
 
-  return hydrated;
+  const mediaIds = mediaRows.map((r) => Number(r.id)).filter((id) => Number.isInteger(id) && id > 0);
+  if (mediaIds.length > 0) {
+    const mediaPh = makePlaceholders(mediaIds.length);
+    await db.execute(
+      `UPDATE store_products SET media_item_id = NULL WHERE media_item_id IN (${mediaPh})`,
+      mediaIds
+    );
+    await db.execute(
+      `UPDATE hero_slides SET media_item_id = NULL WHERE media_item_id IN (${mediaPh})`,
+      mediaIds
+    );
+    await db.execute(
+      `DELETE FROM proofing_comments WHERE media_item_id IN (${mediaPh})`,
+      mediaIds
+    );
+    await db.execute(
+      `DELETE FROM proofing_selections WHERE media_item_id IN (${mediaPh})`,
+      mediaIds
+    );
+  }
+
+  // Clean up private_galleries referencing deleted albums
+  const pgRows = await db.query<{ id: number }>(
+    `SELECT id FROM private_galleries WHERE album_id IN (${albumPh})`,
+    albumIdList
+  );
+  const pgIds = pgRows.map((r) => Number(r.id)).filter((id) => Number.isInteger(id) && id > 0);
+  if (pgIds.length > 0) {
+    const pgPh = makePlaceholders(pgIds.length);
+    await db.execute(`DELETE FROM proofing_comments WHERE gallery_id IN (${pgPh})`, pgIds);
+    await db.execute(`DELETE FROM proofing_selections WHERE gallery_id IN (${pgPh})`, pgIds);
+    await db.execute(`DELETE FROM private_galleries WHERE id IN (${pgPh})`, pgIds);
+  }
+
+  // Detach cover references, remove media_items, remove child sub-albums first, then parent albums
+  await db.execute(`UPDATE albums SET cover_image_id = NULL WHERE id IN (${albumPh})`, albumIdList);
+  await db.execute(`DELETE FROM media_items WHERE album_id IN (${albumPh})`, albumIdList);
+  await db.execute(`DELETE FROM albums WHERE parent_album_id IN (${albumPh})`, albumIdList);
+  await db.execute(`DELETE FROM albums WHERE id IN (${albumPh})`, albumIdList);
+
+  return {
+    deletedAlbumIds: albumIdList,
+    deletedMediaCount: mediaIds.length,
+  };
 }
 
 export function registerPortfolioRoutes(app: Express, db: DbClient): void {
@@ -507,12 +670,14 @@ export function registerPortfolioRoutes(app: Express, db: DbClient): void {
     try {
       const categorySlug = sanitizeString(req.query.category, 140);
       const featuredOnly = req.query.featured === 'true' || req.query.featured === '1';
+      const includeSubAlbums = req.query.includeSubAlbums === 'true' || req.query.includeSubAlbums === '1';
       const typeParam = sanitizeString(req.query.type, 20);
       const typeFilter = typeParam === 'photo' || typeParam === 'film' ? typeParam : '';
 
       const albums = await fetchHydratedAlbums(db, {
         onlyPublished: true,
         featuredOnly,
+        topLevelOnly: !includeSubAlbums,
         categorySlug,
         typeFilter,
       });
@@ -521,6 +686,91 @@ export function registerPortfolioRoutes(app: Express, db: DbClient): void {
     } catch (err) {
       console.error('GET /api/albums error:', err);
       res.status(500).json({ error: 'Failed to load albums.' });
+    }
+  });
+
+  app.get('/api/albums/:slug/:subSlug', async (req, res) => {
+    try {
+      const parentSlug = sanitizeString(req.params.slug, 160);
+      const subSlug = sanitizeString(req.params.subSlug, 160);
+
+      const parentRow = await db.queryOne<Record<string, unknown>>(
+        'SELECT * FROM albums WHERE slug = ? AND is_published = 1 LIMIT 1',
+        [parentSlug]
+      );
+      if (!parentRow) {
+        res.status(404).json({ error: 'Story not found.' });
+        return;
+      }
+
+      const parentId = Number(parentRow.id);
+      const subRow = await db.queryOne<Record<string, unknown>>(
+        'SELECT * FROM albums WHERE parent_album_id = ? AND (slug = ? OR slug = ?) AND is_published = 1 LIMIT 1',
+        [parentId, subSlug, `${parentSlug}-${subSlug}`]
+      );
+      if (!subRow) {
+        res.status(404).json({ error: 'Sub-album not found.' });
+        return;
+      }
+
+      const subId = Number(subRow.id);
+      await db.execute('UPDATE albums SET view_count = view_count + 1 WHERE id = ?', [subId]);
+
+      const category = subRow.category_id
+        ? await db.queryOne<Record<string, unknown>>('SELECT * FROM categories WHERE id = ?', [
+            Number(subRow.category_id),
+          ])
+        : null;
+
+      const mediaRows = await db.query<Record<string, unknown>>(
+        'SELECT * FROM media_items WHERE album_id = ? ORDER BY sort_order ASC, id ASC',
+        [subId]
+      );
+      const mediaItems = mediaRows.map(mapMediaRow);
+      const coverId = subRow.cover_image_id ? Number(subRow.cover_image_id) : null;
+      const coverMedia = mediaItems.find((m) => m.id === coverId) || mediaItems[0] || null;
+
+      const parentAlbum = {
+        id: parentId,
+        title: String(parentRow.title),
+        titleBn: String(parentRow.title_bn || ''),
+        slug: String(parentRow.slug),
+        categoryName: category ? String(category.name) : 'Wedding',
+      };
+
+      res.json({
+        parentAlbum,
+        album: {
+          id: subId,
+          title: String(subRow.title),
+          titleBn: String(subRow.title_bn || ''),
+          slug: String(subRow.slug),
+          parentAlbumId: parentId,
+          parentAlbum,
+          subAlbums: [],
+          subAlbumCount: 0,
+          categoryId: subRow.category_id ? Number(subRow.category_id) : null,
+          categoryName: category ? String(category.name) : 'Wedding',
+          categorySlug: category ? String(category.slug) : '',
+          categoryType: category && category.type === 'film' ? 'film' : 'photo',
+          coverImageId: coverId,
+          coverThumbUrl: coverMedia?.thumbUrl || '',
+          coverMediumUrl: coverMedia?.mediumUrl || '',
+          coverLargeUrl: coverMedia?.largeUrl || '',
+          eventDate: String(subRow.event_date || ''),
+          location: String(subRow.location || ''),
+          description: String(subRow.description || ''),
+          isFeatured: Boolean(subRow.is_featured),
+          isPublished: Boolean(subRow.is_published),
+          sortOrder: Number(subRow.sort_order || 0),
+          viewCount: Number(subRow.view_count || 0) + 1,
+          mediaCount: mediaItems.length,
+          mediaItems,
+        },
+      });
+    } catch (err) {
+      console.error('GET /api/albums/:slug/:subSlug error:', err);
+      res.status(500).json({ error: 'Failed to load sub-album.' });
     }
   });
 
@@ -545,6 +795,18 @@ export function registerPortfolioRoutes(app: Express, db: DbClient): void {
           ])
         : null;
 
+      const parentAlbumId =
+        albumRow.parent_album_id !== null && albumRow.parent_album_id !== undefined
+          ? Number(albumRow.parent_album_id)
+          : null;
+
+      const parentRow = parentAlbumId
+        ? await db.queryOne<Record<string, unknown>>(
+            'SELECT id, title, title_bn, slug FROM albums WHERE id = ? LIMIT 1',
+            [parentAlbumId]
+          )
+        : null;
+
       const mediaRows = await db.query<Record<string, unknown>>(
         'SELECT * FROM media_items WHERE album_id = ? ORDER BY sort_order ASC, id ASC',
         [albumId]
@@ -553,26 +815,82 @@ export function registerPortfolioRoutes(app: Express, db: DbClient): void {
       const coverId = albumRow.cover_image_id ? Number(albumRow.cover_image_id) : null;
       const coverMedia = mediaItems.find((m) => m.id === coverId) || mediaItems[0] || null;
 
+      // Load published child sub-albums if any
+      const childRows = await db.query<Record<string, unknown>>(
+        'SELECT * FROM albums WHERE parent_album_id = ? AND is_published = 1 ORDER BY sort_order ASC, id ASC',
+        [albumId]
+      );
+      const subAlbums = [];
+      for (const child of childRows) {
+        const cid = Number(child.id);
+        const childMediaRows = await db.query<Record<string, unknown>>(
+          'SELECT * FROM media_items WHERE album_id = ? ORDER BY sort_order ASC, id ASC',
+          [cid]
+        );
+        const childMedia = childMediaRows.map(mapMediaRow);
+        const cCoverId = child.cover_image_id ? Number(child.cover_image_id) : null;
+        const cCover = childMedia.find((m) => m.id === cCoverId) || childMedia[0] || null;
+
+        subAlbums.push({
+          id: cid,
+          title: String(child.title),
+          titleBn: String(child.title_bn || ''),
+          slug: String(child.slug),
+          parentAlbumId: albumId,
+          categoryId: child.category_id ? Number(child.category_id) : null,
+          categoryName: category ? String(category.name) : 'Wedding',
+          categorySlug: category ? String(category.slug) : '',
+          categoryType: category && category.type === 'film' ? 'film' : 'photo',
+          coverImageId: cCoverId,
+          coverThumbUrl: cCover?.thumbUrl || '',
+          coverMediumUrl: cCover?.mediumUrl || '',
+          coverLargeUrl: cCover?.largeUrl || '',
+          eventDate: String(child.event_date || ''),
+          location: String(child.location || ''),
+          description: String(child.description || ''),
+          isFeatured: Boolean(child.is_featured),
+          isPublished: Boolean(child.is_published),
+          sortOrder: Number(child.sort_order || 0),
+          viewCount: Number(child.view_count || 0),
+          mediaCount: childMedia.length,
+          subAlbums: [],
+          subAlbumCount: 0,
+        });
+      }
+
       res.json({
         album: {
           id: albumId,
           title: String(albumRow.title),
           titleBn: String(albumRow.title_bn || ''),
           slug: String(albumRow.slug),
+          parentAlbumId,
+          parentAlbum: parentRow
+            ? {
+                id: Number(parentRow.id),
+                title: String(parentRow.title),
+                titleBn: String(parentRow.title_bn || ''),
+                slug: String(parentRow.slug),
+              }
+            : null,
+          subAlbums,
+          subAlbumCount: subAlbums.length,
           categoryId: albumRow.category_id ? Number(albumRow.category_id) : null,
           categoryName: category ? String(category.name) : 'Uncategorized',
           categorySlug: category ? String(category.slug) : '',
           categoryType: category && category.type === 'film' ? 'film' : 'photo',
           coverImageId: coverId,
-          coverThumbUrl: coverMedia?.thumbUrl || '',
-          coverMediumUrl: coverMedia?.mediumUrl || '',
-          coverLargeUrl: coverMedia?.largeUrl || '',
+          coverThumbUrl: coverMedia?.thumbUrl || subAlbums[0]?.coverThumbUrl || '',
+          coverMediumUrl: coverMedia?.mediumUrl || subAlbums[0]?.coverMediumUrl || '',
+          coverLargeUrl: coverMedia?.largeUrl || subAlbums[0]?.coverLargeUrl || '',
           eventDate: String(albumRow.event_date || ''),
           location: String(albumRow.location || ''),
           description: String(albumRow.description || ''),
           isFeatured: Boolean(albumRow.is_featured),
           isPublished: Boolean(albumRow.is_published),
+          sortOrder: Number(albumRow.sort_order || 0),
           viewCount: Number(albumRow.view_count || 0) + 1,
+          mediaCount: mediaItems.length,
           mediaItems,
         },
       });
@@ -584,7 +902,7 @@ export function registerPortfolioRoutes(app: Express, db: DbClient): void {
 
   app.get('/api/admin/albums', requireAuth, async (_req, res) => {
     try {
-      const albums = await fetchHydratedAlbums(db, { onlyPublished: false });
+      const albums = await fetchHydratedAlbums(db, { onlyPublished: false, topLevelOnly: false });
       res.json({ albums });
     } catch (err) {
       console.error('GET /api/admin/albums error:', err);
@@ -617,6 +935,10 @@ export function registerPortfolioRoutes(app: Express, db: DbClient): void {
           title: String(albumRow.title),
           titleBn: String(albumRow.title_bn || ''),
           slug: String(albumRow.slug),
+          parentAlbumId:
+            albumRow.parent_album_id !== null && albumRow.parent_album_id !== undefined
+              ? Number(albumRow.parent_album_id)
+              : null,
           categoryId: albumRow.category_id ? Number(albumRow.category_id) : null,
           coverImageId: albumRow.cover_image_id ? Number(albumRow.cover_image_id) : null,
           eventDate: String(albumRow.event_date || ''),
@@ -641,14 +963,25 @@ export function registerPortfolioRoutes(app: Express, db: DbClient): void {
       const titleBn = sanitizeString(req.body?.titleBn ?? req.body?.title_bn, 220);
       const rawSlug = sanitizeString(req.body?.slug, 160);
       const categoryRaw = req.body?.categoryId ?? req.body?.category_id;
-      const categoryId =
+      let categoryId =
         categoryRaw !== null && categoryRaw !== undefined && categoryRaw !== ''
           ? Number(categoryRaw)
           : null;
-      const eventDate = sanitizeString(req.body?.eventDate ?? req.body?.event_date, 80);
-      const location = sanitizeString(req.body?.location, 180);
+      const parentRaw = req.body?.parentAlbumId ?? req.body?.parent_album_id;
+      const parentAlbumId =
+        parentRaw !== null && parentRaw !== undefined && parentRaw !== ''
+          ? Number(parentRaw)
+          : null;
+
+      let eventDate = sanitizeString(req.body?.eventDate ?? req.body?.event_date, 80);
+      let location = sanitizeString(req.body?.location, 180);
       const description = sanitizeString(req.body?.description, 3000);
-      const isFeatured = req.body?.isFeatured || req.body?.is_featured ? 1 : 0;
+      const isFeatured =
+        parentAlbumId !== null
+          ? 0
+          : req.body?.isFeatured || req.body?.is_featured
+          ? 1
+          : 0;
       const isPublished =
         req.body?.isPublished === false || req.body?.is_published === 0 ? 0 : 1;
 
@@ -657,29 +990,75 @@ export function registerPortfolioRoutes(app: Express, db: DbClient): void {
         return;
       }
 
+      let parentRow: Record<string, unknown> | null = null;
+      if (parentAlbumId !== null) {
+        if (!Number.isInteger(parentAlbumId) || parentAlbumId <= 0) {
+          res.status(400).json({ error: 'Invalid parent story ID.' });
+          return;
+        }
+        parentRow = await db.queryOne<Record<string, unknown>>(
+          'SELECT id, slug, parent_album_id, category_id, event_date, location FROM albums WHERE id = ? LIMIT 1',
+          [parentAlbumId]
+        );
+        if (!parentRow) {
+          res.status(404).json({ error: 'Parent story not found.' });
+          return;
+        }
+        if (parentRow.parent_album_id !== null && parentRow.parent_album_id !== undefined) {
+          res.status(400).json({ error: 'Sub-albums can only be created under a top-level story.' });
+          return;
+        }
+        // Inherit parent category/date/location defaults if omitted
+        if (categoryId === null && parentRow.category_id) {
+          categoryId = Number(parentRow.category_id);
+        }
+        if (!eventDate && parentRow.event_date) {
+          eventDate = String(parentRow.event_date);
+        }
+        if (!location && parentRow.location) {
+          location = String(parentRow.location);
+        }
+      }
+
       let slug = slugify(rawSlug || title);
       const existing = await db.queryOne<{ id: number }>(
         'SELECT id FROM albums WHERE slug = ? LIMIT 1',
         [slug]
       );
       if (existing) {
-        slug = `${slug}-${Date.now().toString().slice(-4)}`;
+        if (parentRow) {
+          const prefixed = slugify(`${String(parentRow.slug)}-${slug}`);
+          const existingPrefixed = await db.queryOne<{ id: number }>(
+            'SELECT id FROM albums WHERE slug = ? LIMIT 1',
+            [prefixed]
+          );
+          slug = existingPrefixed ? `${prefixed}-${Date.now().toString().slice(-4)}` : prefixed;
+        } else {
+          slug = `${slug}-${Date.now().toString().slice(-4)}`;
+        }
       }
 
-      const maxRow = await db.queryOne<{ maxOrder: number }>(
-        'SELECT MAX(sort_order) as maxOrder FROM albums'
-      );
+      const maxRow =
+        parentAlbumId !== null
+          ? await db.queryOne<{ maxOrder: number }>(
+              'SELECT MAX(sort_order) as maxOrder FROM albums WHERE parent_album_id = ?',
+              [parentAlbumId]
+            )
+          : await db.queryOne<{ maxOrder: number }>(
+              'SELECT MAX(sort_order) as maxOrder FROM albums WHERE parent_album_id IS NULL'
+            );
       const nextSort = Number(maxRow?.maxOrder || 0) + 1;
 
       const result = await db.execute(
         `INSERT INTO albums
-          (title, title_bn, slug, category_id, cover_image_id, event_date, location, description, is_featured, is_published, sort_order, view_count)
-         VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, 0)`,
+          (title, title_bn, slug, category_id, parent_album_id, cover_image_id, event_date, location, description, is_featured, is_published, sort_order, view_count)
+         VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, 0)`,
         [
           title,
           titleBn,
           slug,
           categoryId,
+          parentAlbumId,
           eventDate,
           location,
           description,
@@ -689,7 +1068,7 @@ export function registerPortfolioRoutes(app: Express, db: DbClient): void {
         ]
       );
 
-      res.status(201).json({ id: Number(result.insertId), slug });
+      res.status(201).json({ id: Number(result.insertId), slug, parentAlbumId });
     } catch (err) {
       console.error('POST /api/admin/albums error:', err);
       res.status(500).json({ error: 'Failed to create album.' });
@@ -720,10 +1099,16 @@ export function registerPortfolioRoutes(app: Express, db: DbClient): void {
         req.body?.titleBn !== undefined || req.body?.title_bn !== undefined
           ? sanitizeString(req.body?.titleBn ?? req.body?.title_bn, 220)
           : String(existing.title_bn || '');
-      const slug =
-        req.body?.slug !== undefined
-          ? slugify(sanitizeString(req.body.slug, 160) || title)
-          : String(existing.slug);
+
+      let slug = String(existing.slug);
+      if (req.body?.slug !== undefined) {
+        const desiredSlug = slugify(sanitizeString(req.body.slug, 160) || title);
+        const collision = await db.queryOne<{ id: number }>(
+          'SELECT id FROM albums WHERE slug = ? AND id != ? LIMIT 1',
+          [desiredSlug, id]
+        );
+        slug = collision ? `${desiredSlug}-${Date.now().toString().slice(-4)}` : desiredSlug;
+      }
 
       let categoryId: number | null =
         existing.category_id !== null && existing.category_id !== undefined
@@ -732,6 +1117,43 @@ export function registerPortfolioRoutes(app: Express, db: DbClient): void {
       if (req.body?.categoryId !== undefined || req.body?.category_id !== undefined) {
         const rawCat = req.body?.categoryId ?? req.body?.category_id;
         categoryId = rawCat !== null && rawCat !== '' ? Number(rawCat) : null;
+      }
+
+      let parentAlbumId: number | null =
+        existing.parent_album_id !== null && existing.parent_album_id !== undefined
+          ? Number(existing.parent_album_id)
+          : null;
+      if (req.body?.parentAlbumId !== undefined || req.body?.parent_album_id !== undefined) {
+        const rawParent = req.body?.parentAlbumId ?? req.body?.parent_album_id;
+        if (rawParent === null || rawParent === '') {
+          parentAlbumId = null;
+        } else {
+          const parsedParent = Number(rawParent);
+          if (!Number.isInteger(parsedParent) || parsedParent <= 0 || parsedParent === id) {
+            res.status(400).json({ error: 'Invalid parent story selection.' });
+            return;
+          }
+          const parentCheck = await db.queryOne<{ id: number; parent_album_id: number | null }>(
+            'SELECT id, parent_album_id FROM albums WHERE id = ? LIMIT 1',
+            [parsedParent]
+          );
+          if (!parentCheck || parentCheck.parent_album_id !== null) {
+            res.status(400).json({ error: 'Parent must be an existing top-level story.' });
+            return;
+          }
+          // Ensure this album does not itself have child sub-albums if becoming a child
+          const hasChildren = await db.queryOne<{ id: number }>(
+            'SELECT id FROM albums WHERE parent_album_id = ? LIMIT 1',
+            [id]
+          );
+          if (hasChildren) {
+            res.status(400).json({
+              error: 'This story contains sub-albums and cannot be nested inside another story.',
+            });
+            return;
+          }
+          parentAlbumId = parsedParent;
+        }
       }
 
       const eventDate =
@@ -748,7 +1170,9 @@ export function registerPortfolioRoutes(app: Express, db: DbClient): void {
           : String(existing.description || '');
 
       const isFeatured =
-        req.body?.isFeatured !== undefined || req.body?.is_featured !== undefined
+        parentAlbumId !== null
+          ? 0
+          : req.body?.isFeatured !== undefined || req.body?.is_featured !== undefined
           ? req.body?.isFeatured || req.body?.is_featured
             ? 1
             : 0
@@ -762,13 +1186,14 @@ export function registerPortfolioRoutes(app: Express, db: DbClient): void {
 
       await db.execute(
         `UPDATE albums
-         SET title = ?, title_bn = ?, slug = ?, category_id = ?, event_date = ?, location = ?, description = ?, is_featured = ?, is_published = ?
+         SET title = ?, title_bn = ?, slug = ?, category_id = ?, parent_album_id = ?, event_date = ?, location = ?, description = ?, is_featured = ?, is_published = ?
          WHERE id = ?`,
         [
           title,
           titleBn,
           slug,
           categoryId,
+          parentAlbumId,
           eventDate,
           location,
           description,
@@ -778,7 +1203,7 @@ export function registerPortfolioRoutes(app: Express, db: DbClient): void {
         ]
       );
 
-      res.json({ ok: true, id });
+      res.json({ ok: true, id, slug, parentAlbumId });
     } catch (err) {
       console.error('PUT /api/admin/albums/:id error:', err);
       res.status(500).json({ error: 'Failed to update album.' });
@@ -802,19 +1227,94 @@ export function registerPortfolioRoutes(app: Express, db: DbClient): void {
     }
   });
 
-  app.delete('/api/admin/albums/:id', requireAuth, async (req, res) => {
+  app.post('/api/admin/albums/bulk-delete', requireAuth, async (req, res) => {
     try {
-      const id = Number(req.params.id);
-      if (!Number.isInteger(id) || id <= 0) {
+      const rawIds = Array.isArray(req.body?.ids) ? req.body.ids : [];
+      const ids = rawIds
+        .map((v: unknown) => Number(v))
+        .filter((v: number) => Number.isInteger(v) && v > 0);
+      if (ids.length === 0) {
+        res.status(400).json({ error: 'Please select at least one story or sub-album to delete.' });
+        return;
+      }
+
+      const result = await permanentlyDeleteAlbums(db, ids);
+      res.json({
+        ok: true,
+        deletedCount: result.deletedAlbumIds.length,
+        deletedAlbumIds: result.deletedAlbumIds,
+        deletedMediaCount: result.deletedMediaCount,
+      });
+    } catch (err) {
+      console.error('POST /api/admin/albums/bulk-delete error:', err);
+      res.status(500).json({ error: 'Failed to bulk-delete selected albums.' });
+    }
+  });
+
+  app.post(
+    '/api/admin/stories/clear-all-demo',
+    requireAuth,
+    requireRole('super_admin'),
+    async (_req, res) => {
+      try {
+        const allAlbums = await db.query<{ id: number }>('SELECT id FROM albums');
+        const allIds = allAlbums.map((a) => Number(a.id));
+        const result = await permanentlyDeleteAlbums(db, allIds);
+
+        // Also clear legacy Phase 1 stories table so nothing stale remains
+        await db.execute('DELETE FROM stories');
+
+        // Guarantee one-time seed flag stays locked so sample stories NEVER reappear on restart
+        const existingFlag = await db.queryOne<{ id: number }>(
+          'SELECT id FROM site_settings WHERE setting_key = ? LIMIT 1',
+          ['stories_seed_v2_done']
+        );
+        if (existingFlag) {
+          await db.execute(
+            'UPDATE site_settings SET setting_value = ? WHERE setting_key = ?',
+            ['1', 'stories_seed_v2_done']
+          );
+        } else {
+          await db.execute(
+            'INSERT INTO site_settings (setting_key, setting_value) VALUES (?, ?)',
+            ['stories_seed_v2_done', '1']
+          );
+        }
+
+        res.json({
+          ok: true,
+          deletedAlbums: result.deletedAlbumIds.length,
+          deletedMedia: result.deletedMediaCount,
+        });
+      } catch (err) {
+        console.error('POST /api/admin/stories/clear-all-demo error:', err);
+        res.status(500).json({ error: 'Failed to clear sample stories.' });
+      }
+    }
+  );
+
+  app.post('/api/admin/albums/:id/delete-all-photos', requireAuth, async (req, res) => {
+    try {
+      const albumId = Number(req.params.id);
+      if (!Number.isInteger(albumId) || albumId <= 0) {
         res.status(400).json({ error: 'Invalid album ID.' });
         return;
       }
 
-      // Clean up every uploaded file belonging to this album from disk
-      const mediaRows = await db.query<Record<string, unknown>>(
-        'SELECT thumb_url, medium_url, large_url FROM media_items WHERE album_id = ?',
-        [id]
+      const album = await db.queryOne<{ id: number }>(
+        'SELECT id FROM albums WHERE id = ? LIMIT 1',
+        [albumId]
       );
+      if (!album) {
+        res.status(404).json({ error: 'Album not found.' });
+        return;
+      }
+
+      const mediaRows = await db.query<Record<string, unknown>>(
+        'SELECT id, thumb_url, medium_url, large_url FROM media_items WHERE album_id = ?',
+        [albumId]
+      );
+
       for (const row of mediaRows) {
         deleteMediaFiles({
           thumbUrl: String(row.thumb_url || ''),
@@ -823,9 +1323,52 @@ export function registerPortfolioRoutes(app: Express, db: DbClient): void {
         });
       }
 
-      await db.execute('DELETE FROM media_items WHERE album_id = ?', [id]);
-      await db.execute('DELETE FROM albums WHERE id = ?', [id]);
-      res.json({ ok: true, id });
+      const mediaIds = mediaRows.map((r) => Number(r.id)).filter((id) => Number.isInteger(id) && id > 0);
+      if (mediaIds.length > 0) {
+        const mediaPh = makePlaceholders(mediaIds.length);
+        await db.execute(
+          `UPDATE store_products SET media_item_id = NULL WHERE media_item_id IN (${mediaPh})`,
+          mediaIds
+        );
+        await db.execute(
+          `UPDATE hero_slides SET media_item_id = NULL WHERE media_item_id IN (${mediaPh})`,
+          mediaIds
+        );
+        await db.execute(
+          `DELETE FROM proofing_comments WHERE media_item_id IN (${mediaPh})`,
+          mediaIds
+        );
+        await db.execute(
+          `DELETE FROM proofing_selections WHERE media_item_id IN (${mediaPh})`,
+          mediaIds
+        );
+      }
+
+      await db.execute('UPDATE albums SET cover_image_id = NULL WHERE id = ?', [albumId]);
+      await db.execute('DELETE FROM media_items WHERE album_id = ?', [albumId]);
+
+      res.json({ ok: true, albumId, deletedCount: mediaIds.length });
+    } catch (err) {
+      console.error('POST /api/admin/albums/:id/delete-all-photos error:', err);
+      res.status(500).json({ error: 'Failed to delete photos in album.' });
+    }
+  });
+
+  app.delete('/api/admin/albums/:id', requireAuth, async (req, res) => {
+    try {
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id) || id <= 0) {
+        res.status(400).json({ error: 'Invalid album ID.' });
+        return;
+      }
+
+      const result = await permanentlyDeleteAlbums(db, [id]);
+      res.json({
+        ok: true,
+        id,
+        deletedAlbumIds: result.deletedAlbumIds,
+        deletedMediaCount: result.deletedMediaCount,
+      });
     } catch (err) {
       console.error('DELETE /api/admin/albums/:id error:', err);
       res.status(500).json({ error: 'Failed to delete album.' });
@@ -1095,6 +1638,83 @@ export function registerPortfolioRoutes(app: Express, db: DbClient): void {
     }
   });
 
+  app.post('/api/admin/media/bulk-delete', requireAuth, async (req, res) => {
+    try {
+      const rawIds = Array.isArray(req.body?.ids) ? req.body.ids : [];
+      const ids = Array.from(
+        new Set(
+          rawIds
+            .map((v: unknown) => Number(v))
+            .filter((v: number) => Number.isInteger(v) && v > 0)
+        )
+      ) as number[];
+
+      if (ids.length === 0) {
+        res.status(400).json({ error: 'Please select at least one photo to delete.' });
+        return;
+      }
+
+      const ph = makePlaceholders(ids.length);
+      const rows = await db.query<Record<string, unknown>>(
+        `SELECT id, album_id, thumb_url, medium_url, large_url FROM media_items WHERE id IN (${ph})`,
+        ids
+      );
+
+      const affectedAlbumIds = new Set<number>();
+      for (const row of rows) {
+        if (row.album_id !== null && row.album_id !== undefined) {
+          affectedAlbumIds.add(Number(row.album_id));
+        }
+        deleteMediaFiles({
+          thumbUrl: String(row.thumb_url || ''),
+          mediumUrl: String(row.medium_url || ''),
+          largeUrl: String(row.large_url || ''),
+        });
+      }
+
+      await db.execute(
+        `UPDATE albums SET cover_image_id = NULL WHERE cover_image_id IN (${ph})`,
+        ids
+      );
+      await db.execute(
+        `UPDATE store_products SET media_item_id = NULL WHERE media_item_id IN (${ph})`,
+        ids
+      );
+      await db.execute(
+        `UPDATE hero_slides SET media_item_id = NULL WHERE media_item_id IN (${ph})`,
+        ids
+      );
+      await db.execute(`DELETE FROM proofing_comments WHERE media_item_id IN (${ph})`, ids);
+      await db.execute(`DELETE FROM proofing_selections WHERE media_item_id IN (${ph})`, ids);
+      await db.execute(`DELETE FROM media_items WHERE id IN (${ph})`, ids);
+
+      // Promote next remaining photo to cover if an album's cover was cleared
+      for (const albumId of affectedAlbumIds) {
+        const album = await db.queryOne<{ cover_image_id: number | null }>(
+          'SELECT cover_image_id FROM albums WHERE id = ?',
+          [albumId]
+        );
+        if (album && !album.cover_image_id) {
+          const nextPhoto = await db.queryOne<{ id: number }>(
+            'SELECT id FROM media_items WHERE album_id = ? ORDER BY sort_order ASC, id ASC LIMIT 1',
+            [albumId]
+          );
+          if (nextPhoto) {
+            await db.execute('UPDATE albums SET cover_image_id = ? WHERE id = ?', [
+              Number(nextPhoto.id),
+              albumId,
+            ]);
+          }
+        }
+      }
+
+      res.json({ ok: true, deletedCount: rows.length, deletedIds: ids });
+    } catch (err) {
+      console.error('POST /api/admin/media/bulk-delete error:', err);
+      res.status(500).json({ error: 'Failed to delete selected photos.' });
+    }
+  });
+
   app.delete('/api/admin/media/:id', requireAuth, async (req, res) => {
     try {
       const id = Number(req.params.id);
@@ -1119,6 +1739,10 @@ export function registerPortfolioRoutes(app: Express, db: DbClient): void {
 
       const albumId = existing.album_id ? Number(existing.album_id) : null;
       await db.execute('UPDATE albums SET cover_image_id = NULL WHERE cover_image_id = ?', [id]);
+      await db.execute('UPDATE store_products SET media_item_id = NULL WHERE media_item_id = ?', [id]);
+      await db.execute('UPDATE hero_slides SET media_item_id = NULL WHERE media_item_id = ?', [id]);
+      await db.execute('DELETE FROM proofing_comments WHERE media_item_id = ?', [id]);
+      await db.execute('DELETE FROM proofing_selections WHERE media_item_id = ?', [id]);
       await db.execute('DELETE FROM media_items WHERE id = ?', [id]);
 
       // Promote next remaining photo to cover if cover was cleared

@@ -39,11 +39,23 @@ export interface CmsMediaItem {
   createdAt?: string;
 }
 
+export interface CmsAlbumSummaryRef {
+  id: number;
+  title: string;
+  titleBn?: string;
+  slug: string;
+  categoryName?: string;
+}
+
 export interface CmsAlbum {
   id: number;
   title: string;
   titleBn: string;
   slug: string;
+  parentAlbumId: number | null;
+  parentAlbum?: CmsAlbumSummaryRef | null;
+  subAlbums?: CmsAlbum[];
+  subAlbumCount?: number;
   categoryId: number | null;
   categoryName: string;
   categoryNameBn?: string;
@@ -514,4 +526,22 @@ export interface OrphanScanResult {
   reclaimedBytes: number;
   orphans: Array<{ relativePath: string; sizeBytes: number }>;
 }
+
+export type TeamGroupType = 'founder' | 'member';
+
+export interface TeamMemberRecord {
+  id: number;
+  name: string;
+  role: string;
+  groupType: TeamGroupType;
+  photoUrl: string | null;
+  facebookUrl: string | null;
+  instagramUrl: string | null;
+  bio: string;
+  sortOrder: number;
+  isActive: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
 

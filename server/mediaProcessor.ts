@@ -24,10 +24,12 @@ export interface ProcessedImageResult {
 export const UPLOADS_ROOT = path.resolve(process.cwd(), 'uploads');
 export const MEDIA_DIR = path.join(UPLOADS_ROOT, 'media');
 export const WATERMARK_DIR = path.join(UPLOADS_ROOT, 'watermarks');
+export const TEAM_DIR = path.join(UPLOADS_ROOT, 'team');
 
 export function ensureUploadDirs(): void {
   fs.mkdirSync(MEDIA_DIR, { recursive: true });
   fs.mkdirSync(WATERMARK_DIR, { recursive: true });
+  fs.mkdirSync(TEAM_DIR, { recursive: true });
 }
 
 const ALLOWED_EXTENSIONS: Record<string, string> = {
@@ -284,6 +286,71 @@ export async function saveWatermarkLogo(buffer: Buffer, mimeType: string): Promi
     const filename = `${fileId}${ext}`;
     fs.writeFileSync(path.join(WATERMARK_DIR, filename), buffer);
     return `/uploads/watermarks/${filename}`;
+  }
+}
+
+function hasValidImageSignature(buffer: Buffer): boolean {
+  if (!buffer || buffer.length < 12) return false;
+  // JPEG: FF D8 FF
+  if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return true;
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (
+    buffer[0] === 0x89 &&
+    buffer[1] === 0x50 &&
+    buffer[2] === 0x4e &&
+    buffer[3] === 0x47
+  ) {
+    return true;
+  }
+  // WebP: RIFF....WEBP
+  if (
+    buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    buffer.subarray(8, 12).toString('ascii') === 'WEBP'
+  ) {
+    return true;
+  }
+  // AVIF/HEIF: ....ftyp
+  if (buffer.subarray(4, 8).toString('ascii') === 'ftyp') return true;
+  return false;
+}
+
+export async function processTeamPortrait(buffer: Buffer, mimeType: string): Promise<string> {
+  if (!isAllowedImageMime(mimeType) || !hasValidImageSignature(buffer)) {
+    throw new Error('Unsupported or invalid image file. Please upload a valid JPEG, PNG, WebP, or AVIF photo.');
+  }
+  ensureUploadDirs();
+  const fileId = `team-${Date.now()}-${crypto.randomBytes(6).toString('hex')}`;
+
+  try {
+    const sharpModule = await import('sharp');
+    const sharp = sharpModule.default;
+    const meta = await sharp(buffer).metadata();
+    if (!meta.width || !meta.height) {
+      throw new Error('Could not decode uploaded image.');
+    }
+
+    const filename = `${fileId}.webp`;
+    await sharp(buffer)
+      .rotate()
+      .resize({
+        width: 640,
+        height: 640,
+        fit: 'cover',
+        position: 'top',
+      })
+      .webp({ quality: 86 })
+      .toFile(path.join(TEAM_DIR, filename));
+
+    return `/uploads/team/${filename}`;
+  } catch (err) {
+    if (err instanceof Error && err.message.includes('Could not decode')) {
+      throw err;
+    }
+    console.warn('[MediaProcessor] sharp unavailable for team portrait, storing verified raw image:', err);
+    const ext = ALLOWED_EXTENSIONS[mimeType.toLowerCase()] || '.jpg';
+    const filename = `${fileId}${ext}`;
+    fs.writeFileSync(path.join(TEAM_DIR, filename), buffer);
+    return `/uploads/team/${filename}`;
   }
 }
 

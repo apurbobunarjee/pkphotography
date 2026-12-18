@@ -1353,7 +1353,7 @@ export function registerSeoAndAdminRoutes(app: Express, db: DbClient): void {
         }
       };
 
-      const [media, slides, wm, posts, products, settings] = await Promise.all([
+      const [media, slides, wm, posts, products, settings, teamPhotos] = await Promise.all([
         db.query<{ thumb_url: string; medium_url: string; large_url: string }>(
           'SELECT thumb_url, medium_url, large_url FROM media_items'
         ),
@@ -1365,6 +1365,9 @@ export function registerSeoAndAdminRoutes(app: Express, db: DbClient): void {
         db.query<{ image_url: string }>('SELECT image_url FROM store_products'),
         db.query<{ setting_value: string }>(
           "SELECT setting_value FROM site_settings WHERE setting_key IN ('logo_url', 'favicon_url')"
+        ),
+        db.query<{ photo_url: string | null }>(
+          'SELECT photo_url FROM team_members WHERE photo_url IS NOT NULL'
         ),
       ]);
 
@@ -1383,6 +1386,7 @@ export function registerSeoAndAdminRoutes(app: Express, db: DbClient): void {
       }
       for (const sp of products) addRef(sp.image_url);
       for (const st of settings) addRef(st.setting_value);
+      for (const tm of teamPhotos) addRef(tm.photo_url);
 
       const allFiles = walkUploadsFiles(UPLOADS_ROOT);
       const orphans: Array<{ relativePath: string; sizeBytes: number }> = [];

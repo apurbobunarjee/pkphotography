@@ -12,6 +12,7 @@ import { registerPortfolioRoutes } from './server/portfolioRoutes.ts';
 import { registerProofingRoutes } from './server/proofingRoutes.ts';
 import { createRedirectMiddleware, registerSeoAndAdminRoutes } from './server/seoAdminRoutes.ts';
 import { registerStoreRoutes } from './server/storeRoutes.ts';
+import { registerTeamRoutes } from './server/teamRoutes.ts';
 
 const PORT = Number(process.env.PORT || 3000);
 const IS_PROD = process.env.NODE_ENV === 'production';
@@ -80,6 +81,7 @@ async function startServer() {
     '/api/admin/blog',
     '/api/admin/seo',
     '/api/admin/redirects',
+    '/api/admin/team-members',
   ];
 
   app.use('/api/admin', requireAuth, (req: AuthenticatedRequest, res, next) => {
@@ -109,6 +111,7 @@ async function startServer() {
   registerBookingRoutes(app, db);
   registerStoreRoutes(app, db);
   registerSeoAndAdminRoutes(app, db);
+  registerTeamRoutes(app, db);
 
   // Health check
   app.get('/api/health', (_req, res) => {

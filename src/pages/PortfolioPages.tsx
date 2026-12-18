@@ -275,7 +275,6 @@ export function ServicesPage() {
 export function StoriesPage() {
   const [albums, setAlbums] = useState<CmsAlbum[]>([]);
   const [loading, setLoading] = useState(true);
-  const [selectedSlug, setSelectedSlug] = useState<string | null>(null);
   const { setPageSeoOverride } = useSiteSettings();
 
   useEffect(() => {
@@ -301,22 +300,19 @@ export function StoriesPage() {
   useEffect(() => {
     if (albums.length === 0) return;
     const origin = window.location.origin;
-    const activeAlbum = selectedSlug ? albums.find((a) => a.slug === selectedSlug) : null;
-    const galleryImages = (activeAlbum ? [activeAlbum] : albums.slice(0, 12))
+    const galleryImages = albums
+      .slice(0, 12)
       .map((a) => a.coverMediumUrl || a.coverThumbUrl)
       .filter(Boolean)
       .map((u) => (u.startsWith('http') ? u : `${origin}${u.startsWith('/') ? u : `/${u}`}`));
 
     setPageSeoOverride({
-      title: activeAlbum ? `${activeAlbum.title} | Stories — PK Photography` : undefined,
-      description: activeAlbum?.description || undefined,
       ogImageUrl: galleryImages[0],
       jsonLd: {
         '@context': 'https://schema.org',
         '@type': 'ImageGallery',
-        name: activeAlbum ? activeAlbum.title : 'PK Photography Wedding Stories & Archive',
+        name: 'PK Photography Wedding Stories & Archive',
         description:
-          activeAlbum?.description ||
           'Wedding photography and cinematography gallery across Sreemangal, Sylhet, and Bangladesh.',
         url: `${origin}/stories`,
         image: galleryImages,
@@ -327,7 +323,7 @@ export function StoriesPage() {
       },
     });
     return () => setPageSeoOverride(null);
-  }, [albums, selectedSlug, setPageSeoOverride]);
+  }, [albums, setPageSeoOverride]);
 
   return (
     <div className="bg-white">
@@ -362,6 +358,10 @@ export function StoriesPage() {
                 <div key={i} className="aspect-[4/3] bg-[#F6F6F3] animate-pulse" />
               ))}
             </div>
+          ) : albums.length === 0 ? (
+            <div className="py-16 text-center bg-[#F6F6F3] border border-[#E3E3DD] text-sm text-[#5F5F5A]">
+              No stories published yet.
+            </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-8 lg:gap-10">
               {albums.map((album) => (
@@ -369,9 +369,8 @@ export function StoriesPage() {
                   key={album.id}
                   className="group bg-white border border-[#E3E3DD] overflow-hidden flex flex-col"
                 >
-                  <button
-                    type="button"
-                    onClick={() => setSelectedSlug(album.slug)}
+                  <Link
+                    to={`/story/${album.slug}`}
                     className="text-left flex flex-col flex-1 cursor-pointer"
                   >
                     <div className="relative aspect-[4/3] bg-[#141414] overflow-hidden">
@@ -385,6 +384,12 @@ export function StoriesPage() {
                     <div className="p-6 space-y-2">
                       <div className="flex flex-wrap items-center gap-2 text-xs text-[#5F5F5A]">
                         <span className="text-[#A97A1D] font-medium">{album.categoryName}</span>
+                        {album.subAlbums && album.subAlbums.length > 0 && (
+                          <>
+                            <span>·</span>
+                            <span>{album.subAlbums.length} sub-albums</span>
+                          </>
+                        )}
                         {album.location && (
                           <>
                             <span>·</span>
@@ -408,7 +413,7 @@ export function StoriesPage() {
                         {album.description}
                       </p>
                     </div>
-                  </button>
+                  </Link>
                 </article>
               ))}
             </div>
@@ -428,8 +433,6 @@ export function StoriesPage() {
           </div>
         </div>
       </section>
-
-      <AlbumLightboxModal albumSlug={selectedSlug} onClose={() => setSelectedSlug(null)} />
     </div>
   );
 }

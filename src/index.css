@@ -1178,9 +1178,22 @@ section.page-sec {
   margin: 34px auto 0;
 }
 
+.team-grid .person img {
+  width: 164px;
+  height: 164px;
+  margin-bottom: 14px;
+}
+
 @media (max-width: 860px) {
   .team-grid {
     grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 520px) {
+  .team-grid .person img {
+    width: 132px;
+    height: 132px;
   }
 }
 

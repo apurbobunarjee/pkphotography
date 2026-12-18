@@ -2,99 +2,157 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { PhotoLightbox, type LightboxPhoto } from '../components/PhotoLightbox';
 import { ResilientImage } from '../components/ResilientImage';
-import { FEATURED_STORIES_SPEC } from '../data/brand';
-import type { CmsAlbum } from '../types/cms';
+import type { CmsAlbum, CmsAlbumSummaryRef } from '../types/cms';
 
 export function StoryDetailPage() {
   const { slug = '', subSlug = '' } = useParams<{ slug: string; subSlug?: string }>();
-  const [cmsAlbum, setCmsAlbum] = useState<CmsAlbum | null>(null);
-  const [loadingCms, setLoadingCms] = useState(false);
+  const [album, setAlbum] = useState<CmsAlbum | null>(null);
+  const [parentAlbum, setParentAlbum] = useState<CmsAlbumSummaryRef | null>(null);
+  const [featuredList, setFeaturedList] = useState<CmsAlbum[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [notFound, setNotFound] = useState(false);
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
 
-  const specIndex = useMemo(
-    () => FEATURED_STORIES_SPEC.findIndex((s) => s.id === slug),
-    [slug]
-  );
-  const specStory = specIndex >= 0 ? FEATURED_STORIES_SPEC[specIndex] : null;
-
-  // Map official slug to seeded CMS slug variant when querying live uploaded photos
-  const cmsQuerySlug = useMemo(() => {
-    if (slug === 'gitesh-purnima-full-story') return 'gitesh-and-purnima-full-story';
-    if (slug === 'shawon-jui') return 'shawon-and-jui-full-story';
-    if (slug === 'pritom-mukta') return 'pritom-and-mukta-full-story';
-    return slug;
-  }, [slug]);
-
+  // Load live featured stories for Prev / Next navigation
   useEffect(() => {
     let active = true;
-    setLoadingCms(true);
-    setLightboxIdx(null);
-
-    fetch(`/api/albums/${encodeURIComponent(cmsQuerySlug)}`)
+    fetch('/api/albums?featured=true')
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (!active) return;
-        setCmsAlbum(data?.album || null);
+        if (active && Array.isArray(data?.albums)) {
+          setFeaturedList(data.albums as CmsAlbum[]);
+        }
       })
       .catch(() => {
-        if (active) setCmsAlbum(null);
+        if (active) setFeaturedList([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Load current story or nested sub-album 100% from live DB API
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setNotFound(false);
+    setAlbum(null);
+    setParentAlbum(null);
+    setLightboxIdx(null);
+
+    const endpoint = subSlug
+      ? `/api/albums/${encodeURIComponent(slug)}/${encodeURIComponent(subSlug)}`
+      : `/api/albums/${encodeURIComponent(slug)}`;
+
+    fetch(endpoint)
+      .then(async (res) => {
+        if (!res.ok) return null;
+        return res.json();
+      })
+      .then((data) => {
+        if (!active) return;
+        if (!data?.album) {
+          setNotFound(true);
+          return;
+        }
+        setAlbum(data.album as CmsAlbum);
+        setParentAlbum((data.parentAlbum || data.album.parentAlbum || null) as CmsAlbumSummaryRef | null);
+      })
+      .catch(() => {
+        if (active) setNotFound(true);
       })
       .finally(() => {
-        if (active) setLoadingCms(false);
+        if (active) setLoading(false);
       });
 
     return () => {
       active = false;
     };
-  }, [cmsQuerySlug]);
+  }, [slug, subSlug]);
 
-  // Prev / Next navigation across Featured Stories
-  const currentNavIdx = specIndex >= 0 ? specIndex : 0;
-  const prevStory =
-    FEATURED_STORIES_SPEC[
-      (currentNavIdx - 1 + FEATURED_STORIES_SPEC.length) % FEATURED_STORIES_SPEC.length
-    ];
-  const nextStory =
-    FEATURED_STORIES_SPEC[(currentNavIdx + 1) % FEATURED_STORIES_SPEC.length];
+  // Prev / Next navigation across live DB featured stories
+  const { prevStory, nextStory } = useMemo(() => {
+    if (featuredList.length < 2) {
+      return { prevStory: null, nextStory: null };
+    }
+    const targetSlug = parentAlbum?.slug || slug;
+    const currentIdx = featuredList.findIndex((s) => s.slug === targetSlug);
+    const safeIdx = currentIdx >= 0 ? currentIdx : 0;
+    return {
+      prevStory: featuredList[(safeIdx - 1 + featuredList.length) % featuredList.length],
+      nextStory: featuredList[(safeIdx + 1) % featuredList.length],
+    };
+  }, [featuredList, parentAlbum, slug]);
 
-  const activeSubAlbum = useMemo(() => {
-    if (!specStory?.subAlbums || !subSlug) return null;
-    return specStory.subAlbums.find((sub) => sub.id === subSlug) || null;
-  }, [specStory, subSlug]);
-
-  // Merge live CMS photos with bundled fallback photos cleanly
-  const cmsPhotoItems = useMemo<LightboxPhoto[]>(() => {
-    if (!cmsAlbum?.mediaItems?.length) return [];
-    return cmsAlbum.mediaItems
+  const photos = useMemo<LightboxPhoto[]>(() => {
+    if (!album?.mediaItems?.length) return [];
+    return album.mediaItems
       .filter((item) => item.type !== 'video')
       .map((item) => ({
-        src: item.largeUrl || item.mediumUrl,
+        src: item.largeUrl || item.mediumUrl || item.thumbUrl,
         thumb: item.thumbUrl || item.mediumUrl,
-        alt: item.altText || item.title || `${cmsAlbum.title} — by PK Photography`,
+        alt: item.altText || item.title || `${album.title} — by PK Photography`,
       }));
-  }, [cmsAlbum]);
+  }, [album]);
 
-  // Case 1: Sub-album view (e.g. /story/purnima-full-story/wedding-story)
-  if (specStory && activeSubAlbum) {
-    const photos: LightboxPhoto[] =
-      activeSubAlbum.photos.length > 0
-        ? activeSubAlbum.photos.map((p) => ({ src: p.src, alt: p.alt }))
-        : cmsPhotoItems;
+  // Loading state
+  if (loading) {
+    return (
+      <div className="pk-page-animate">
+        <div className="story-banner">
+          <p className="sb-cat">Wedding Album</p>
+          <h1>Loading Story…</h1>
+          <p className="sb-couple">Photographed by PK Photography</p>
+        </div>
+        <p className="album-empty">Loading photographs…</p>
+      </div>
+    );
+  }
+
+  // Not found state (deleted or unpublished story/sub-album)
+  if (notFound || !album) {
+    return (
+      <div className="pk-page-animate">
+        <div className="story-banner">
+          <p className="sb-cat">PK Photography</p>
+          <h1>{subSlug ? 'Sub-Album Not Found' : 'Story Not Found'}</h1>
+          <p className="sb-couple">This story or album is no longer available.</p>
+        </div>
+        <p className="album-back">
+          {subSlug ? (
+            <Link to={`/story/${slug}`}>← Back to Story</Link>
+          ) : (
+            <Link to="/#featured">← Featured Stories</Link>
+          )}
+        </p>
+        <div className="story-book">
+          <Link className="btn-outline" to="/">
+            Return Home
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  // Case 1: Sub-album view (e.g. /story/purnima-full-story/alta)
+  if (subSlug || album.parentAlbumId !== null) {
+    const parentTitle = parentAlbum?.title || 'Story';
+    const parentRoute = parentAlbum ? `/story/${parentAlbum.slug}` : '/#featured';
 
     return (
       <div className="pk-page-animate">
         <div className="story-banner">
-          <p className="sb-cat">{specStory.en}</p>
-          <h1>{activeSubAlbum.name}</h1>
+          <p className="sb-cat">{parentTitle}</p>
+          <h1>{album.title}</h1>
           <p className="sb-couple">
             {photos.length > 0
-              ? `${photos.length} photos · Photographed by PK Photography`
-              : 'Photos coming soon'}
+              ? `${photos.length} ${photos.length === 1 ? 'photo' : 'photos'} · Photographed by PK Photography`
+              : 'No photos in this album yet'}
           </p>
         </div>
 
         <p className="album-back">
-          <Link to={`/story/${specStory.id}`}>← {specStory.en}</Link>
+          <Link to={parentRoute}>← {parentTitle}</Link>
         </p>
 
         {photos.length > 0 ? (
@@ -108,22 +166,22 @@ export function StoryDetailPage() {
                     aria-label={`View photo ${idx + 1} of ${photos.length} full screen`}
                     onClick={() => setLightboxIdx(idx)}
                   >
-                    <ResilientImage src={photo.src} alt={photo.alt} loading="lazy" />
+                    <ResilientImage src={photo.thumb || photo.src} alt={photo.alt} loading="lazy" />
                   </button>
                 </figure>
               ))}
             </div>
           </>
         ) : (
-          <p className="album-empty">
-            The {activeSubAlbum.name} photos will be added here soon.
-          </p>
+          <p className="album-empty">No photos in this album yet.</p>
         )}
 
-        <nav className="story-nav" aria-label="More stories">
-          <Link to={`/story/${prevStory.id}`}>← {prevStory.en}</Link>
-          <Link to={`/story/${nextStory.id}`}>{nextStory.en} →</Link>
-        </nav>
+        {prevStory && nextStory && (
+          <nav className="story-nav" aria-label="More stories">
+            <Link to={`/story/${prevStory.slug}`}>← {prevStory.title}</Link>
+            <Link to={`/story/${nextStory.slug}`}>{nextStory.title} →</Link>
+          </nav>
+        )}
 
         <div className="story-book">
           <Link className="btn-outline" to="/book">
@@ -141,15 +199,16 @@ export function StoryDetailPage() {
     );
   }
 
-  // Case 2: Grouped story landing page (sub-album cards)
-  if (specStory && specStory.group && specStory.subAlbums?.length) {
+  // Case 2: Grouped story landing page with live DB sub-albums (e.g. Purnima Full Story -> Wedding Story, Alta)
+  const liveSubAlbums = album.subAlbums || [];
+  if (liveSubAlbums.length > 0) {
     return (
       <div className="pk-page-animate">
         <div className="story-banner">
-          <p className="sb-cat">{specStory.cat} Album</p>
-          <h1>{specStory.en}</h1>
+          <p className="sb-cat">{album.categoryName || 'Wedding'} Album</p>
+          <h1>{album.title}</h1>
           <p className="sb-couple">
-            {specStory.subAlbums.map((sub) => sub.name).join(' · ')}
+            {liveSubAlbums.map((sub) => sub.title).join(' · ')}
           </p>
         </div>
 
@@ -158,36 +217,40 @@ export function StoryDetailPage() {
         </p>
 
         <div className="story-photos subalbums">
-          {specStory.subAlbums.map((sub) => (
-            <figure className="story-card" key={sub.id}>
-              <Link className="ph" to={`/story/${specStory.id}/${sub.id}`}>
-                {sub.cover ? (
-                  <ResilientImage
-                    src={sub.cover}
-                    alt={sub.coverAlt}
-                    loading="lazy"
-                    style={sub.coverPos ? { objectPosition: sub.coverPos } : undefined}
-                  />
-                ) : (
-                  <span className="empty-cover">
-                    <span className="ec-name">{sub.name}</span>
-                    <span className="ec-soon">Coming Soon</span>
-                  </span>
-                )}
-              </Link>
-              <figcaption>
-                <Link className="st-title" to={`/story/${specStory.id}/${sub.id}`}>
-                  {sub.name}
+          {liveSubAlbums.map((sub) => {
+            const subCover = sub.coverLargeUrl || sub.coverMediumUrl || sub.coverThumbUrl;
+            return (
+              <figure className="story-card" key={sub.id}>
+                <Link className="ph" to={`/story/${album.slug}/${sub.slug}`}>
+                  {subCover ? (
+                    <ResilientImage
+                      src={subCover}
+                      alt={`${album.title} — ${sub.title} by PK Photography`}
+                      loading="lazy"
+                    />
+                  ) : (
+                    <span className="empty-cover">
+                      <span className="ec-name">{sub.title}</span>
+                      <span className="ec-soon">Coming Soon</span>
+                    </span>
+                  )}
                 </Link>
-              </figcaption>
-            </figure>
-          ))}
+                <figcaption>
+                  <Link className="st-title" to={`/story/${album.slug}/${sub.slug}`}>
+                    {sub.title}
+                  </Link>
+                </figcaption>
+              </figure>
+            );
+          })}
         </div>
 
-        <nav className="story-nav" aria-label="More stories">
-          <Link to={`/story/${prevStory.id}`}>← {prevStory.en}</Link>
-          <Link to={`/story/${nextStory.id}`}>{nextStory.en} →</Link>
-        </nav>
+        {prevStory && nextStory && (
+          <nav className="story-nav" aria-label="More stories">
+            <Link to={`/story/${prevStory.slug}`}>← {prevStory.title}</Link>
+            <Link to={`/story/${nextStory.slug}`}>{nextStory.title} →</Link>
+          </nav>
+        )}
 
         <div className="story-book">
           <Link className="btn-outline" to="/book">
@@ -198,26 +261,16 @@ export function StoryDetailPage() {
     );
   }
 
-  // Case 3: Direct album story (e.g. shawon-jui, pritom-mukta, or custom CMS album created in Admin)
-  const directTitle = specStory?.en || cmsAlbum?.title || 'Wedding Story';
-  const directCat = specStory
-    ? `${specStory.cat} Album`
-    : `${cmsAlbum?.categoryName || 'Wedding'} Album`;
-
-  const directPhotos: LightboxPhoto[] =
-    cmsPhotoItems.length > 0
-      ? cmsPhotoItems
-      : specStory?.photos.map((p) => ({ src: p.src, alt: p.alt })) || [];
-
+  // Case 3: Direct album story (no sub-albums — e.g. Shawon & jui full story, Pritom & Mukta Full Story, or any custom story)
   return (
     <div className="pk-page-animate">
       <div className="story-banner">
-        <p className="sb-cat">{directCat}</p>
-        <h1>{directTitle}</h1>
+        <p className="sb-cat">{album.categoryName || 'Wedding'} Album</p>
+        <h1>{album.title}</h1>
         <p className="sb-couple">
-          {loadingCms && directPhotos.length === 0
-            ? 'Loading photographs…'
-            : `${directPhotos.length} photos · Photographed by PK Photography`}
+          {photos.length > 0
+            ? `${photos.length} ${photos.length === 1 ? 'photo' : 'photos'} · Photographed by PK Photography`
+            : 'No photos in this album yet'}
         </p>
       </div>
 
@@ -225,33 +278,33 @@ export function StoryDetailPage() {
         <Link to="/#featured">← Featured Stories</Link>
       </p>
 
-      {directPhotos.length > 0 ? (
+      {photos.length > 0 ? (
         <>
           <p className="album-hint">Tap any photo to view it full screen.</p>
           <div className="story-photos album">
-            {directPhotos.map((photo, idx) => (
+            {photos.map((photo, idx) => (
               <figure key={`${photo.src}-${idx}`}>
                 <button
                   type="button"
-                  aria-label={`View photo ${idx + 1} of ${directPhotos.length} full screen`}
+                  aria-label={`View photo ${idx + 1} of ${photos.length} full screen`}
                   onClick={() => setLightboxIdx(idx)}
                 >
-                  <ResilientImage src={photo.src} alt={photo.alt} loading="lazy" />
+                  <ResilientImage src={photo.thumb || photo.src} alt={photo.alt} loading="lazy" />
                 </button>
               </figure>
             ))}
           </div>
         </>
       ) : (
-        <p className="album-empty">
-          {loadingCms ? 'Loading album…' : 'Photos for this story will be added here soon.'}
-        </p>
+        <p className="album-empty">No photos in this album yet.</p>
       )}
 
-      <nav className="story-nav" aria-label="More stories">
-        <Link to={`/story/${prevStory.id}`}>← {prevStory.en}</Link>
-        <Link to={`/story/${nextStory.id}`}>{nextStory.en} →</Link>
-      </nav>
+      {prevStory && nextStory && (
+        <nav className="story-nav" aria-label="More stories">
+          <Link to={`/story/${prevStory.slug}`}>← {prevStory.title}</Link>
+          <Link to={`/story/${nextStory.slug}`}>{nextStory.title} →</Link>
+        </nav>
+      )}
 
       <div className="story-book">
         <Link className="btn-outline" to="/book">
@@ -260,7 +313,7 @@ export function StoryDetailPage() {
       </div>
 
       <PhotoLightbox
-        photos={directPhotos}
+        photos={photos}
         currentIndex={lightboxIdx}
         onChangeIndex={setLightboxIdx}
         onClose={() => setLightboxIdx(null)}
