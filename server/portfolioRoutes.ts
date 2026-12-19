@@ -1826,16 +1826,10 @@ export function registerPortfolioRoutes(app: Express, db: DbClient): void {
           imageUrl = processed.largeUrl;
         }
 
-        const subtitle =
-          sanitizeString(req.body?.subtitle, 240) ||
-          'WEDDING PHOTOGRAPHY & CINEMATOGRAPHY - BANGLADESH';
-        const title =
-          sanitizeString(req.body?.title, 240) || 'Others Capture Images, We Capture Emotions';
-        const ctaText =
-          sanitizeString(req.body?.ctaText ?? req.body?.cta_text, 160) ||
-          'Book Your date — 01617-666229';
-        const ctaLink =
-          sanitizeString(req.body?.ctaLink ?? req.body?.cta_link, 300) || 'tel:01617666229';
+        const subtitle = sanitizeString(req.body?.subtitle, 240);
+        const title = sanitizeString(req.body?.title, 240);
+        const ctaText = sanitizeString(req.body?.ctaText ?? req.body?.cta_text, 160);
+        const ctaLink = sanitizeString(req.body?.ctaLink ?? req.body?.cta_link, 300);
         const isActive =
           req.body?.isActive === false || req.body?.isActive === 'false' || req.body?.is_active === 0
             ? 0
@@ -1845,7 +1839,7 @@ export function registerPortfolioRoutes(app: Express, db: DbClient): void {
           res.status(400).json({ error: 'A valid slide image upload or URL is required.' });
           return;
         }
-        if (!isSafeLinkUrl(ctaLink)) {
+        if (ctaLink && !isSafeLinkUrl(ctaLink)) {
           res.status(400).json({ error: 'CTA link must be a safe URL, path, or tel: link.' });
           return;
         }
@@ -1916,7 +1910,7 @@ export function registerPortfolioRoutes(app: Express, db: DbClient): void {
             : 1
           : Number(existing.is_active);
 
-      if (!isSafeLinkUrl(imageUrl) || !isSafeLinkUrl(ctaLink)) {
+      if (!imageUrl || !isSafeLinkUrl(imageUrl) || (ctaLink && !isSafeLinkUrl(ctaLink))) {
         res.status(400).json({ error: 'Invalid image or CTA URL.' });
         return;
       }

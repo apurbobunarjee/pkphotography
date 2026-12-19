@@ -5,39 +5,14 @@ import { useCart } from '../context/CartContext';
 import { useSiteSettings } from '../context/SiteSettingsContext';
 import { BRAND } from '../data/brand';
 import { CartDrawer } from './CartDrawer';
+import {
+  FacebookIcon,
+  InstagramIcon,
+  SocialLinks,
+  YouTubeIcon,
+} from './SocialLinks';
 
-export function FacebookIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M13.5 21v-7h2.4l.4-3h-2.8V9.1c0-.9.3-1.5 1.6-1.5h1.3V4.9c-.3 0-1.1-.1-2-.1-2 0-3.4 1.2-3.4 3.5V11H8.5v3H11v7h2.5Z" />
-    </svg>
-  );
-}
-
-export function InstagramIcon() {
-  return (
-    <svg
-      className="stroke-icon"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      aria-hidden="true"
-    >
-      <rect x="3" y="3" width="18" height="18" rx="5" />
-      <circle cx="12" cy="12" r="4" />
-      <circle cx="17.3" cy="6.7" r="1.15" fill="currentColor" stroke="none" />
-    </svg>
-  );
-}
-
-export function YouTubeIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M21.6 7.2a2.5 2.5 0 0 0-1.8-1.8C18.2 5 12 5 12 5s-6.2 0-7.8.4A2.5 2.5 0 0 0 2.4 7.2 26 26 0 0 0 2 12a26 26 0 0 0 .4 4.8 2.5 2.5 0 0 0 1.8 1.8c1.6.4 7.8.4 7.8.4s6.2 0 7.8-.4a2.5 2.5 0 0 0 1.8-1.8A26 26 0 0 0 22 12a26 26 0 0 0-.4-4.8ZM10 15.2V8.8L15.5 12Z" />
-    </svg>
-  );
-}
+export { FacebookIcon, InstagramIcon, YouTubeIcon };
 
 export function BrandBoxLogo({
   variant = 'dark',
@@ -70,18 +45,15 @@ export function BrandBoxLogo({
 
 export function OfficeBlock({
   showDirections = false,
-  showYouTube = false,
 }: {
   showDirections?: boolean;
   showYouTube?: boolean;
 }) {
   const { settings } = useSiteSettings();
+  const brandName = settings.brand_name || BRAND.nameEn;
   const phoneDisplay = settings.phone || BRAND.phoneDisplay;
   const phoneHref = `tel:${phoneDisplay.replace(/[^+\d]/g, '') || '+8801617666229'}`;
   const email = settings.email || BRAND.email;
-  const facebookUrl = settings.facebook_url || BRAND.socials.facebook;
-  const instagramUrl = settings.instagram_url || BRAND.socials.instagram;
-  const youtubeUrl = settings.youtube_url || BRAND.socials.youtube;
 
   return (
     <div className="office wrap-narrow">
@@ -103,34 +75,7 @@ export function OfficeBlock({
           {email}
         </a>
       </p>
-      <div className="off-socials">
-        <a
-          href={facebookUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label="PK Photography on Facebook"
-        >
-          <FacebookIcon />
-        </a>
-        <a
-          href={instagramUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label="PK Photography on Instagram"
-        >
-          <InstagramIcon />
-        </a>
-        {showYouTube && (
-          <a
-            href={youtubeUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label="PK Photography on YouTube"
-          >
-            <YouTubeIcon />
-          </a>
-        )}
-      </div>
+      <SocialLinks settings={settings} brandName={brandName} className="off-socials" />
       {showDirections && (
         <a
           className="directions-link"
@@ -159,7 +104,6 @@ const PRIMARY_DRAWER_LINKS = [
 
 const SECONDARY_DRAWER_LINKS = [
   { label: 'Stories', to: '/#featured' },
-  { label: 'Services', to: '/services' },
   { label: 'Owners', to: '/about#ownersBlock' },
   { label: 'Store', to: '/store' },
   { label: 'Journal', to: '/journal' },
@@ -185,9 +129,6 @@ export function PublicLayout() {
   const brandName = settings.brand_name || BRAND.nameEn;
   const phoneDisplay = settings.phone || BRAND.phoneDisplay;
   const phoneHref = `tel:${phoneDisplay.replace(/[^+\d]/g, '') || '+8801617666229'}`;
-  const facebookUrl = settings.facebook_url || BRAND.socials.facebook;
-  const instagramUrl = settings.instagram_url || BRAND.socials.instagram;
-  const youtubeUrl = settings.youtube_url || BRAND.socials.youtube;
   const customLogoUrl = settings.logo_url?.trim() || '';
 
   // Close drawer and scroll to top (or hash) on route change
@@ -246,30 +187,7 @@ export function PublicLayout() {
           </Link>
 
           <div className="top-actions">
-            <a
-              href={facebookUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="PK Photography on Facebook"
-            >
-              <FacebookIcon />
-            </a>
-            <a
-              href={instagramUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="PK Photography on Instagram"
-            >
-              <InstagramIcon />
-            </a>
-            <a
-              href={youtubeUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="PK Photography on YouTube"
-            >
-              <YouTubeIcon />
-            </a>
+            <SocialLinks settings={settings} brandName={brandName} bare />
             {itemCount > 0 && (
               <button
                 type="button"
@@ -386,32 +304,7 @@ export function PublicLayout() {
 
       {/* ================= FOOTER ================= */}
       <footer className="site-foot">
-        <div className="foot-socials">
-          <a
-            href={facebookUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label="PK Photography on Facebook"
-          >
-            <FacebookIcon />
-          </a>
-          <a
-            href={instagramUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label="PK Photography on Instagram"
-          >
-            <InstagramIcon />
-          </a>
-          <a
-            href={youtubeUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label="PK Photography on YouTube"
-          >
-            <YouTubeIcon />
-          </a>
-        </div>
+        <SocialLinks settings={settings} brandName={brandName} className="foot-socials" />
 
         <nav className="foot-nav" aria-label="Footer">
           {FOOTER_LINKS.map((item) => (
@@ -422,7 +315,7 @@ export function PublicLayout() {
           <Link to="/admin/login">Admin</Link>
         </nav>
 
-        <p className="foot-copy">{BRAND.copyright}</p>
+        <p className="foot-copy">Copyright © 2026 {brandName}</p>
         <a className="foot-phone" href={phoneHref}>
           {phoneDisplay}
         </a>

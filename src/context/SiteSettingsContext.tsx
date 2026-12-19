@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from 'react';
 import { useLocation } from 'react-router-dom';
+import { getActiveSocialLinks } from '../components/SocialLinks';
 import { BRAND } from '../data/brand';
 import type { SeoMetaRecord, SiteSettingsMap } from '../types/cms';
 
@@ -257,11 +258,7 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
           addressCountry: 'BD',
           streetAddress: settings.address || 'Sreemangal, Moulvibazar, Bangladesh',
         },
-        sameAs: [
-          settings.facebook_url || BRAND.socials.facebook,
-          settings.instagram_url || BRAND.socials.instagram,
-          settings.youtube_url || BRAND.socials.youtube,
-        ].filter(Boolean),
+        sameAs: getActiveSocialLinks(settings, brandName).map((item) => item.url),
       },
     ];
 

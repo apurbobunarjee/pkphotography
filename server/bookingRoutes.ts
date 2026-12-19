@@ -1,6 +1,12 @@
-import type { Express } from 'express';
-import { requireAuth } from './auth.ts';
+import type { Express, NextFunction, Request, Response } from 'express';
+import multer from 'multer';
+import { requireAuth, requireRole } from './auth.ts';
 import type { DbClient } from './db.ts';
+import {
+  isAllowedImageMime,
+  processPackageCoverImage,
+  safeDeleteUploadUrl,
+} from './mediaProcessor.ts';
 import { createStudioNotification } from './notifications.ts';
 import {
   BILINGUAL_CONTRACT_TERMS,
@@ -10,6 +16,61 @@ import {
   type InvoiceAddonLine,
   type InvoiceRenderPayload,
 } from './invoiceService.ts';
+
+const PACKAGE_COVER_KEY_MAP = {
+  wedding: 'pkg_cover_wedding',
+  outdoor: 'pkg_cover_outdoor',
+} as const;
+
+type PackageCoverKey = keyof typeof PACKAGE_COVER_KEY_MAP;
+
+const packageCoverUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: 15 * 1024 * 1024, // 15MB max
+    files: 1,
+  },
+  fileFilter: (_req, file, cb) => {
+    if (isAllowedImageMime(file.mimetype)) {
+      cb(null, true);
+    } else {
+      cb(new Error('Only JPEG, PNG, WebP, or AVIF image files are allowed.'));
+    }
+  },
+});
+
+async function getPackageCategoryCovers(
+  db: DbClient
+): Promise<{ wedding: string; outdoor: string }> {
+  const rows = await db.query<{ setting_key: string; setting_value: string }>(
+    "SELECT setting_key, setting_value FROM site_settings WHERE setting_key IN ('pkg_cover_wedding', 'pkg_cover_outdoor')"
+  );
+  const covers = { wedding: '', outdoor: '' };
+  for (const r of rows) {
+    if (r.setting_key === 'pkg_cover_wedding') covers.wedding = String(r.setting_value || '');
+    if (r.setting_key === 'pkg_cover_outdoor') covers.outdoor = String(r.setting_value || '');
+  }
+  return covers;
+}
+
+async function upsertSiteSetting(db: DbClient, key: string, value: string): Promise<void> {
+  const nowStr = new Date().toISOString().slice(0, 19).replace('T', ' ');
+  const existing = await db.queryOne<{ id: number }>(
+    'SELECT id FROM site_settings WHERE setting_key = ? LIMIT 1',
+    [key]
+  );
+  if (existing) {
+    await db.execute(
+      'UPDATE site_settings SET setting_value = ?, updated_at = ? WHERE setting_key = ?',
+      [value, nowStr, key]
+    );
+  } else {
+    await db.execute(
+      'INSERT INTO site_settings (setting_key, setting_value, updated_at) VALUES (?, ?, ?)',
+      [key, value, nowStr]
+    );
+  }
+}
 
 const ALLOWED_BOOKING_STATUSES = ['Pending', 'Confirmed', 'Completed', 'Cancelled'] as const;
 type BookingStatus = (typeof ALLOWED_BOOKING_STATUSES)[number];
@@ -374,20 +435,23 @@ export function registerBookingRoutes(app: Express, db: DbClient): void {
      PUBLIC ENDPOINTS
      ========================================================= */
 
-  // Public Packages API (returns active packages)
+  // Public Packages API (returns active packages + custom category cover URLs)
   app.get('/api/packages', async (req, res) => {
     try {
       const category = sanitizeString(req.query.category, 40);
-      const rows = category
-        ? await db.query<Record<string, unknown>>(
-            'SELECT * FROM packages WHERE category = ? AND is_active = 1 ORDER BY sort_order ASC, id ASC',
-            [category]
-          )
-        : await db.query<Record<string, unknown>>(
-            'SELECT * FROM packages WHERE is_active = 1 ORDER BY sort_order ASC, id ASC'
-          );
+      const [rows, categoryCovers] = await Promise.all([
+        category
+          ? db.query<Record<string, unknown>>(
+              'SELECT * FROM packages WHERE category = ? AND is_active = 1 ORDER BY sort_order ASC, id ASC',
+              [category]
+            )
+          : db.query<Record<string, unknown>>(
+              'SELECT * FROM packages WHERE is_active = 1 ORDER BY sort_order ASC, id ASC'
+            ),
+        getPackageCategoryCovers(db),
+      ]);
 
-      res.json({ packages: rows.map(formatPackageRow) });
+      res.json({ packages: rows.map(formatPackageRow), categoryCovers });
     } catch (err) {
       console.error('GET /api/packages error:', err);
       res.status(500).json({ error: 'Failed to load packages.' });
@@ -594,15 +658,123 @@ export function registerBookingRoutes(app: Express, db: DbClient): void {
 
   app.get('/api/admin/packages', requireAuth, async (_req, res) => {
     try {
-      const rows = await db.query<Record<string, unknown>>(
-        'SELECT * FROM packages ORDER BY sort_order ASC, id ASC'
-      );
-      res.json({ packages: rows.map(formatPackageRow) });
+      const [rows, categoryCovers] = await Promise.all([
+        db.query<Record<string, unknown>>(
+          'SELECT * FROM packages ORDER BY sort_order ASC, id ASC'
+        ),
+        getPackageCategoryCovers(db),
+      ]);
+      res.json({ packages: rows.map(formatPackageRow), categoryCovers });
     } catch (err) {
       console.error('GET /api/admin/packages error:', err);
       res.status(500).json({ error: 'Failed to load packages.' });
     }
   });
+
+  // Admin Package Category Cover Upload (wedding | outdoor)
+  app.post(
+    '/api/admin/packages/category-cover/:key',
+    requireAuth,
+    requireRole('super_admin', 'editor'),
+    (req: Request, res: Response, next: NextFunction) => {
+      packageCoverUpload.single('file')(req, res, (err: unknown) => {
+        if (err) {
+          const message = err instanceof Error ? err.message : 'Invalid file upload.';
+          res.status(400).json({ error: message });
+          return;
+        }
+        next();
+      });
+    },
+    async (req: Request, res: Response) => {
+      try {
+        const rawKey = String(req.params.key || '').trim().toLowerCase();
+        if (rawKey !== 'wedding' && rawKey !== 'outdoor') {
+          res.status(400).json({ error: 'Invalid category cover key. Use "wedding" or "outdoor".' });
+          return;
+        }
+        const coverKey = rawKey as PackageCoverKey;
+        const settingKey = PACKAGE_COVER_KEY_MAP[coverKey];
+
+        const file = req.file;
+        if (!file || !file.buffer || file.buffer.length === 0) {
+          res.status(400).json({ error: 'Please select an image file to upload.' });
+          return;
+        }
+
+        const previous = await db.queryOne<{ setting_value: string }>(
+          'SELECT setting_value FROM site_settings WHERE setting_key = ? LIMIT 1',
+          [settingKey]
+        );
+
+        const newUrl = await processPackageCoverImage(file.buffer, file.mimetype, coverKey);
+        await upsertSiteSetting(db, settingKey, newUrl);
+
+        if (previous?.setting_value && previous.setting_value !== newUrl) {
+          safeDeleteUploadUrl(previous.setting_value);
+        }
+
+        const categoryCovers = await getPackageCategoryCovers(db);
+        res.json({
+          ok: true,
+          key: coverKey,
+          settingKey,
+          url: newUrl,
+          categoryCovers,
+        });
+      } catch (err) {
+        console.error('POST /api/admin/packages/category-cover/:key error:', err);
+        const message =
+          err instanceof Error &&
+          (err.message.includes('Unsupported') || err.message.includes('Could not decode'))
+            ? err.message
+            : 'Failed to upload category cover photo.';
+        res.status(err instanceof Error && message !== 'Failed to upload category cover photo.' ? 400 : 500).json({
+          error: message,
+        });
+      }
+    }
+  );
+
+  // Admin Package Category Cover Reset / Remove (wedding | outdoor)
+  app.delete(
+    '/api/admin/packages/category-cover/:key',
+    requireAuth,
+    requireRole('super_admin', 'editor'),
+    async (req: Request, res: Response) => {
+      try {
+        const rawKey = String(req.params.key || '').trim().toLowerCase();
+        if (rawKey !== 'wedding' && rawKey !== 'outdoor') {
+          res.status(400).json({ error: 'Invalid category cover key. Use "wedding" or "outdoor".' });
+          return;
+        }
+        const coverKey = rawKey as PackageCoverKey;
+        const settingKey = PACKAGE_COVER_KEY_MAP[coverKey];
+
+        const previous = await db.queryOne<{ setting_value: string }>(
+          'SELECT setting_value FROM site_settings WHERE setting_key = ? LIMIT 1',
+          [settingKey]
+        );
+
+        await upsertSiteSetting(db, settingKey, '');
+        if (previous?.setting_value) {
+          safeDeleteUploadUrl(previous.setting_value);
+        }
+
+        const categoryCovers = await getPackageCategoryCovers(db);
+        res.json({
+          ok: true,
+          key: coverKey,
+          settingKey,
+          url: '',
+          categoryCovers,
+        });
+      } catch (err) {
+        console.error('DELETE /api/admin/packages/category-cover/:key error:', err);
+        res.status(500).json({ error: 'Failed to reset category cover photo.' });
+      }
+    }
+  );
 
   app.post('/api/admin/packages', requireAuth, async (req, res) => {
     try {

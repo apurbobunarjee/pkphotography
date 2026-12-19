@@ -1,6 +1,9 @@
-import { Edit3, Plus, Sparkles, Star, Trash2, X } from 'lucide-react';
+import { Edit3, Image as ImageIcon, Plus, RotateCcw, Sparkles, Star, Trash2, Upload, X } from 'lucide-react';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { ResilientImage } from '../components/ResilientImage';
 import { useAuth } from '../context/AuthContext';
+import { useSiteSettings } from '../context/SiteSettingsContext';
+import { MEDIA } from '../data/brand';
 import type { CmsPackage, CmsPackageAddon } from '../types/cms';
 
 type TabMode = 'packages' | 'addons';
@@ -66,11 +69,18 @@ function formatBdt(amount: number): string {
 
 export function AdminPackagesPage() {
   const { authFetch } = useAuth();
+  const { settings, refreshSettings } = useSiteSettings();
   const [tab, setTab] = useState<TabMode>('packages');
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('all');
 
   const [packages, setPackages] = useState<CmsPackage[]>([]);
   const [addons, setAddons] = useState<CmsPackageAddon[]>([]);
+  const [categoryCovers, setCategoryCovers] = useState<{ wedding: string; outdoor: string }>({
+    wedding: '',
+    outdoor: '',
+  });
+  const [uploadingCoverKey, setUploadingCoverKey] = useState<'wedding' | 'outdoor' | null>(null);
+  const [resettingCoverKey, setResettingCoverKey] = useState<'wedding' | 'outdoor' | null>(null);
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
@@ -102,6 +112,12 @@ export function AdminPackagesPage() {
       const aData = await aRes.json();
       if (!pRes.ok) throw new Error(pData?.error || 'Failed to load packages.');
       setPackages(pData.packages || []);
+      if (pData.categoryCovers) {
+        setCategoryCovers({
+          wedding: String(pData.categoryCovers.wedding || ''),
+          outdoor: String(pData.categoryCovers.outdoor || ''),
+        });
+      }
       if (aRes.ok) setAddons(aData.addons || []);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load packages & add-ons.');
@@ -113,6 +129,70 @@ export function AdminPackagesPage() {
   useEffect(() => {
     loadAll();
   }, [loadAll]);
+
+  const handleUploadCategoryCover = async (
+    key: 'wedding' | 'outdoor',
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setUploadingCoverKey(key);
+    setError('');
+    setNotice('');
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const res = await authFetch(`/api/admin/packages/category-cover/${key}`, {
+        method: 'POST',
+        body: fd,
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || 'Failed to upload category cover photo.');
+      if (data.categoryCovers) {
+        setCategoryCovers({
+          wedding: String(data.categoryCovers.wedding || ''),
+          outdoor: String(data.categoryCovers.outdoor || ''),
+        });
+      } else if (data.url) {
+        setCategoryCovers((prev) => ({ ...prev, [key]: String(data.url) }));
+      }
+      await refreshSettings();
+      setNotice(
+        key === 'wedding'
+          ? 'Wedding Packages cover photo updated and live on /packages.'
+          : 'Outdoor cover photo updated and live on /packages.'
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to upload category cover photo.');
+    } finally {
+      setUploadingCoverKey(null);
+    }
+  };
+
+  const handleResetCategoryCover = async (key: 'wedding' | 'outdoor') => {
+    setResettingCoverKey(key);
+    setError('');
+    setNotice('');
+    try {
+      const res = await authFetch(`/api/admin/packages/category-cover/${key}`, {
+        method: 'DELETE',
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || 'Failed to reset cover photo.');
+      setCategoryCovers((prev) => ({ ...prev, [key]: '' }));
+      await refreshSettings();
+      setNotice(
+        key === 'wedding'
+          ? 'Wedding Packages cover reset to default photo.'
+          : 'Outdoor cover reset to default photo.'
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to reset cover photo.');
+    } finally {
+      setResettingCoverKey(null);
+    }
+  };
 
   const filteredPackages = useMemo(() => {
     if (categoryFilter === 'all') return packages;
@@ -328,6 +408,101 @@ export function AdminPackagesPage() {
           {tab === 'packages' ? 'New Package' : 'New Add-On'}
         </button>
       </div>
+
+      {/* Category Cover Photos Panel (FIND THE RIGHT PLAN on /packages) */}
+      <section className="bg-white border border-[#E3E3DD] p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#E3E3DD] pb-4">
+          <div className="flex items-start gap-2.5">
+            <ImageIcon className="w-4 h-4 text-[#A97A1D] mt-1 shrink-0" />
+            <div>
+              <h2 className="font-serif-en text-xl text-[#141414]">Category Cover Photos</h2>
+              <p className="text-xs text-[#5F5F5A] mt-0.5">
+                Customize the two showcase photos displayed under &ldquo;Find the Right Plan&rdquo; on{' '}
+                <span className="font-mono text-[#141414]">/packages</span>. Optimized to WebP automatically.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+          {(
+            [
+              {
+                key: 'wedding' as const,
+                title: 'Wedding Packages Cover',
+                subtitle: 'Shown on the Wedding Packages card',
+                customUrl: categoryCovers.wedding || settings.pkg_cover_wedding?.trim() || '',
+                fallbackUrl: MEDIA.outdoorForest,
+              },
+              {
+                key: 'outdoor' as const,
+                title: 'Outdoor Cover',
+                subtitle: 'Shown on the Outdoor card',
+                customUrl: categoryCovers.outdoor || settings.pkg_cover_outdoor?.trim() || '',
+                fallbackUrl: MEDIA.sreemangalTea,
+              },
+            ] as const
+          ).map((card) => {
+            const isUploading = uploadingCoverKey === card.key;
+            const isResetting = resettingCoverKey === card.key;
+            const previewUrl = card.customUrl || card.fallbackUrl;
+            return (
+              <div
+                key={card.key}
+                className="border border-[#E3E3DD] bg-[#F6F6F3]/60 p-4 flex flex-col gap-3.5"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-semibold text-[#141414]">{card.title}</h3>
+                    <p className="text-xs text-[#5F5F5A]">{card.subtitle}</p>
+                  </div>
+                  <span className="text-[10px] uppercase tracking-[0.14em] px-2 py-0.5 border border-[#E3E3DD] bg-white text-[#5F5F5A] shrink-0">
+                    {card.customUrl ? 'Custom Photo' : 'Default'}
+                  </span>
+                </div>
+
+                <div className="aspect-[3/2] w-full overflow-hidden bg-[#101010] border border-[#E3E3DD]">
+                  <ResilientImage
+                    src={previewUrl}
+                    alt={card.title}
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <label
+                    className={`inline-flex items-center gap-2 px-4 py-2 text-xs uppercase tracking-[0.14em] font-medium bg-[#101010] text-white hover:bg-[#A97A1D] transition-colors ${
+                      isUploading || isResetting ? 'opacity-60 pointer-events-none' : 'cursor-pointer'
+                    }`}
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    {isUploading ? 'Uploading...' : 'Upload / Change Photo'}
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,image/avif"
+                      disabled={isUploading || isResetting}
+                      onChange={(e) => handleUploadCategoryCover(card.key, e)}
+                      className="hidden"
+                    />
+                  </label>
+
+                  {card.customUrl && (
+                    <button
+                      type="button"
+                      disabled={isUploading || isResetting}
+                      onClick={() => handleResetCategoryCover(card.key)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs uppercase tracking-[0.14em] border border-[#E3E3DD] bg-white text-[#5F5F5A] hover:border-[#141414] hover:text-[#141414] disabled:opacity-50 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      {isResetting ? 'Resetting...' : 'Reset'}
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
 
       {/* Main Tabs */}
       <div className="flex flex-wrap items-center justify-between gap-4">

@@ -2610,6 +2610,9 @@ async function seedInitialData(db: DbClient): Promise<void> {
     ['address', 'College Road, 3rd Floor — opposite Sreemangal Thana Masjid, Sreemangal, Moulvibazar 3210, Bangladesh'],
     ['facebook_url', 'https://www.facebook.com/pkphotography2016/'],
     ['instagram_url', 'https://www.instagram.com/pkphotographybd/'],
+    ['linkedin_url', ''],
+    ['flickr_url', ''],
+    ['whatsapp_url', ''],
     ['youtube_url', 'https://www.youtube.com/@pkphotography-qg1mp'],
     ['whatsapp_number', '8801617666229'],
     ['logo_url', ''],
@@ -2690,13 +2693,6 @@ async function seedInitialData(db: DbClient): Promise<void> {
       ogImage: SEEDED_MEDIA.heroMandap,
     },
     {
-      path: '/services',
-      title: 'Wedding Photography & 4K Cinematography Services — PK Photography',
-      description:
-        'Curated indoor ceremonies, tea-estate pre-wedding shoots, bridal portraiture, and 4K wedding films across Sreemangal, Sylhet, and Dhaka.',
-      ogImage: SEEDED_MEDIA.heroHolud,
-    },
-    {
       path: '/stories',
       title: 'Featured Wedding Stories & Couple Monographs — PK Photography',
       description:
@@ -2754,6 +2750,7 @@ async function seedInitialData(db: DbClient): Promise<void> {
       );
     }
   }
+  await db.execute('DELETE FROM seo_meta WHERE page_path = ?', ['/services']);
 
   // 16. Seed Phase 6 Bilingual Journal Articles (2 curated posts)
   const existingPost = await db.queryOne<{ id: number }>('SELECT id FROM blog_posts LIMIT 1');

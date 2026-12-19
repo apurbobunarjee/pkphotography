@@ -26,7 +26,7 @@ import {
   PackagesPage,
   WeddingPackagesPage,
 } from './pages/PackagesPage';
-import { ServicesPage, StoriesPage } from './pages/PortfolioPages';
+import { StoriesPage } from './pages/PortfolioPages';
 import { CheckoutPage, OrderConfirmationPage, StorePage } from './pages/StorePage';
 import { StoryDetailPage } from './pages/StoryDetailPage';
 import { WhyUsPage } from './pages/WhyUsPage';
@@ -48,7 +48,6 @@ export default function App() {
                 <Route path="/packages/wedding" element={<WeddingPackagesPage />} />
                 <Route path="/packages/outdoor" element={<OutdoorPackagesPage />} />
                 <Route path="/stories" element={<StoriesPage />} />
-                <Route path="/services" element={<ServicesPage />} />
                 <Route path="/store" element={<StorePage />} />
                 <Route path="/checkout" element={<CheckoutPage />} />
                 <Route path="/order/:orderCode" element={<OrderConfirmationPage />} />

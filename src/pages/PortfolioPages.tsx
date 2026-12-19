@@ -242,35 +242,6 @@ function LivePortfolioBrowser({
   );
 }
 
-/* /services page */
-export function ServicesPage() {
-  return (
-    <div className="bg-white">
-      <section className="py-16 sm:py-20 px-6 bg-[#F6F6F3] border-b border-[#E3E3DD]">
-        <div className="max-w-[1160px] mx-auto space-y-4">
-          <p className="text-xs tracking-[0.22em] text-[#A97A1D] font-semibold">
-            SAMPLE WORKS &amp; SERVICES
-          </p>
-          <h1 className="font-serif-en text-3xl sm:text-5xl text-[#141414]">
-            Wedding Photography &amp; Cinematography
-          </h1>
-          <p className="text-sm sm:text-base text-[#5F5F5A] max-w-2xl">
-            Browse our live portfolio of Films and Photographs across indoor receptions, Gaye Holud,
-            and Sreemangal pre &amp; post wedding outdoor stories. Click any gallery to inspect
-            high-resolution WebP frames and camera EXIF in full-screen Lightbox.
-          </p>
-        </div>
-      </section>
-
-      <section className="py-16 sm:py-20 px-6">
-        <div className="max-w-[1160px] mx-auto">
-          <LivePortfolioBrowser initialType="photo" />
-        </div>
-      </section>
-    </div>
-  );
-}
-
 /* /stories page */
 export function StoriesPage() {
   const [albums, setAlbums] = useState<CmsAlbum[]>([]);

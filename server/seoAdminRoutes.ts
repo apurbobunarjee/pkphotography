@@ -32,10 +32,16 @@ const PUBLIC_SETTING_KEYS = [
   'address',
   'facebook_url',
   'instagram_url',
+  'linkedin_url',
+  'flickr_url',
+  'whatsapp_url',
   'youtube_url',
   'whatsapp_number',
   'logo_url',
   'favicon_url',
+  'admin_show_brand_text',
+  'pkg_cover_wedding',
+  'pkg_cover_outdoor',
   'right_click_protection',
   'download_protection',
   'ga4_measurement_id',
@@ -386,7 +392,6 @@ export function registerSeoAndAdminRoutes(app: Express, db: DbClient): void {
         { loc: '/packages/wedding', priority: '0.9', freq: 'weekly' },
         { loc: '/packages/outdoor', priority: '0.8', freq: 'weekly' },
         { loc: '/stories', priority: '0.9', freq: 'weekly' },
-        { loc: '/services', priority: '0.8', freq: 'monthly' },
         { loc: '/store', priority: '0.9', freq: 'weekly' },
         { loc: '/journal', priority: '0.9', freq: 'weekly' },
         { loc: '/why-us', priority: '0.7', freq: 'monthly' },
@@ -1177,9 +1182,70 @@ export function registerSeoAndAdminRoutes(app: Express, db: DbClient): void {
       }
 
       const nowStr = new Date().toISOString().slice(0, 19).replace('T', ' ');
+      const validatedUpdates: Array<[string, string]> = [];
+
       for (const key of ALL_SETTING_KEYS) {
         if (!(key in incoming)) continue;
         let val = String(incoming[key] ?? '').trim();
+
+        // Validate social URLs strictly (http:// or https:// only; normalize WhatsApp phone numbers to https://wa.me/<digits>)
+        const standardSocialUrlLabels: Record<string, string> = {
+          facebook_url: 'Facebook URL',
+          instagram_url: 'Instagram URL',
+          linkedin_url: 'LinkedIn URL',
+          flickr_url: 'Flickr URL',
+          youtube_url: 'YouTube URL',
+        };
+        if (key in standardSocialUrlLabels) {
+          if (val) {
+            try {
+              const parsed = new URL(val);
+              if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+                res.status(400).json({
+                  error: `${standardSocialUrlLabels[key]} must start with https:// or http://.`,
+                });
+                return;
+              }
+              val = parsed.toString();
+            } catch {
+              res.status(400).json({
+                error: `${standardSocialUrlLabels[key]} must be a valid https:// or http:// URL.`,
+              });
+              return;
+            }
+          }
+        }
+        if (key === 'whatsapp_url' && val) {
+          if (/^https?:\/\//i.test(val)) {
+            try {
+              const parsed = new URL(val);
+              if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+                res.status(400).json({ error: 'WhatsApp URL must start with https:// or http://.' });
+                return;
+              }
+              val = parsed.toString();
+            } catch {
+              res.status(400).json({ error: 'WhatsApp URL must be a valid URL or phone number.' });
+              return;
+            }
+          } else if (/^[+\d\s().-]+$/.test(val)) {
+            const digits = val.replace(/[^\d]/g, '');
+            if (digits.length < 7 || digits.length > 15) {
+              res.status(400).json({
+                error: 'WhatsApp phone number must have between 7 and 15 digits.',
+              });
+              return;
+            }
+            const normalizedDigits =
+              digits.length === 11 && digits.startsWith('01') ? `88${digits}` : digits;
+            val = `https://wa.me/${normalizedDigits}`;
+          } else {
+            res.status(400).json({
+              error: 'WhatsApp URL must be a valid https://wa.me/... link or phone number.',
+            });
+            return;
+          }
+        }
 
         // Validate tracking identifiers cleanly
         if (key === 'ga4_measurement_id' && val && !/^G-[A-Z0-9]{4,20}$/i.test(val)) {
@@ -1208,6 +1274,10 @@ export function registerSeoAndAdminRoutes(app: Express, db: DbClient): void {
           val = val.slice(0, 500);
         }
 
+        validatedUpdates.push([key, val]);
+      }
+
+      for (const [key, val] of validatedUpdates) {
         const exists = await db.queryOne<{ id: number }>(
           'SELECT id FROM site_settings WHERE setting_key = ? LIMIT 1',
           [key]
@@ -1364,7 +1434,7 @@ export function registerSeoAndAdminRoutes(app: Express, db: DbClient): void {
         ),
         db.query<{ image_url: string }>('SELECT image_url FROM store_products'),
         db.query<{ setting_value: string }>(
-          "SELECT setting_value FROM site_settings WHERE setting_key IN ('logo_url', 'favicon_url')"
+          "SELECT setting_value FROM site_settings WHERE setting_key IN ('logo_url', 'favicon_url', 'pkg_cover_wedding', 'pkg_cover_outdoor')"
         ),
         db.query<{ photo_url: string | null }>(
           'SELECT photo_url FROM team_members WHERE photo_url IS NOT NULL'

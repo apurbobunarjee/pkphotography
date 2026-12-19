@@ -3,10 +3,12 @@ import { useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { BrandBoxLogo } from '../components/PublicLayout';
 import { useAuth } from '../context/AuthContext';
+import { useSiteSettings } from '../context/SiteSettingsContext';
 import { BRAND } from '../data/brand';
 
 export function AdminLoginPage() {
   const { isAuthenticated, login } = useAuth();
+  const { settings } = useSiteSettings();
   const navigate = useNavigate();
 
   const [email, setEmail] = useState('admin@pkphotography.com');
@@ -17,6 +19,11 @@ export function AdminLoginPage() {
   if (isAuthenticated) {
     return <Navigate to="/admin" replace />;
   }
+
+  const customLogoUrl = settings.logo_url?.trim() || '';
+  const brandName = settings.brand_name?.trim() || BRAND.nameEn;
+  const showBrandText = settings.admin_show_brand_text !== 'false';
+  const brandHasBengali = /[\u0980-\u09FF]/.test(brandName);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -32,86 +39,109 @@ export function AdminLoginPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#101010] text-white flex flex-col justify-between p-6">
+    <div className="min-h-screen bg-[#101010] text-white flex flex-col justify-between p-6 antialiased">
       <div className="max-w-5xl w-full mx-auto pt-2">
         <Link
           to="/"
           className="inline-flex items-center gap-2 text-xs text-white/65 hover:text-[#E9B949] transition-colors"
         >
           <ArrowLeft className="w-4 h-4" />
-          Back to PK Photography Website
+          Back to {brandName} Website
         </Link>
       </div>
 
-      <div className="w-full max-w-md mx-auto my-12 bg-white text-[#141414] border border-[#E3E3DD] p-8 sm:p-10 space-y-7">
-        <div className="flex flex-col items-center text-center space-y-3">
-          <BrandBoxLogo variant="light" size="sm" />
-          <div>
-            <p className="text-xs tracking-[0.2em] text-[#A97A1D] font-semibold">
-              STUDIO ADMIN PORTAL
+      <div className="w-full max-w-md mx-auto my-12 bg-white text-[#141414] border border-white/15 overflow-hidden shadow-2xl">
+        {/* Clean Dark Brand Header Band (displays uploaded logo at natural ratio on dark surface) */}
+        <div className="bg-[#0A0A0A] text-white px-8 py-7 border-b border-[#E9B949]/25 flex flex-col items-center text-center gap-2.5">
+          {customLogoUrl ? (
+            <img
+              src={customLogoUrl}
+              alt={brandName}
+              className="max-h-12 w-auto max-w-[220px] object-contain"
+            />
+          ) : (
+            <BrandBoxLogo variant="dark" size="sm" />
+          )}
+
+          {(!customLogoUrl || showBrandText) && (
+            <p
+              className={`${
+                brandHasBengali ? 'font-bn' : 'font-serif-en'
+              } text-xl font-semibold tracking-wide text-white antialiased`}
+            >
+              {brandName}
             </p>
-            <h1 className="font-serif-en text-2xl sm:text-3xl text-[#141414] mt-1">
+          )}
+
+          <p className="text-[11px] tracking-[0.22em] text-[#E9B949] font-semibold uppercase">
+            STUDIO ADMIN PORTAL
+          </p>
+        </div>
+
+        <div className="p-8 sm:p-10 space-y-6">
+          <div className="text-center">
+            <h1 className="font-serif-en text-2xl sm:text-3xl text-[#141414]">
               Sign In to Dashboard
             </h1>
           </div>
-        </div>
 
-        {error && (
-          <div
-            role="alert"
-            className="p-3.5 bg-[#F6F6F3] border border-[#A97A1D] text-sm text-[#141414]"
-          >
-            {error}
+          {error && (
+            <div
+              role="alert"
+              className="p-3.5 bg-[#F6F6F3] border border-[#A97A1D] text-sm text-[#141414]"
+            >
+              {error}
+            </div>
+          )}
+
+          <form onSubmit={handleSubmit} className="space-y-5">
+            <label className="block space-y-1.5">
+              <span className="text-xs font-medium text-[#141414]">Admin Email</span>
+              <input
+                type="email"
+                required
+                autoComplete="username"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="w-full px-3.5 py-2.5 border border-[#E3E3DD] text-sm text-[#141414] bg-white focus:outline-none focus:border-[#A97A1D]"
+              />
+            </label>
+
+            <label className="block space-y-1.5">
+              <span className="text-xs font-medium text-[#141414]">Password</span>
+              <input
+                type="password"
+                required
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Enter admin password"
+                className="w-full px-3.5 py-2.5 border border-[#E3E3DD] text-sm text-[#141414] bg-white focus:outline-none focus:border-[#A97A1D]"
+              />
+            </label>
+
+            <button
+              type="submit"
+              disabled={submitting}
+              className="w-full py-3 px-4 bg-[#101010] text-[#E9B949] text-sm font-semibold hover:bg-[#A97A1D] hover:text-white disabled:opacity-60 transition-colors inline-flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <Lock className="w-4 h-4" />
+              {submitting ? 'Signing In...' : 'Sign In'}
+            </button>
+          </form>
+
+          <div className="pt-4 border-t border-[#E3E3DD] text-xs text-[#5F5F5A] space-y-1">
+            <p className="font-medium text-[#141414]">First-Time Studio Access</p>
+            <p>
+              Use the seeded Super Admin account configured during installation, and update your
+              password inside <span className="text-[#141414]">Users &amp; Settings</span> after
+              signing in.
+            </p>
           </div>
-        )}
-
-        <form onSubmit={handleSubmit} className="space-y-5">
-          <label className="block space-y-1.5">
-            <span className="text-xs font-medium text-[#141414]">Admin Email</span>
-            <input
-              type="email"
-              required
-              autoComplete="username"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className="w-full px-3.5 py-2.5 border border-[#E3E3DD] text-sm text-[#141414] bg-white focus:outline-none focus:border-[#A97A1D]"
-            />
-          </label>
-
-          <label className="block space-y-1.5">
-            <span className="text-xs font-medium text-[#141414]">Password</span>
-            <input
-              type="password"
-              required
-              autoComplete="current-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Enter admin password"
-              className="w-full px-3.5 py-2.5 border border-[#E3E3DD] text-sm text-[#141414] bg-white focus:outline-none focus:border-[#A97A1D]"
-            />
-          </label>
-
-          <button
-            type="submit"
-            disabled={submitting}
-            className="w-full py-3 px-4 bg-[#101010] text-[#E9B949] text-sm font-semibold hover:bg-[#A97A1D] hover:text-white disabled:opacity-60 transition-colors inline-flex items-center justify-center gap-2 cursor-pointer"
-          >
-            <Lock className="w-4 h-4" />
-            {submitting ? 'Signing In...' : 'Sign In'}
-          </button>
-        </form>
-
-        <div className="pt-4 border-t border-[#E3E3DD] text-xs text-[#5F5F5A] space-y-1">
-          <p className="font-medium text-[#141414]">First-Time Studio Access</p>
-          <p>
-            Use the seeded Super Admin account configured during installation, and update your
-            password inside <span className="text-[#141414]">Users &amp; Settings</span> after
-            signing in.
-          </p>
         </div>
       </div>
 
-      <p className="text-center text-xs text-white/40 pb-2">{BRAND.copyright}</p>
+      <p className="text-center text-xs text-white/40 pb-2">Copyright © 2026 {brandName}</p>
     </div>
   );
 }

@@ -25,11 +25,13 @@ export const UPLOADS_ROOT = path.resolve(process.cwd(), 'uploads');
 export const MEDIA_DIR = path.join(UPLOADS_ROOT, 'media');
 export const WATERMARK_DIR = path.join(UPLOADS_ROOT, 'watermarks');
 export const TEAM_DIR = path.join(UPLOADS_ROOT, 'team');
+export const PACKAGES_DIR = path.join(UPLOADS_ROOT, 'packages');
 
 export function ensureUploadDirs(): void {
   fs.mkdirSync(MEDIA_DIR, { recursive: true });
   fs.mkdirSync(WATERMARK_DIR, { recursive: true });
   fs.mkdirSync(TEAM_DIR, { recursive: true });
+  fs.mkdirSync(PACKAGES_DIR, { recursive: true });
 }
 
 const ALLOWED_EXTENSIONS: Record<string, string> = {
@@ -351,6 +353,54 @@ export async function processTeamPortrait(buffer: Buffer, mimeType: string): Pro
     const filename = `${fileId}${ext}`;
     fs.writeFileSync(path.join(TEAM_DIR, filename), buffer);
     return `/uploads/team/${filename}`;
+  }
+}
+
+export async function processPackageCoverImage(
+  buffer: Buffer,
+  mimeType: string,
+  coverKey: 'wedding' | 'outdoor'
+): Promise<string> {
+  if (!isAllowedImageMime(mimeType) || !hasValidImageSignature(buffer)) {
+    throw new Error(
+      'Unsupported or invalid image file. Please upload a valid JPEG, PNG, WebP, or AVIF photo.'
+    );
+  }
+  ensureUploadDirs();
+  const safePrefix = coverKey === 'outdoor' ? 'outdoor' : 'wedding';
+  const fileId = `pkg-${safePrefix}-${Date.now()}-${crypto.randomBytes(6).toString('hex')}`;
+
+  try {
+    const sharpModule = await import('sharp');
+    const sharp = sharpModule.default;
+    const meta = await sharp(buffer).metadata();
+    if (!meta.width || !meta.height) {
+      throw new Error('Could not decode uploaded image.');
+    }
+
+    const filename = `${fileId}.webp`;
+    await sharp(buffer)
+      .rotate()
+      .resize({
+        width: 1200,
+        withoutEnlargement: true,
+      })
+      .webp({ quality: 86 })
+      .toFile(path.join(PACKAGES_DIR, filename));
+
+    return `/uploads/packages/${filename}`;
+  } catch (err) {
+    if (err instanceof Error && err.message.includes('Could not decode')) {
+      throw err;
+    }
+    console.warn(
+      '[MediaProcessor] sharp unavailable for package cover, storing verified raw image:',
+      err
+    );
+    const ext = ALLOWED_EXTENSIONS[mimeType.toLowerCase()] || '.jpg';
+    const filename = `${fileId}${ext}`;
+    fs.writeFileSync(path.join(PACKAGES_DIR, filename), buffer);
+    return `/uploads/packages/${filename}`;
   }
 }
 

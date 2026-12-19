@@ -92,7 +92,7 @@ export function PhotoLightbox({
         ) : (
           <BrandBoxLogo variant="dark" size="xs" />
         )}
-        <span>PK Photography</span>
+        <span>{settings.brand_name?.trim() || 'PK Photography'}</span>
       </div>
 
       <div className="lb-stage">

@@ -17,6 +17,8 @@ import {
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ResilientImage } from '../components/ResilientImage';
+import { useSiteSettings } from '../context/SiteSettingsContext';
+import { BRAND } from '../data/brand';
 import type {
   ClientGalleryMeta,
   ClientGallerySession,
@@ -33,6 +35,11 @@ function extractFilenameFromHeader(header: string | null, fallback: string): str
 
 export function ClientGalleryPage() {
   const { slug } = useParams<{ slug: string }>();
+  const { settings } = useSiteSettings();
+  const customLogoUrl = settings.logo_url?.trim() || '';
+  const brandName = settings.brand_name?.trim() || BRAND.nameEn;
+  const brandNameBn = settings.brand_name_bn?.trim() || BRAND.nameBn;
+  const isBanglaBrand = /[\u0980-\u09FF]/.test(brandName);
 
   // Public metadata before unlock
   const [meta, setMeta] = useState<ClientGalleryMeta | null>(null);
@@ -402,7 +409,15 @@ export function ClientGalleryPage() {
   if (metaLoading) {
     return (
       <div className="min-h-screen bg-[#101010] text-white flex flex-col items-center justify-center p-6">
-        <p className="text-xs uppercase tracking-[0.26em] text-[#E9B949]">PK Photography</p>
+        {customLogoUrl ? (
+          <img
+            src={customLogoUrl}
+            alt={brandName}
+            className="max-h-10 w-auto max-w-[180px] object-contain mb-2"
+          />
+        ) : (
+          <p className="text-xs uppercase tracking-[0.26em] text-[#E9B949]">{brandName}</p>
+        )}
         <p className="text-sm text-white/70 mt-3">Opening your private gallery...</p>
       </div>
     );
@@ -412,9 +427,17 @@ export function ClientGalleryPage() {
     return (
       <div className="min-h-screen bg-[#101010] text-white flex flex-col items-center justify-center p-6 text-center">
         <div className="max-w-md space-y-5 border border-white/15 bg-black/50 p-10">
-          <p className="text-[11px] uppercase tracking-[0.26em] text-[#E9B949]">
-            PK Photography · Sreemangal
-          </p>
+          {customLogoUrl ? (
+            <img
+              src={customLogoUrl}
+              alt={brandName}
+              className="max-h-10 w-auto max-w-[180px] object-contain mx-auto"
+            />
+          ) : (
+            <p className="text-[11px] uppercase tracking-[0.26em] text-[#E9B949]">
+              {brandName} · Sreemangal
+            </p>
+          )}
           <h1 className="font-serif-en text-3xl text-white">Gallery Not Found</h1>
           <p className="text-sm text-white/70 leading-relaxed">
             {notFoundError || 'Please double-check the private gallery link shared by our studio.'}
@@ -427,7 +450,7 @@ export function ClientGalleryPage() {
             className="inline-flex items-center gap-2 border border-[#E9B949] text-[#E9B949] hover:bg-[#E9B949] hover:text-black px-5 py-2.5 text-xs uppercase tracking-[0.16em] transition-colors"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            Return to PK Photography
+            Return to {brandName}
           </Link>
         </div>
       </div>
@@ -439,11 +462,19 @@ export function ClientGalleryPage() {
     return (
       <div className="min-h-screen bg-[#101010] text-white flex flex-col items-center justify-center p-6">
         <div className="max-w-lg w-full border border-[#E9B949]/35 bg-[#000000] p-10 text-center space-y-6">
-          <div className="space-y-1">
-            <p className="text-[11px] uppercase tracking-[0.28em] text-[#E9B949]">
-              PK Photography
-            </p>
-            <p className="font-bn text-xs text-white/60">পিকে ফটোগ্রাফি · শ্রীমঙ্গল</p>
+          <div className="space-y-1.5">
+            {customLogoUrl ? (
+              <img
+                src={customLogoUrl}
+                alt={brandName}
+                className="max-h-10 w-auto max-w-[180px] object-contain mx-auto"
+              />
+            ) : (
+              <p className="text-[11px] uppercase tracking-[0.28em] text-[#E9B949]">
+                {brandName}
+              </p>
+            )}
+            <p className="font-bn text-xs text-white/60">{brandNameBn} · শ্রীমঙ্গল</p>
           </div>
 
           <Clock className="w-9 h-9 text-[#E9B949] mx-auto" strokeWidth={1.4} />
@@ -483,15 +514,31 @@ export function ClientGalleryPage() {
   if (!galleryToken || !session) {
     return (
       <div className="min-h-screen bg-[#101010] text-white flex flex-col justify-between">
-        <header className="px-6 py-5 border-b border-white/10 flex items-center justify-between">
-          <Link to="/" className="flex items-center gap-3">
-            <span className="font-serif-en text-lg tracking-[0.14em] text-white">
-              PK PHOTOGRAPHY
-            </span>
-            <span className="hidden sm:inline text-white/30">·</span>
-            <span className="hidden sm:inline font-bn text-xs text-[#E9B949]">পিকে ফটোগ্রাফি</span>
+        <header className="px-6 py-4 border-b border-white/10 flex items-center justify-between gap-4 antialiased">
+          <Link to="/" className="flex items-center gap-3 min-w-0">
+            {customLogoUrl ? (
+              <img
+                src={customLogoUrl}
+                alt={brandName}
+                className="max-h-9 w-auto max-w-[160px] object-contain shrink-0"
+              />
+            ) : (
+              <span
+                className={`${
+                  isBanglaBrand ? 'font-bn font-semibold' : 'font-serif-en tracking-[0.14em] uppercase'
+                } text-lg text-white truncate`}
+              >
+                {brandName}
+              </span>
+            )}
+            {!customLogoUrl && (
+              <>
+                <span className="hidden sm:inline text-white/30">·</span>
+                <span className="hidden sm:inline font-bn text-xs text-[#E9B949]">{brandNameBn}</span>
+              </>
+            )}
           </Link>
-          <span className="text-[11px] uppercase tracking-[0.2em] text-white/50">
+          <span className="text-[11px] uppercase tracking-[0.2em] text-white/50 shrink-0">
             Private Client Proofing
           </span>
         </header>
@@ -557,7 +604,7 @@ export function ClientGalleryPage() {
         </main>
 
         <footer className="px-6 py-4 border-t border-white/10 text-center text-[11px] text-white/40">
-          PK Photography · Sreemangal, Bangladesh
+          {brandName} · Sreemangal, Bangladesh
         </footer>
       </div>
     );
@@ -567,26 +614,37 @@ export function ClientGalleryPage() {
   return (
     <div className="min-h-screen bg-[#FFFFFF] text-[#141414]">
       {/* Sticky Top Header */}
-      <header className="sticky top-0 z-30 bg-[#000000] text-white border-b border-white/10">
+      <header className="sticky top-0 z-30 bg-[#000000] text-white border-b border-white/10 antialiased">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2.5 text-[11px] uppercase tracking-[0.22em] text-[#E9B949]">
-              <span>PK Photography Proofing</span>
-              {session.daysRemaining !== null && (
-                <>
-                  <span className="text-white/30">·</span>
-                  <span className="text-white/65 tabular-nums">
-                    {session.daysRemaining}d remaining
-                  </span>
-                </>
+          <div className="flex items-center gap-4 min-w-0">
+            {customLogoUrl && (
+              <Link to="/" className="shrink-0 hidden sm:flex items-center pr-3 border-r border-white/15">
+                <img
+                  src={customLogoUrl}
+                  alt={brandName}
+                  className="max-h-9 w-auto max-w-[140px] object-contain"
+                />
+              </Link>
+            )}
+            <div className="min-w-0">
+              <div className="flex items-center gap-2.5 text-[11px] uppercase tracking-[0.22em] text-[#E9B949]">
+                <span>{brandName} Proofing</span>
+                {session.daysRemaining !== null && (
+                  <>
+                    <span className="text-white/30">·</span>
+                    <span className="text-white/65 tabular-nums">
+                      {session.daysRemaining}d remaining
+                    </span>
+                  </>
+                )}
+              </div>
+              <h1 className="font-serif-en text-xl sm:text-2xl text-white truncate mt-0.5">
+                {session.clientName} — {session.albumTitle}
+              </h1>
+              {session.albumTitleBn && (
+                <p className="font-bn text-xs text-white/65 truncate">{session.albumTitleBn}</p>
               )}
             </div>
-            <h1 className="font-serif-en text-xl sm:text-2xl text-white truncate mt-0.5">
-              {session.clientName} — {session.albumTitle}
-            </h1>
-            {session.albumTitleBn && (
-              <p className="font-bn text-xs text-white/65 truncate">{session.albumTitleBn}</p>
-            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-3">

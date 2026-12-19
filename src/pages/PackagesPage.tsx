@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ResilientImage } from '../components/ResilientImage';
+import { useSiteSettings } from '../context/SiteSettingsContext';
 import {
   MEDIA,
   OFFICIAL_PACKAGE_MODAL_META,
@@ -187,6 +188,10 @@ function PlanCard({
 }
 
 export function PackagesPage() {
+  const { settings } = useSiteSettings();
+  const weddingCover = settings.pkg_cover_wedding?.trim() || MEDIA.outdoorForest;
+  const outdoorCover = settings.pkg_cover_outdoor?.trim() || MEDIA.sreemangalTea;
+
   return (
     <div className="pk-page-animate">
       <section className="page-sec">
@@ -200,8 +205,8 @@ export function PackagesPage() {
           <figure className="pkg-card">
             <Link className="ph" to="/packages/wedding">
               <ResilientImage
-                src={MEDIA.outdoorForest}
-                alt="Couple in a forest with the bride's red veil flying in the wind. Photograph by the PK Photography team"
+                src={weddingCover}
+                alt="Wedding Packages — photographed by the PK Photography team"
                 loading="lazy"
               />
             </Link>
@@ -214,8 +219,8 @@ export function PackagesPage() {
           <figure className="pkg-card">
             <Link className="ph" to="/packages/outdoor">
               <ResilientImage
-                src={MEDIA.sreemangalTea}
-                alt="Couple in Sreemangal tea gardens for pre-wedding outdoor photography. Photograph by the PK Photography team"
+                src={outdoorCover}
+                alt="Outdoor Pre & Post-Wedding Packages — photographed by the PK Photography team"
                 loading="lazy"
               />
             </Link>

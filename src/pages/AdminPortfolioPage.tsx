@@ -141,13 +141,13 @@ export function AdminPortfolioPage() {
     description: '',
   });
 
-  // Hero Slide Creation Form State
+  // Hero Slide Creation Form State (text fields are optional; public carousel shows pure photos)
   const [heroForm, setHeroForm] = useState({
     imageUrl: '',
-    subtitle: 'WEDDING PHOTOGRAPHY & CINEMATOGRAPHY - BANGLADESH',
-    title: 'Others Capture Images, We Capture Emotions',
-    ctaText: 'Book Your date — 01617-666229',
-    ctaLink: 'tel:01617666229',
+    subtitle: '',
+    title: '',
+    ctaText: '',
+    ctaLink: '',
   });
   const [heroUploadFile, setHeroUploadFile] = useState<File | null>(null);
   const [editingSlide, setEditingSlide] = useState<CmsHeroSlide | null>(null);
@@ -1930,7 +1930,8 @@ export function AdminPortfolioPage() {
                     <h2 className="font-serif-en text-2xl text-[#141414]">Homepage Hero Slider</h2>
                     <p className="text-sm text-[#5F5F5A]">
                       Changes here immediately update the full-width carousel on the public Home
-                      page.
+                      page. The public carousel displays pure, full-clarity photographs with no text
+                      overlay (optional label/alt fields below are stored for reference &amp; accessibility).
                     </p>
                   </div>
                 </div>
@@ -1972,41 +1973,27 @@ export function AdminPortfolioPage() {
                   </label>
 
                   <label className="block space-y-1">
-                    <span className="text-xs font-medium text-[#141414]">Gold Subtitle</span>
-                    <input
-                      type="text"
-                      value={heroForm.subtitle}
-                      onChange={(e) => setHeroForm((p) => ({ ...p, subtitle: e.target.value }))}
-                      className="w-full px-3 py-2 border border-[#E3E3DD] text-sm"
-                    />
-                  </label>
-
-                  <label className="block space-y-1">
-                    <span className="text-xs font-medium text-[#141414]">Headline Title</span>
+                    <span className="text-xs font-medium text-[#141414]">
+                      Alt Text / Caption (Optional)
+                    </span>
                     <input
                       type="text"
                       value={heroForm.title}
                       onChange={(e) => setHeroForm((p) => ({ ...p, title: e.target.value }))}
+                      placeholder="e.g. Bridal portrait in Sreemangal"
                       className="w-full px-3 py-2 border border-[#E3E3DD] text-sm"
                     />
                   </label>
 
                   <label className="block space-y-1">
-                    <span className="text-xs font-medium text-[#141414]">CTA Button Text</span>
+                    <span className="text-xs font-medium text-[#141414]">
+                      Internal Note / Subtitle (Optional)
+                    </span>
                     <input
                       type="text"
-                      value={heroForm.ctaText}
-                      onChange={(e) => setHeroForm((p) => ({ ...p, ctaText: e.target.value }))}
-                      className="w-full px-3 py-2 border border-[#E3E3DD] text-sm"
-                    />
-                  </label>
-
-                  <label className="block space-y-1">
-                    <span className="text-xs font-medium text-[#141414]">CTA Link</span>
-                    <input
-                      type="text"
-                      value={heroForm.ctaLink}
-                      onChange={(e) => setHeroForm((p) => ({ ...p, ctaLink: e.target.value }))}
+                      value={heroForm.subtitle}
+                      onChange={(e) => setHeroForm((p) => ({ ...p, subtitle: e.target.value }))}
+                      placeholder="Optional note"
                       className="w-full px-3 py-2 border border-[#E3E3DD] text-sm"
                     />
                   </label>
@@ -2031,20 +2018,22 @@ export function AdminPortfolioPage() {
                       <div className="w-full md:w-44 aspect-[16/9] shrink-0 bg-black overflow-hidden">
                         <ResilientImage
                           src={slide.imageUrl}
-                          alt={slide.title}
+                          alt={slide.title || `Hero Slide ${idx + 1}`}
                           className="w-full h-full object-cover"
                         />
                       </div>
 
                       <div className="flex-1 min-w-0 space-y-1">
-                        <p className="text-[11px] tracking-wider text-[#A97A1D] font-medium truncate">
-                          {slide.subtitle}
-                        </p>
+                        {slide.subtitle && (
+                          <p className="text-[11px] tracking-wider text-[#A97A1D] font-medium truncate">
+                            {slide.subtitle}
+                          </p>
+                        )}
                         <p className="font-serif-en text-lg text-[#141414] truncate">
-                          {slide.title}
+                          {slide.title || `Hero Photo Slide #${idx + 1}`}
                         </p>
                         <p className="text-xs text-[#5F5F5A] truncate">
-                          CTA: {slide.ctaText} ({slide.ctaLink})
+                          {slide.imageUrl}
                         </p>
                       </div>
 

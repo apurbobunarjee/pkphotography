@@ -12,6 +12,7 @@ import {
   Users,
 } from 'lucide-react';
 import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
+import { SocialPlatformIcon, type SocialPlatformKey } from '../components/SocialLinks';
 import { useAuth } from '../context/AuthContext';
 import { useSiteSettings } from '../context/SiteSettingsContext';
 import type { AdminUserRecord, OrphanScanResult, SiteSettingsMap } from '../types/cms';
@@ -109,6 +110,23 @@ export function AdminSettingsUsersPage() {
     }
   }
 
+  async function persistSettingPatch(patch: Record<string, string>, okMessage: string) {
+    setSettings((prev) => ({ ...prev, ...patch }));
+    const saveRes = await authFetch('/api/admin/settings', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ settings: patch }),
+    });
+    const saveData = await saveRes.json();
+    if (!saveRes.ok) {
+      flash('error', saveData.error || 'Could not apply setting update.');
+      return;
+    }
+    if (saveData.settings) setSettings(saveData.settings);
+    await refreshSettings();
+    flash('ok', okMessage);
+  }
+
   async function handleUploadBrandAsset(
     fieldKey: 'logo_url' | 'favicon_url',
     e: ChangeEvent<HTMLInputElement>
@@ -126,8 +144,12 @@ export function AdminSettingsUsersPage() {
       if (!res.ok) {
         flash('error', data.error || 'Asset upload failed.');
       } else {
-        setField(fieldKey, data.url);
-        flash('ok', 'Asset uploaded. Click Save Settings to apply.');
+        await persistSettingPatch(
+          { [fieldKey]: data.url },
+          fieldKey === 'logo_url'
+            ? 'Brand logo uploaded and applied live across the Admin Panel & Public Site.'
+            : 'Favicon uploaded and applied live.'
+        );
       }
     } catch {
       flash('error', 'Upload failed.');
@@ -469,61 +491,124 @@ export function AdminSettingsUsersPage() {
                 </div>
               </div>
 
-              {/* Social Links */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 border-t border-[#E3E3DD] pt-5">
-                <div>
-                  <label className="block text-xs uppercase tracking-[0.14em] text-[#5F5F5A] mb-1">
-                    Facebook URL
-                  </label>
-                  <input
-                    type="url"
-                    value={settings.facebook_url || ''}
-                    onChange={(e) => setField('facebook_url', e.target.value)}
-                    className="w-full border border-[#E3E3DD] px-3 py-2 text-xs"
-                  />
+              {/* Social Links (6 Platforms — 3x2 Responsive Grid) */}
+              <div className="border-t border-[#E3E3DD] pt-5 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-1">
+                  <h2 className="font-serif-en text-xl text-[#141414]">Social Media Links</h2>
+                  <p className="text-xs text-[#5F5F5A]">
+                    Leave any field blank to hide its icon from the public site.
+                  </p>
                 </div>
-                <div>
-                  <label className="block text-xs uppercase tracking-[0.14em] text-[#5F5F5A] mb-1">
-                    Instagram URL
-                  </label>
-                  <input
-                    type="url"
-                    value={settings.instagram_url || ''}
-                    onChange={(e) => setField('instagram_url', e.target.value)}
-                    className="w-full border border-[#E3E3DD] px-3 py-2 text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs uppercase tracking-[0.14em] text-[#5F5F5A] mb-1">
-                    YouTube URL
-                  </label>
-                  <input
-                    type="url"
-                    value={settings.youtube_url || ''}
-                    onChange={(e) => setField('youtube_url', e.target.value)}
-                    className="w-full border border-[#E3E3DD] px-3 py-2 text-xs"
-                  />
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {(
+                    [
+                      {
+                        platform: 'facebook' as SocialPlatformKey,
+                        key: 'facebook_url',
+                        label: 'Facebook URL',
+                        type: 'url',
+                        placeholder: 'https://www.facebook.com/...',
+                      },
+                      {
+                        platform: 'instagram' as SocialPlatformKey,
+                        key: 'instagram_url',
+                        label: 'Instagram URL',
+                        type: 'url',
+                        placeholder: 'https://www.instagram.com/...',
+                      },
+                      {
+                        platform: 'linkedin' as SocialPlatformKey,
+                        key: 'linkedin_url',
+                        label: 'LinkedIn URL',
+                        type: 'url',
+                        placeholder: 'https://www.linkedin.com/...',
+                      },
+                      {
+                        platform: 'flickr' as SocialPlatformKey,
+                        key: 'flickr_url',
+                        label: 'Flickr URL',
+                        type: 'url',
+                        placeholder: 'https://www.flickr.com/photos/...',
+                      },
+                      {
+                        platform: 'whatsapp' as SocialPlatformKey,
+                        key: 'whatsapp_url',
+                        label: 'WhatsApp URL / Number',
+                        type: 'text',
+                        placeholder: 'https://wa.me/8801617666229 or 01617-666229',
+                      },
+                      {
+                        platform: 'youtube' as SocialPlatformKey,
+                        key: 'youtube_url',
+                        label: 'YouTube URL',
+                        type: 'url',
+                        placeholder: 'https://www.youtube.com/@...',
+                      },
+                    ] as const
+                  ).map((item) => (
+                    <div key={item.key}>
+                      <label className="flex items-center gap-1.5 text-xs uppercase tracking-[0.14em] text-[#5F5F5A] mb-1.5">
+                        <SocialPlatformIcon
+                          platform={item.platform}
+                          className="w-3.5 h-3.5 text-[#141414] shrink-0"
+                        />
+                        <span>{item.label}</span>
+                      </label>
+                      <input
+                        type={item.type}
+                        value={settings[item.key] || ''}
+                        onChange={(e) => setField(item.key, e.target.value)}
+                        placeholder={item.placeholder}
+                        className="w-full border border-[#E3E3DD] px-3 py-2 text-xs focus:outline-none focus:border-[#A97A1D]"
+                      />
+                    </div>
+                  ))}
                 </div>
               </div>
 
               {/* Logo & Favicon Upload */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 border-t border-[#E3E3DD] pt-5">
-                <div className="border border-[#E3E3DD] p-4 bg-[#F6F6F3] space-y-2">
-                  <div className="flex items-center justify-between">
+                <div className="border border-[#E3E3DD] p-4 bg-[#F6F6F3] space-y-3">
+                  <div className="flex items-center justify-between gap-2">
                     <span className="text-xs uppercase tracking-[0.14em] text-[#5F5F5A]">
                       Custom Logo URL
                     </span>
-                    <label className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#101010] text-white text-[11px] uppercase cursor-pointer hover:bg-[#A97A1D]">
-                      <Upload className="w-3 h-3" />
-                      Upload
-                      <input
-                        type="file"
-                        accept="image/png,image/webp,image/jpeg"
-                        onChange={(e) => handleUploadBrandAsset('logo_url', e)}
-                        className="hidden"
-                      />
-                    </label>
+                    <div className="flex items-center gap-1.5">
+                      {settings.logo_url?.trim() && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void persistSettingPatch(
+                              { logo_url: '' },
+                              'Custom logo removed. Default brand mark restored.'
+                            )
+                          }
+                          className="px-2 py-1 border border-[#E3E3DD] bg-white text-[11px] uppercase text-[#5F5F5A] hover:border-[#A97A1D] hover:text-[#A97A1D] cursor-pointer"
+                        >
+                          Remove
+                        </button>
+                      )}
+                      <label className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#101010] text-white text-[11px] uppercase cursor-pointer hover:bg-[#A97A1D]">
+                        <Upload className="w-3 h-3" />
+                        Upload
+                        <input
+                          type="file"
+                          accept="image/png,image/webp,image/jpeg"
+                          onChange={(e) => handleUploadBrandAsset('logo_url', e)}
+                          className="hidden"
+                        />
+                      </label>
+                    </div>
                   </div>
+                  {settings.logo_url?.trim() && (
+                    <div className="bg-[#101010] border border-white/10 px-4 py-3 flex items-center justify-center">
+                      <img
+                        src={settings.logo_url}
+                        alt={settings.brand_name || 'Brand Logo'}
+                        className="max-h-11 w-auto object-contain"
+                      />
+                    </div>
+                  )}
                   <input
                     type="text"
                     value={settings.logo_url || ''}
@@ -531,8 +616,24 @@ export function AdminSettingsUsersPage() {
                     placeholder="Optional custom logo path"
                     className="w-full bg-white border border-[#E3E3DD] px-3 py-1.5 text-xs"
                   />
+                  <label className="flex items-center gap-2.5 pt-1 text-xs text-[#141414] cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={settings.admin_show_brand_text !== 'false'}
+                      onChange={(e) =>
+                        void persistSettingPatch(
+                          { admin_show_brand_text: e.target.checked ? 'true' : 'false' },
+                          e.target.checked
+                            ? 'Brand text enabled beside logo in Admin.'
+                            : 'Admin header switched to logo-only mode.'
+                        )
+                      }
+                      className="w-4 h-4 accent-[#A97A1D]"
+                    />
+                    <span>Show Brand Text Beside Logo in Admin</span>
+                  </label>
                 </div>
-                <div className="border border-[#E3E3DD] p-4 bg-[#F6F6F3] space-y-2">
+                <div className="border border-[#E3E3DD] p-4 bg-[#F6F6F3] space-y-3">
                   <div className="flex items-center justify-between">
                     <span className="text-xs uppercase tracking-[0.14em] text-[#5F5F5A]">
                       Favicon URL
@@ -548,6 +649,15 @@ export function AdminSettingsUsersPage() {
                       />
                     </label>
                   </div>
+                  {settings.favicon_url?.trim() && (
+                    <div className="bg-white border border-[#E3E3DD] px-4 py-3 flex items-center justify-center">
+                      <img
+                        src={settings.favicon_url}
+                        alt="Favicon preview"
+                        className="w-8 h-8 object-contain"
+                      />
+                    </div>
+                  )}
                   <input
                     type="text"
                     value={settings.favicon_url || ''}

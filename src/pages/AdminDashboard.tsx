@@ -31,7 +31,8 @@ import {
 import { BrandBoxLogo } from '../components/PublicLayout';
 import { useAuth } from '../context/AuthContext';
 import { formatBdtAmount } from '../context/CartContext';
-import type { PackageItem } from '../data/brand';
+import { useSiteSettings } from '../context/SiteSettingsContext';
+import { BRAND, type PackageItem } from '../data/brand';
 import type { AdminAnalyticsPayload, StudioNotificationItem } from '../types/cms';
 
 interface BookingRecord {
@@ -90,8 +91,20 @@ function isSafeExternalUrl(url: string): boolean {
 
 export function AdminLayout() {
   const { isAuthenticated, user, logout, authFetch } = useAuth();
+  const { settings } = useSiteSettings();
   const navigate = useNavigate();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+
+  const customLogoUrl = settings.logo_url?.trim() || '';
+  const brandName = settings.brand_name?.trim() || BRAND.nameEn;
+  const showBrandText = settings.admin_show_brand_text !== 'false';
+  const brandHasBengali = /[\u0980-\u09FF]/.test(brandName);
+  const roleBadgeLabel =
+    user?.role === 'super_admin'
+      ? 'Super Admin'
+      : user?.role === 'editor'
+      ? 'Editor'
+      : user?.role || 'Studio Admin';
 
   // Notifications Bell state
   const [notifOpen, setNotifOpen] = useState(false);
@@ -172,20 +185,51 @@ export function AdminLayout() {
         }`}
       >
         <div className="flex flex-col min-h-0 flex-1">
-          <div className="h-16 px-5 border-b border-white/10 flex items-center justify-between">
-            <Link to="/admin" className="inline-flex items-center gap-3">
-              <BrandBoxLogo variant="dark" size="sm" />
-              <div className="leading-tight">
-                <p className="font-serif-en text-sm text-white">PK Photography</p>
-                <p className="text-[11px] text-[#E9B949] uppercase tracking-wider">
-                  {user?.role === 'super_admin' ? 'Super Admin' : user?.role || 'Studio Admin'}
+          <div className="min-h-[72px] px-4 py-3 border-b border-white/10 flex items-center justify-between gap-2 antialiased">
+            <Link
+              to="/admin"
+              className={`min-w-0 flex-1 ${
+                customLogoUrl && !showBrandText
+                  ? 'flex flex-col items-start gap-1'
+                  : 'flex items-center gap-3'
+              }`}
+            >
+              {customLogoUrl ? (
+                <img
+                  src={customLogoUrl}
+                  alt={brandName}
+                  className={
+                    showBrandText
+                      ? 'max-h-11 w-auto max-w-[116px] object-contain shrink-0'
+                      : 'max-h-11 w-auto max-w-[184px] object-contain shrink-0'
+                  }
+                />
+              ) : (
+                <BrandBoxLogo variant="dark" size="sm" />
+              )}
+              {(!customLogoUrl || showBrandText) ? (
+                <div className="min-w-0 leading-tight">
+                  <p
+                    className={`${
+                      brandHasBengali ? 'font-bn' : 'font-serif-en'
+                    } text-[15px] font-semibold tracking-wide text-white truncate antialiased`}
+                  >
+                    {brandName}
+                  </p>
+                  <p className="text-[10px] font-semibold text-[#E9B949] uppercase tracking-[0.16em] mt-0.5 truncate">
+                    {roleBadgeLabel}
+                  </p>
+                </div>
+              ) : (
+                <p className="text-[10px] font-semibold text-[#E9B949] uppercase tracking-[0.16em] truncate">
+                  {roleBadgeLabel}
                 </p>
-              </div>
+              )}
             </Link>
             <button
               type="button"
               onClick={() => setSidebarOpen(false)}
-              className="lg:hidden text-white/70 hover:text-[#E9B949] cursor-pointer"
+              className="lg:hidden text-white/70 hover:text-[#E9B949] shrink-0 cursor-pointer"
               aria-label="Close sidebar"
             >
               <X className="w-5 h-5" />
@@ -248,16 +292,39 @@ export function AdminLayout() {
       {/* Main Admin Workspace */}
       <div className="flex-1 flex flex-col min-w-0">
         <header className="print:hidden h-16 bg-white border-b border-[#E3E3DD] px-4 sm:px-8 flex items-center justify-between gap-4 sticky top-0 z-30">
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setSidebarOpen(true)}
               aria-label="Open admin menu"
-              className="lg:hidden w-9 h-9 inline-flex items-center justify-center border border-[#E3E3DD] text-[#141414] cursor-pointer"
+              className="lg:hidden w-9 h-9 inline-flex items-center justify-center border border-[#E3E3DD] text-[#141414] shrink-0 cursor-pointer"
             >
               <Menu className="w-5 h-5" />
             </button>
-            <span className="font-serif-en text-lg text-[#141414]">
+            <Link
+              to="/admin"
+              className="lg:hidden inline-flex items-center gap-2 min-w-0"
+              aria-label={brandName}
+            >
+              {customLogoUrl ? (
+                <span className="inline-flex items-center bg-[#101010] px-2.5 py-1 shrink-0">
+                  <img
+                    src={customLogoUrl}
+                    alt={brandName}
+                    className="max-h-7 w-auto max-w-[116px] object-contain"
+                  />
+                </span>
+              ) : (
+                <span
+                  className={`${
+                    brandHasBengali ? 'font-bn' : 'font-serif-en'
+                  } text-base font-semibold text-[#141414] truncate antialiased`}
+                >
+                  {brandName}
+                </span>
+              )}
+            </Link>
+            <span className="hidden lg:inline font-serif-en text-lg text-[#141414] antialiased truncate">
               Studio Management Workspace
             </span>
           </div>
