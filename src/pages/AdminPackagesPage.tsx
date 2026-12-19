@@ -1,10 +1,26 @@
-import { Edit3, Image as ImageIcon, Plus, RotateCcw, Sparkles, Star, Trash2, Upload, X } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowUp,
+  Check,
+  Edit3,
+  Eye,
+  EyeOff,
+  Image as ImageIcon,
+  Plus,
+  RotateCcw,
+  Sparkles,
+  Star,
+  Tags,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ResilientImage } from '../components/ResilientImage';
 import { useAuth } from '../context/AuthContext';
 import { useSiteSettings } from '../context/SiteSettingsContext';
 import { MEDIA } from '../data/brand';
-import type { CmsPackage, CmsPackageAddon } from '../types/cms';
+import type { CmsPackage, CmsPackageAddon, CmsPackageTab } from '../types/cms';
 
 type TabMode = 'packages' | 'addons';
 type CategoryFilter = 'all' | 'wedding' | 'outdoor' | 'custom';
@@ -75,6 +91,7 @@ export function AdminPackagesPage() {
 
   const [packages, setPackages] = useState<CmsPackage[]>([]);
   const [addons, setAddons] = useState<CmsPackageAddon[]>([]);
+  const [packageTabs, setPackageTabs] = useState<CmsPackageTab[]>([]);
   const [categoryCovers, setCategoryCovers] = useState<{ wedding: string; outdoor: string }>({
     wedding: '',
     outdoor: '',
@@ -84,6 +101,19 @@ export function AdminPackagesPage() {
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
+
+  // Package Tabs management state
+  const [newTabNames, setNewTabNames] = useState<{ wedding: string; outdoor: string }>({
+    wedding: '',
+    outdoor: '',
+  });
+  const [addingTabCat, setAddingTabCat] = useState<'wedding' | 'outdoor' | null>(null);
+  const [renamingTabId, setRenamingTabId] = useState<number | null>(null);
+  const [renameTabValue, setRenameTabValue] = useState('');
+  const [savingTabId, setSavingTabId] = useState<number | null>(null);
+  const [deleteTabModal, setDeleteTabModal] = useState<CmsPackageTab | null>(null);
+  const [reassignTargetTabId, setReassignTargetTabId] = useState<string>('');
+  const [deletingTab, setDeletingTab] = useState(false);
 
   // Package modal
   const [pkgModalOpen, setPkgModalOpen] = useState(false);
@@ -104,12 +134,14 @@ export function AdminPackagesPage() {
     setLoading(true);
     setError('');
     try {
-      const [pRes, aRes] = await Promise.all([
-        authFetch('/api/admin/packages'),
-        authFetch('/api/admin/package-addons'),
+      const [pRes, aRes, tRes] = await Promise.all([
+        authFetch('/api/admin/packages', { cache: 'no-store' }),
+        authFetch('/api/admin/package-addons', { cache: 'no-store' }),
+        authFetch('/api/admin/package-tabs', { cache: 'no-store' }),
       ]);
       const pData = await pRes.json();
       const aData = await aRes.json();
+      const tData = await tRes.json();
       if (!pRes.ok) throw new Error(pData?.error || 'Failed to load packages.');
       setPackages(pData.packages || []);
       if (pData.categoryCovers) {
@@ -119,6 +151,9 @@ export function AdminPackagesPage() {
         });
       }
       if (aRes.ok) setAddons(aData.addons || []);
+      if (tRes.ok && Array.isArray(tData?.tabs)) {
+        setPackageTabs(tData.tabs as CmsPackageTab[]);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load packages & add-ons.');
     } finally {
@@ -129,6 +164,185 @@ export function AdminPackagesPage() {
   useEffect(() => {
     loadAll();
   }, [loadAll]);
+
+  const weddingTabs = useMemo(
+    () =>
+      packageTabs
+        .filter((t) => t.category === 'wedding')
+        .sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id),
+    [packageTabs]
+  );
+
+  const outdoorTabs = useMemo(
+    () =>
+      packageTabs
+        .filter((t) => t.category === 'outdoor')
+        .sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id),
+    [packageTabs]
+  );
+
+  const handleCreateTab = async (category: 'wedding' | 'outdoor', e: React.FormEvent) => {
+    e.preventDefault();
+    const name = newTabNames[category].trim();
+    if (!name) return;
+    setAddingTabCat(category);
+    setError('');
+    setNotice('');
+    try {
+      const res = await authFetch('/api/admin/package-tabs', {
+        method: 'POST',
+        body: JSON.stringify({ category, name }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || 'Could not create tab.');
+      setNewTabNames((prev) => ({ ...prev, [category]: '' }));
+      setNotice(`Added "${name}" tab under ${category === 'wedding' ? 'Wedding' : 'Outdoor'}.`);
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to create tab.');
+    } finally {
+      setAddingTabCat(null);
+    }
+  };
+
+  const handleSaveTabRename = async (tabItem: CmsPackageTab) => {
+    const trimmed = renameTabValue.trim();
+    if (!trimmed) {
+      setError('Tab name cannot be empty.');
+      return;
+    }
+    if (trimmed === tabItem.name) {
+      setRenamingTabId(null);
+      return;
+    }
+    setSavingTabId(tabItem.id);
+    setError('');
+    setNotice('');
+    try {
+      const res = await authFetch(`/api/admin/package-tabs/${tabItem.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({ name: trimmed }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || 'Failed to rename tab.');
+      setRenamingTabId(null);
+      const moved = Number(data?.migratedPackagesCount || 0);
+      setNotice(
+        moved > 0
+          ? `Renamed tab to "${trimmed}" and updated ${moved} linked package${moved === 1 ? '' : 's'}.`
+          : `Renamed tab to "${trimmed}".`
+      );
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to rename tab.');
+    } finally {
+      setSavingTabId(null);
+    }
+  };
+
+  const handleToggleTabActive = async (tabItem: CmsPackageTab) => {
+    setSavingTabId(tabItem.id);
+    setError('');
+    try {
+      const nextActive = !tabItem.isActive;
+      const res = await authFetch(`/api/admin/package-tabs/${tabItem.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({ isActive: nextActive }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || 'Failed to update tab visibility.');
+      setPackageTabs((prev) =>
+        prev.map((t) => (t.id === tabItem.id ? { ...t, isActive: nextActive } : t))
+      );
+      setNotice(
+        nextActive
+          ? `Tab "${tabItem.name}" is now visible on the public site.`
+          : `Tab "${tabItem.name}" hidden from the public site.`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update tab visibility.');
+    } finally {
+      setSavingTabId(null);
+    }
+  };
+
+  const handleMoveTabOrder = async (
+    siblings: CmsPackageTab[],
+    index: number,
+    direction: -1 | 1
+  ) => {
+    const swapIdx = index + direction;
+    if (swapIdx < 0 || swapIdx >= siblings.length) return;
+    const reordered = [...siblings];
+    const [moved] = reordered.splice(index, 1);
+    reordered.splice(swapIdx, 0, moved);
+    const items = reordered.map((t, i) => ({ id: t.id, sort_order: i + 1 }));
+
+    // Optimistic UI update
+    const orderMap = new Map(items.map((item) => [item.id, item.sort_order]));
+    setPackageTabs((prev) =>
+      prev.map((t) => (orderMap.has(t.id) ? { ...t, sortOrder: orderMap.get(t.id)! } : t))
+    );
+
+    try {
+      const res = await authFetch('/api/admin/package-tabs/reorder', {
+        method: 'POST',
+        body: JSON.stringify({ items }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || 'Failed to reorder tabs.');
+      setNotice('Tab order updated.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to reorder tabs.');
+      await loadAll();
+    }
+  };
+
+  const requestDeleteTab = (tabItem: CmsPackageTab) => {
+    const pkgCount = Number(tabItem.packageCount || 0);
+    if (pkgCount > 0) {
+      const otherTabs = packageTabs.filter(
+        (t) => t.category === tabItem.category && t.id !== tabItem.id
+      );
+      setReassignTargetTabId(otherTabs[0] ? String(otherTabs[0].id) : '');
+      setDeleteTabModal(tabItem);
+      return;
+    }
+    setConfirmDeleteKey(`tab-${tabItem.id}`);
+  };
+
+  const handleConfirmDeleteTab = async (
+    tabItem: CmsPackageTab,
+    options?: { reassignToTabId?: number; forceDelete?: boolean }
+  ) => {
+    setDeletingTab(true);
+    setError('');
+    setNotice('');
+    try {
+      const params = new URLSearchParams();
+      if (options?.reassignToTabId) params.set('reassignTo', String(options.reassignToTabId));
+      if (options?.forceDelete) params.set('force', 'true');
+      const qs = params.toString() ? `?${params.toString()}` : '';
+      const res = await authFetch(`/api/admin/package-tabs/${tabItem.id}${qs}`, {
+        method: 'DELETE',
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || 'Failed to delete tab.');
+      setDeleteTabModal(null);
+      setConfirmDeleteKey(null);
+      const moved = Number(data?.reassignedCount || 0);
+      setNotice(
+        moved > 0
+          ? `Deleted tab "${tabItem.name}" and moved ${moved} package${moved === 1 ? '' : 's'} to the selected tab.`
+          : `Deleted tab "${tabItem.name}".`
+      );
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to delete tab.');
+    } finally {
+      setDeletingTab(false);
+    }
+  };
 
   const handleUploadCategoryCover = async (
     key: 'wedding' | 'outdoor',
@@ -201,8 +415,10 @@ export function AdminPackagesPage() {
 
   const openCreatePkg = () => {
     setEditingPkg(null);
+    const defaultWeddingSub = weddingTabs[0]?.name || 'Premium';
     setPkgForm({
       ...DEFAULT_PKG_FORM,
+      subCategory: defaultWeddingSub,
       sortOrder: String(packages.length + 1),
     });
     setPkgModalOpen(true);
@@ -501,6 +717,240 @@ export function AdminPackagesPage() {
               </div>
             );
           })}
+        </div>
+      </section>
+
+      {/* Package Tabs / Subcategories Management Panel */}
+      <section className="bg-white border border-[#E3E3DD] p-6 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#E3E3DD] pb-4">
+          <div className="flex items-start gap-2.5">
+            <Tags className="w-4 h-4 text-[#A97A1D] mt-1 shrink-0" />
+            <div>
+              <h2 className="font-serif-en text-xl text-[#141414]">
+                Package Tabs / Subcategories
+              </h2>
+              <p className="text-xs text-[#5F5F5A] mt-0.5">
+                Rename, add, reorder, hide, or delete tabs shown on{' '}
+                <span className="font-mono text-[#141414]">/packages/wedding</span>,{' '}
+                <span className="font-mono text-[#141414]">/packages/outdoor</span>, and{' '}
+                <span className="font-mono text-[#141414]">/book</span>. Renaming a tab automatically
+                updates all linked packages.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          {(
+            [
+              {
+                category: 'wedding' as const,
+                title: 'Wedding Package Tabs',
+                placeholder: 'e.g. Destination or Royal',
+                list: weddingTabs,
+              },
+              {
+                category: 'outdoor' as const,
+                title: 'Outdoor Package Tabs',
+                placeholder: 'e.g. প্রি ওয়েডিং / ডেস্টিনেশন',
+                list: outdoorTabs,
+              },
+            ] as const
+          ).map((group) => (
+            <div
+              key={group.category}
+              className="border border-[#E3E3DD] bg-[#F6F6F3]/50 p-4 flex flex-col gap-3.5"
+            >
+              <div className="flex items-center justify-between border-b border-[#E3E3DD] pb-2.5">
+                <h3 className="text-sm font-semibold text-[#141414]">{group.title}</h3>
+                <span className="text-[11px] text-[#5F5F5A] tabular-nums">
+                  {group.list.length} {group.list.length === 1 ? 'tab' : 'tabs'}
+                </span>
+              </div>
+
+              {group.list.length === 0 ? (
+                <p className="text-xs text-[#5F5F5A] py-3">
+                  No tabs yet. Add your first tab below.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {group.list.map((tabItem, idx) => {
+                    const isEditing = renamingTabId === tabItem.id;
+                    const isBusy = savingTabId === tabItem.id;
+                    const delKey = `tab-${tabItem.id}`;
+                    const count = Number(tabItem.packageCount || 0);
+                    return (
+                      <div
+                        key={tabItem.id}
+                        className={`bg-white border px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 ${
+                          tabItem.isActive ? 'border-[#E3E3DD]' : 'border-[#E3E3DD] opacity-70'
+                        }`}
+                      >
+                        {isEditing ? (
+                          <div className="flex-1 flex items-center gap-2 min-w-[200px]">
+                            <input
+                              type="text"
+                              value={renameTabValue}
+                              onChange={(e) => setRenameTabValue(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  handleSaveTabRename(tabItem);
+                                } else if (e.key === 'Escape') {
+                                  setRenamingTabId(null);
+                                }
+                              }}
+                              autoFocus
+                              className="flex-1 border border-[#141414] px-2.5 py-1.5 text-sm font-bn bg-white"
+                            />
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => handleSaveTabRename(tabItem)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#101010] text-[#E9B949] text-xs font-medium cursor-pointer disabled:opacity-50"
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                              Save
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setRenamingTabId(null)}
+                              className="px-2 py-1.5 border border-[#E3E3DD] text-xs text-[#5F5F5A] cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <>
+                            <div className="min-w-0 flex items-center gap-2 flex-wrap">
+                              <span className="font-bn text-sm font-medium text-[#141414] break-words">
+                                {tabItem.name}
+                              </span>
+                              <span className="text-[11px] px-2 py-0.5 bg-[#F6F6F3] border border-[#E3E3DD] text-[#5F5F5A] tabular-nums">
+                                {count} {count === 1 ? 'package' : 'packages'}
+                              </span>
+                              {!tabItem.isActive && (
+                                <span className="text-[10px] uppercase tracking-[0.12em] px-1.5 py-0.5 border border-[#E3E3DD] text-[#5F5F5A]">
+                                  Hidden
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => {
+                                  setRenamingTabId(tabItem.id);
+                                  setRenameTabValue(tabItem.name);
+                                }}
+                                title="Rename tab"
+                                className="inline-flex items-center gap-1 px-2 py-1 border border-[#E3E3DD] text-xs text-[#141414] hover:border-[#A97A1D] hover:text-[#A97A1D] cursor-pointer"
+                              >
+                                <Edit3 className="w-3 h-3" />
+                                Rename
+                              </button>
+
+                              <button
+                                type="button"
+                                disabled={idx === 0 || isBusy}
+                                onClick={() => handleMoveTabOrder(group.list, idx, -1)}
+                                title="Move tab up"
+                                aria-label={`Move ${tabItem.name} up`}
+                                className="p-1.5 border border-[#E3E3DD] text-[#5F5F5A] hover:text-[#141414] disabled:opacity-35 cursor-pointer"
+                              >
+                                <ArrowUp className="w-3.5 h-3.5" />
+                              </button>
+
+                              <button
+                                type="button"
+                                disabled={idx === group.list.length - 1 || isBusy}
+                                onClick={() => handleMoveTabOrder(group.list, idx, 1)}
+                                title="Move tab down"
+                                aria-label={`Move ${tabItem.name} down`}
+                                className="p-1.5 border border-[#E3E3DD] text-[#5F5F5A] hover:text-[#141414] disabled:opacity-35 cursor-pointer"
+                              >
+                                <ArrowDown className="w-3.5 h-3.5" />
+                              </button>
+
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => handleToggleTabActive(tabItem)}
+                                title={tabItem.isActive ? 'Hide tab' : 'Show tab'}
+                                aria-label={tabItem.isActive ? `Hide ${tabItem.name}` : `Show ${tabItem.name}`}
+                                className="p-1.5 border border-[#E3E3DD] text-[#5F5F5A] hover:text-[#141414] cursor-pointer"
+                              >
+                                {tabItem.isActive ? (
+                                  <Eye className="w-3.5 h-3.5 text-emerald-700" />
+                                ) : (
+                                  <EyeOff className="w-3.5 h-3.5" />
+                                )}
+                              </button>
+
+                              {confirmDeleteKey === delKey ? (
+                                <div className="inline-flex items-center gap-1 border border-red-300 bg-red-50 px-2 py-1 text-xs">
+                                  <button
+                                    type="button"
+                                    disabled={deletingTab}
+                                    onClick={() => handleConfirmDeleteTab(tabItem)}
+                                    className="text-red-700 font-semibold hover:underline cursor-pointer"
+                                  >
+                                    Confirm
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteKey(null)}
+                                    className="text-[#5F5F5A] cursor-pointer"
+                                  >
+                                    Cancel
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => requestDeleteTab(tabItem)}
+                                  title="Delete tab"
+                                  aria-label={`Delete ${tabItem.name}`}
+                                  className="p-1.5 border border-[#E3E3DD] text-[#5F5F5A] hover:text-red-700 hover:border-red-300 cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              <form
+                onSubmit={(e) => handleCreateTab(group.category, e)}
+                className="flex items-center gap-2 pt-1"
+              >
+                <input
+                  type="text"
+                  value={newTabNames[group.category]}
+                  onChange={(e) =>
+                    setNewTabNames((prev) => ({ ...prev, [group.category]: e.target.value }))
+                  }
+                  placeholder={group.placeholder}
+                  className="flex-1 bg-white border border-[#E3E3DD] px-3 py-2 text-sm font-bn"
+                />
+                <button
+                  type="submit"
+                  disabled={addingTabCat === group.category || !newTabNames[group.category].trim()}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#101010] text-[#E9B949] text-xs uppercase tracking-[0.14em] font-medium hover:bg-[#A97A1D] hover:text-white disabled:opacity-50 whitespace-nowrap cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  {addingTabCat === group.category ? 'Adding...' : 'Add Tab'}
+                </button>
+              </form>
+            </div>
+          ))}
         </div>
       </section>
 
@@ -812,18 +1262,20 @@ export function AdminPackagesPage() {
                   </label>
                   <select
                     value={pkgForm.category}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      const nextCat = e.target.value as 'wedding' | 'outdoor' | 'custom';
+                      const nextSub =
+                        nextCat === 'wedding'
+                          ? weddingTabs[0]?.name || 'Premium'
+                          : nextCat === 'outdoor'
+                          ? outdoorTabs[0]?.name || 'প্রি ওয়েডিং / পোস্ট ওয়েডিং'
+                          : 'Custom';
                       setPkgForm((p) => ({
                         ...p,
-                        category: e.target.value as 'wedding' | 'outdoor' | 'custom',
-                        subCategory:
-                          e.target.value === 'outdoor'
-                            ? 'প্রি ওয়েডিং / পোস্ট ওয়েডিং'
-                            : e.target.value === 'custom'
-                            ? 'Custom'
-                            : 'Premium',
-                      }))
-                    }
+                        category: nextCat,
+                        subCategory: nextSub,
+                      }));
+                    }}
                     className="w-full border border-[#E3E3DD] px-3 py-2 text-sm bg-white"
                   >
                     <option value="wedding">Wedding</option>
@@ -834,15 +1286,42 @@ export function AdminPackagesPage() {
 
                 <div>
                   <label className="block text-[11px] uppercase tracking-[0.14em] text-[#5F5F5A] mb-1">
-                    Subcategory
+                    Subcategory Tab
                   </label>
-                  <input
-                    type="text"
-                    value={pkgForm.subCategory}
-                    onChange={(e) => setPkgForm((p) => ({ ...p, subCategory: e.target.value }))}
-                    placeholder="Premium / Sonaton / Muslim"
-                    className="w-full border border-[#E3E3DD] px-3 py-2 text-sm font-bn"
-                  />
+                  {pkgForm.category === 'custom' ? (
+                    <input
+                      type="text"
+                      value={pkgForm.subCategory}
+                      onChange={(e) => setPkgForm((p) => ({ ...p, subCategory: e.target.value }))}
+                      placeholder="Custom"
+                      className="w-full border border-[#E3E3DD] px-3 py-2 text-sm font-bn"
+                    />
+                  ) : (() => {
+                    const availableTabs =
+                      pkgForm.category === 'outdoor' ? outdoorTabs : weddingTabs;
+                    const hasCurrent = availableTabs.some(
+                      (t) => t.name === pkgForm.subCategory
+                    );
+                    return (
+                      <select
+                        value={pkgForm.subCategory}
+                        onChange={(e) =>
+                          setPkgForm((p) => ({ ...p, subCategory: e.target.value }))
+                        }
+                        className="w-full border border-[#E3E3DD] px-3 py-2 text-sm font-bn bg-white"
+                      >
+                        {!hasCurrent && pkgForm.subCategory && (
+                          <option value={pkgForm.subCategory}>{pkgForm.subCategory}</option>
+                        )}
+                        {availableTabs.map((t) => (
+                          <option key={t.id} value={t.name}>
+                            {t.name}
+                            {!t.isActive ? ' (Hidden)' : ''}
+                          </option>
+                        ))}
+                      </select>
+                    );
+                  })()}
                 </div>
 
                 <div>
@@ -1175,6 +1654,112 @@ export function AdminPackagesPage() {
           </div>
         </div>
       )}
+
+      {/* Delete Tab with Linked Packages Modal */}
+      {deleteTabModal && (() => {
+        const siblingTabs = packageTabs.filter(
+          (t) => t.category === deleteTabModal.category && t.id !== deleteTabModal.id
+        );
+        const count = Number(deleteTabModal.packageCount || 0);
+        return (
+          <div
+            className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+            onClick={() => !deletingTab && setDeleteTabModal(null)}
+          >
+            <div
+              className="bg-white border border-[#E3E3DD] w-full max-w-md"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="bg-[#101010] text-white px-6 py-4 flex items-center justify-between">
+                <div>
+                  <p className="text-[10px] uppercase tracking-[0.2em] text-[#E9B949]">
+                    Delete Package Tab
+                  </p>
+                  <h2 className="font-serif-en text-xl mt-0.5 font-bn">
+                    {deleteTabModal.name}
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  disabled={deletingTab}
+                  onClick={() => setDeleteTabModal(null)}
+                  className="text-white/70 hover:text-white cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="p-6 space-y-4">
+                <p className="text-sm text-[#141414]">
+                  This tab currently has{' '}
+                  <strong className="tabular-nums">{count}</strong>{' '}
+                  {count === 1 ? 'package' : 'packages'} assigned to it. Choose how to handle those
+                  packages before deleting this tab:
+                </p>
+
+                {siblingTabs.length > 0 ? (
+                  <div className="space-y-2 bg-[#F6F6F3] border border-[#E3E3DD] p-3.5">
+                    <label className="block text-[11px] uppercase tracking-[0.14em] text-[#5F5F5A]">
+                      Move {count} {count === 1 ? 'package' : 'packages'} to another tab
+                    </label>
+                    <select
+                      value={reassignTargetTabId}
+                      onChange={(e) => setReassignTargetTabId(e.target.value)}
+                      className="w-full bg-white border border-[#E3E3DD] px-3 py-2 text-sm font-bn"
+                    >
+                      {siblingTabs.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.name}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      disabled={deletingTab || !reassignTargetTabId}
+                      onClick={() =>
+                        handleConfirmDeleteTab(deleteTabModal, {
+                          reassignToTabId: Number(reassignTargetTabId),
+                        })
+                      }
+                      className="w-full py-2.5 bg-[#101010] text-[#E9B949] text-xs uppercase tracking-[0.14em] font-semibold hover:bg-[#A97A1D] hover:text-white disabled:opacity-50 cursor-pointer"
+                    >
+                      {deletingTab ? 'Moving & Deleting...' : 'Move Packages & Delete Tab'}
+                    </button>
+                  </div>
+                ) : (
+                  <p className="text-xs text-[#5F5F5A] bg-[#F6F6F3] border border-[#E3E3DD] p-3">
+                    There are no other tabs in this category to move packages into. You can add a new
+                    tab first, or delete this tab anyway.
+                  </p>
+                )}
+
+                <div className="flex items-center justify-between gap-3 pt-2 border-t border-[#E3E3DD]">
+                  <button
+                    type="button"
+                    disabled={deletingTab}
+                    onClick={() =>
+                      handleConfirmDeleteTab(deleteTabModal, { forceDelete: true })
+                    }
+                    className="px-3.5 py-2 border border-red-300 text-red-700 text-xs font-medium hover:bg-red-50 disabled:opacity-50 cursor-pointer"
+                  >
+                    Delete Tab Anyway
+                  </button>
+                  <button
+                    type="button"
+                    disabled={deletingTab}
+                    onClick={() => setDeleteTabModal(null)}
+                    className="px-4 py-2 border border-[#E3E3DD] text-xs text-[#141414] cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

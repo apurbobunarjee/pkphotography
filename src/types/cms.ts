@@ -237,6 +237,18 @@ export interface CmsPackageAddon {
   sortOrder: number;
 }
 
+export interface CmsPackageTab {
+  id: number;
+  category: 'wedding' | 'outdoor';
+  name: string;
+  slug: string;
+  sortOrder: number;
+  isActive: boolean;
+  packageCount?: number;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
 export interface BlockedDateRecord {
   id: number;
   eventDate: string;

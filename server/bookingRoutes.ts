@@ -201,6 +201,32 @@ function formatAddonRow(row: Record<string, unknown>) {
   };
 }
 
+function slugifyTab(input: string, fallbackPrefix = 'tab'): string {
+  const cleaned = input
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9\s-]/g, '')
+    .replace(/\s+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 100);
+  return cleaned || `${fallbackPrefix}-${Date.now().toString(36).slice(-6)}`;
+}
+
+function formatPackageTabRow(row: Record<string, unknown>, packageCount?: number) {
+  return {
+    id: Number(row.id),
+    category: row.category === 'outdoor' ? ('outdoor' as const) : ('wedding' as const),
+    name: String(row.name || ''),
+    slug: String(row.slug || ''),
+    sortOrder: Number(row.sort_order || 0),
+    isActive: row.is_active === undefined ? true : Boolean(row.is_active),
+    ...(packageCount !== undefined ? { packageCount } : {}),
+    createdAt: row.created_at ? String(row.created_at) : undefined,
+    updatedAt: row.updated_at ? String(row.updated_at) : undefined,
+  };
+}
+
 async function getNextBookingCode(db: DbClient): Promise<string> {
   const year = new Date().getFullYear();
   const prefix = `PK-${year}-`;
@@ -438,6 +464,7 @@ export function registerBookingRoutes(app: Express, db: DbClient): void {
   // Public Packages API (returns active packages + custom category cover URLs)
   app.get('/api/packages', async (req, res) => {
     try {
+      res.setHeader('Cache-Control', 'no-store');
       const category = sanitizeString(req.query.category, 40);
       const [rows, categoryCovers] = await Promise.all([
         category
@@ -458,9 +485,32 @@ export function registerBookingRoutes(app: Express, db: DbClient): void {
     }
   });
 
+  // Public Package Subcategory Tabs API (optional ?category=wedding|outdoor)
+  app.get('/api/package-tabs', async (req, res) => {
+    try {
+      res.setHeader('Cache-Control', 'no-store');
+      const rawCategory = sanitizeString(req.query.category, 30).toLowerCase();
+      const validCategory =
+        rawCategory === 'wedding' || rawCategory === 'outdoor' ? rawCategory : '';
+      const rows = validCategory
+        ? await db.query<Record<string, unknown>>(
+            'SELECT * FROM package_tabs WHERE category = ? AND is_active = 1 ORDER BY sort_order ASC, id ASC',
+            [validCategory]
+          )
+        : await db.query<Record<string, unknown>>(
+            'SELECT * FROM package_tabs WHERE is_active = 1 ORDER BY category ASC, sort_order ASC, id ASC'
+          );
+      res.json({ tabs: rows.map((r) => formatPackageTabRow(r)) });
+    } catch (err) {
+      console.error('GET /api/package-tabs error:', err);
+      res.status(500).json({ error: 'Failed to load package tabs.' });
+    }
+  });
+
   // Public Package Add-Ons API
   app.get('/api/package-addons', async (_req, res) => {
     try {
+      res.setHeader('Cache-Control', 'no-store');
       const rows = await db.query<Record<string, unknown>>(
         'SELECT * FROM package_addons WHERE is_active = 1 ORDER BY sort_order ASC, id ASC'
       );
@@ -785,7 +835,7 @@ export function registerBookingRoutes(app: Express, db: DbClient): void {
       const category = ['wedding', 'outdoor', 'custom'].includes(String(body.category))
         ? String(body.category)
         : 'wedding';
-      const subCategory = sanitizeString(body.subCategory ?? body.sub_category, 60) || 'Premium';
+      const subCategory = sanitizeString(body.subCategory ?? body.sub_category, 120) || 'Premium';
       const tier = sanitizeString(body.tier, 40) || 'Custom';
       const priceNumeric = Math.max(0, Math.round(Number(body.priceBdt ?? body.priceNumeric ?? 0)));
       const priceDisplay =
@@ -880,7 +930,7 @@ export function registerBookingRoutes(app: Express, db: DbClient): void {
         : String(existing.category);
       const subCategory =
         body.subCategory !== undefined
-          ? sanitizeString(body.subCategory, 60) || String(existing.sub_category)
+          ? sanitizeString(body.subCategory, 120) || String(existing.sub_category)
           : String(existing.sub_category);
       const tier =
         body.tier !== undefined ? sanitizeString(body.tier, 40) || String(existing.tier) : String(existing.tier || 'Custom');
@@ -972,6 +1022,332 @@ export function registerBookingRoutes(app: Express, db: DbClient): void {
       res.status(500).json({ error: 'Failed to delete package.' });
     }
   });
+
+  /* =========================================================
+     ADMIN PACKAGE SUBCATEGORY TABS CRUD & REORDER
+     ========================================================= */
+  app.get(
+    '/api/admin/package-tabs',
+    requireAuth,
+    requireRole('super_admin', 'editor'),
+    async (_req, res) => {
+      try {
+        res.setHeader('Cache-Control', 'no-store');
+        const [tabRows, countRows] = await Promise.all([
+          db.query<Record<string, unknown>>(
+            'SELECT * FROM package_tabs ORDER BY category ASC, sort_order ASC, id ASC'
+          ),
+          db.query<{ category: string; sub_category: string; cnt: number }>(
+            'SELECT category, sub_category, COUNT(*) as cnt FROM packages GROUP BY category, sub_category'
+          ),
+        ]);
+
+        const countMap = new Map<string, number>();
+        for (const r of countRows) {
+          countMap.set(`${String(r.category)}::${String(r.sub_category)}`, Number(r.cnt || 0));
+        }
+
+        const tabs = tabRows.map((row) => {
+          const key = `${String(row.category)}::${String(row.name)}`;
+          return formatPackageTabRow(row, countMap.get(key) || 0);
+        });
+
+        res.json({ tabs });
+      } catch (err) {
+        console.error('GET /api/admin/package-tabs error:', err);
+        res.status(500).json({ error: 'Failed to load package tabs.' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/admin/package-tabs',
+    requireAuth,
+    requireRole('super_admin', 'editor'),
+    async (req, res) => {
+      try {
+        const body = req.body ?? {};
+        const category = String(body.category || '').trim().toLowerCase();
+        if (category !== 'wedding' && category !== 'outdoor') {
+          res.status(400).json({ error: 'Category must be either wedding or outdoor.' });
+          return;
+        }
+        const name = sanitizeString(body.name, 120);
+        if (!name || name.length < 1) {
+          res.status(400).json({ error: 'Tab name is required.' });
+          return;
+        }
+
+        const duplicate = await db.queryOne<{ id: number }>(
+          'SELECT id FROM package_tabs WHERE category = ? AND LOWER(name) = LOWER(?) LIMIT 1',
+          [category, name]
+        );
+        if (duplicate) {
+          res.status(409).json({ error: `A tab named "${name}" already exists in ${category}.` });
+          return;
+        }
+
+        const rawSlug = sanitizeString(body.slug, 120);
+        let slug = slugifyTab(rawSlug || name, category);
+        const slugCollision = await db.queryOne<{ id: number }>(
+          'SELECT id FROM package_tabs WHERE category = ? AND slug = ? LIMIT 1',
+          [category, slug]
+        );
+        if (slugCollision) {
+          slug = `${slug}-${Date.now().toString(36).slice(-4)}`;
+        }
+
+        const maxRow = await db.queryOne<{ maxOrder: number }>(
+          'SELECT MAX(sort_order) as maxOrder FROM package_tabs WHERE category = ?',
+          [category]
+        );
+        const sortOrder =
+          body.sortOrder !== undefined && Number.isFinite(Number(body.sortOrder))
+            ? Number(body.sortOrder)
+            : Number(maxRow?.maxOrder || 0) + 1;
+        const isActive = body.isActive === false || body.is_active === 0 ? 0 : 1;
+        const nowIso = new Date().toISOString().slice(0, 19).replace('T', ' ');
+
+        const ins = await db.execute(
+          `INSERT INTO package_tabs (category, name, slug, sort_order, is_active, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+          [category, name, slug, sortOrder, isActive, nowIso]
+        );
+
+        const created = await db.queryOne<Record<string, unknown>>(
+          'SELECT * FROM package_tabs WHERE id = ? LIMIT 1',
+          [Number(ins.insertId)]
+        );
+        const cntRow = await db.queryOne<{ cnt: number }>(
+          'SELECT COUNT(*) as cnt FROM packages WHERE category = ? AND sub_category = ?',
+          [category, name]
+        );
+
+        res.status(201).json({
+          tab: created
+            ? formatPackageTabRow(created, Number(cntRow?.cnt || 0))
+            : { id: Number(ins.insertId), category, name, slug, sortOrder, isActive: Boolean(isActive), packageCount: 0 },
+        });
+      } catch (err) {
+        console.error('POST /api/admin/package-tabs error:', err);
+        res.status(500).json({ error: 'Failed to create package tab.' });
+      }
+    }
+  );
+
+  app.put(
+    '/api/admin/package-tabs/:id',
+    requireAuth,
+    requireRole('super_admin', 'editor'),
+    async (req, res) => {
+      try {
+        const id = Number(req.params.id);
+        if (!Number.isInteger(id) || id <= 0) {
+          res.status(400).json({ error: 'Invalid package tab ID.' });
+          return;
+        }
+        const existing = await db.queryOne<Record<string, unknown>>(
+          'SELECT * FROM package_tabs WHERE id = ? LIMIT 1',
+          [id]
+        );
+        if (!existing) {
+          res.status(404).json({ error: 'Package tab not found.' });
+          return;
+        }
+
+        const body = req.body ?? {};
+        const category = String(existing.category);
+        const oldName = String(existing.name);
+        const nextName =
+          body.name !== undefined ? sanitizeString(body.name, 120) : oldName;
+
+        if (!nextName) {
+          res.status(400).json({ error: 'Tab name cannot be empty.' });
+          return;
+        }
+
+        if (nextName.toLowerCase() !== oldName.toLowerCase()) {
+          const duplicate = await db.queryOne<{ id: number }>(
+            'SELECT id FROM package_tabs WHERE category = ? AND LOWER(name) = LOWER(?) AND id != ? LIMIT 1',
+            [category, nextName, id]
+          );
+          if (duplicate) {
+            res.status(409).json({
+              error: `Another tab named "${nextName}" already exists in ${category}.`,
+            });
+            return;
+          }
+        }
+
+        let nextSlug = String(existing.slug);
+        if (body.slug !== undefined) {
+          const desired = slugifyTab(sanitizeString(body.slug, 120) || nextName, category);
+          const collision = await db.queryOne<{ id: number }>(
+            'SELECT id FROM package_tabs WHERE category = ? AND slug = ? AND id != ? LIMIT 1',
+            [category, desired, id]
+          );
+          nextSlug = collision ? `${desired}-${Date.now().toString(36).slice(-4)}` : desired;
+        }
+
+        const nextIsActive =
+          body.isActive !== undefined || body.is_active !== undefined
+            ? body.isActive === false || body.is_active === 0
+              ? 0
+              : 1
+            : Number(existing.is_active ?? 1);
+        const nextSortOrder =
+          body.sortOrder !== undefined || body.sort_order !== undefined
+            ? Number(body.sortOrder ?? body.sort_order) || 0
+            : Number(existing.sort_order || 0);
+        const nowIso = new Date().toISOString().slice(0, 19).replace('T', ' ');
+
+        await db.execute(
+          `UPDATE package_tabs
+           SET name = ?, slug = ?, sort_order = ?, is_active = ?, updated_at = ?
+           WHERE id = ?`,
+          [nextName, nextSlug, nextSortOrder, nextIsActive, nowIso, id]
+        );
+
+        let migratedPackagesCount = 0;
+        if (nextName !== oldName) {
+          const migRes = await db.execute(
+            'UPDATE packages SET sub_category = ? WHERE category = ? AND sub_category = ?',
+            [nextName, category, oldName]
+          );
+          migratedPackagesCount = Number(migRes.affectedRows || 0);
+        }
+
+        const updated = await db.queryOne<Record<string, unknown>>(
+          'SELECT * FROM package_tabs WHERE id = ? LIMIT 1',
+          [id]
+        );
+        const cntRow = await db.queryOne<{ cnt: number }>(
+          'SELECT COUNT(*) as cnt FROM packages WHERE category = ? AND sub_category = ?',
+          [category, nextName]
+        );
+
+        res.json({
+          ok: true,
+          migratedPackagesCount,
+          tab: updated ? formatPackageTabRow(updated, Number(cntRow?.cnt || 0)) : null,
+        });
+      } catch (err) {
+        console.error('PUT /api/admin/package-tabs/:id error:', err);
+        res.status(500).json({ error: 'Failed to update package tab.' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/admin/package-tabs/reorder',
+    requireAuth,
+    requireRole('super_admin', 'editor'),
+    async (req, res) => {
+      try {
+        const items = Array.isArray(req.body?.items)
+          ? req.body.items
+          : Array.isArray(req.body)
+          ? req.body
+          : [];
+        if (items.length === 0) {
+          res.status(400).json({ error: 'No tab order items provided.' });
+          return;
+        }
+        const nowIso = new Date().toISOString().slice(0, 19).replace('T', ' ');
+        for (const entry of items) {
+          const tabId = Number(entry?.id);
+          const sortOrder = Number(entry?.sort_order ?? entry?.sortOrder);
+          if (Number.isInteger(tabId) && tabId > 0 && Number.isFinite(sortOrder)) {
+            await db.execute(
+              'UPDATE package_tabs SET sort_order = ?, updated_at = ? WHERE id = ?',
+              [sortOrder, nowIso, tabId]
+            );
+          }
+        }
+        res.json({ ok: true });
+      } catch (err) {
+        console.error('POST /api/admin/package-tabs/reorder error:', err);
+        res.status(500).json({ error: 'Failed to reorder package tabs.' });
+      }
+    }
+  );
+
+  app.delete(
+    '/api/admin/package-tabs/:id',
+    requireAuth,
+    requireRole('super_admin', 'editor'),
+    async (req, res) => {
+      try {
+        const id = Number(req.params.id);
+        if (!Number.isInteger(id) || id <= 0) {
+          res.status(400).json({ error: 'Invalid package tab ID.' });
+          return;
+        }
+        const existing = await db.queryOne<Record<string, unknown>>(
+          'SELECT * FROM package_tabs WHERE id = ? LIMIT 1',
+          [id]
+        );
+        if (!existing) {
+          res.status(404).json({ error: 'Package tab not found.' });
+          return;
+        }
+
+        const category = String(existing.category);
+        const tabName = String(existing.name);
+        const cntRow = await db.queryOne<{ cnt: number }>(
+          'SELECT COUNT(*) as cnt FROM packages WHERE category = ? AND sub_category = ?',
+          [category, tabName]
+        );
+        const packageCount = Number(cntRow?.cnt || 0);
+
+        const rawReassign = req.query.reassignTo ?? req.body?.reassignToTabId;
+        const reassignToId =
+          rawReassign !== undefined && rawReassign !== null && rawReassign !== ''
+            ? Number(rawReassign)
+            : null;
+        const forceDelete =
+          req.query.force === 'true' ||
+          req.query.force === '1' ||
+          req.body?.forceDelete === true;
+
+        let reassignedCount = 0;
+        if (packageCount > 0) {
+          if (reassignToId && Number.isInteger(reassignToId) && reassignToId > 0) {
+            if (reassignToId === id) {
+              res.status(400).json({ error: 'Cannot reassign packages to the same tab being deleted.' });
+              return;
+            }
+            const targetTab = await db.queryOne<Record<string, unknown>>(
+              'SELECT * FROM package_tabs WHERE id = ? AND category = ? LIMIT 1',
+              [reassignToId, category]
+            );
+            if (!targetTab) {
+              res.status(404).json({ error: 'Target tab not found in this category.' });
+              return;
+            }
+            const moveRes = await db.execute(
+              'UPDATE packages SET sub_category = ? WHERE category = ? AND sub_category = ?',
+              [String(targetTab.name), category, tabName]
+            );
+            reassignedCount = Number(moveRes.affectedRows || 0);
+          } else if (!forceDelete) {
+            res.status(409).json({
+              error: `This tab still has ${packageCount} package(s) assigned. Move them to another tab or confirm deletion.`,
+              packageCount,
+              requiresAction: true,
+            });
+            return;
+          }
+        }
+
+        await db.execute('DELETE FROM package_tabs WHERE id = ?', [id]);
+        res.json({ ok: true, id, reassignedCount });
+      } catch (err) {
+        console.error('DELETE /api/admin/package-tabs/:id error:', err);
+        res.status(500).json({ error: 'Failed to delete package tab.' });
+      }
+    }
+  );
 
   // Admin Add-Ons CRUD
   app.get('/api/admin/package-addons', requireAuth, async (_req, res) => {

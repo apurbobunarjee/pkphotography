@@ -96,6 +96,11 @@ export function AdminLayout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   const customLogoUrl = settings.logo_url?.trim() || '';
+  const [logoFailed, setLogoFailed] = useState(false);
+  useEffect(() => {
+    setLogoFailed(false);
+  }, [customLogoUrl]);
+  const hasWorkingLogo = Boolean(customLogoUrl) && !logoFailed;
   const brandName = settings.brand_name?.trim() || BRAND.nameEn;
   const showBrandText = settings.admin_show_brand_text !== 'false';
   const brandHasBengali = /[\u0980-\u09FF]/.test(brandName);
@@ -189,15 +194,16 @@ export function AdminLayout() {
             <Link
               to="/admin"
               className={`min-w-0 flex-1 ${
-                customLogoUrl && !showBrandText
+                hasWorkingLogo && !showBrandText
                   ? 'flex flex-col items-start gap-1'
                   : 'flex items-center gap-3'
               }`}
             >
-              {customLogoUrl ? (
+              {hasWorkingLogo ? (
                 <img
                   src={customLogoUrl}
                   alt={brandName}
+                  onError={() => setLogoFailed(true)}
                   className={
                     showBrandText
                       ? 'max-h-11 w-auto max-w-[116px] object-contain shrink-0'
@@ -207,7 +213,7 @@ export function AdminLayout() {
               ) : (
                 <BrandBoxLogo variant="dark" size="sm" />
               )}
-              {(!customLogoUrl || showBrandText) ? (
+              {(!hasWorkingLogo || showBrandText) ? (
                 <div className="min-w-0 leading-tight">
                   <p
                     className={`${
@@ -306,11 +312,12 @@ export function AdminLayout() {
               className="lg:hidden inline-flex items-center gap-2 min-w-0"
               aria-label={brandName}
             >
-              {customLogoUrl ? (
+              {hasWorkingLogo ? (
                 <span className="inline-flex items-center bg-[#101010] px-2.5 py-1 shrink-0">
                   <img
                     src={customLogoUrl}
                     alt={brandName}
+                    onError={() => setLogoFailed(true)}
                     className="max-h-7 w-auto max-w-[116px] object-contain"
                   />
                 </span>

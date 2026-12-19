@@ -12,6 +12,7 @@ import {
   Users,
 } from 'lucide-react';
 import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
+import { BrandLogo } from '../components/PublicLayout';
 import { SocialPlatformIcon, type SocialPlatformKey } from '../components/SocialLinks';
 import { useAuth } from '../context/AuthContext';
 import { useSiteSettings } from '../context/SiteSettingsContext';
@@ -602,10 +603,12 @@ export function AdminSettingsUsersPage() {
                   </div>
                   {settings.logo_url?.trim() && (
                     <div className="bg-[#101010] border border-white/10 px-4 py-3 flex items-center justify-center">
-                      <img
+                      <BrandLogo
                         src={settings.logo_url}
                         alt={settings.brand_name || 'Brand Logo'}
-                        className="max-h-11 w-auto object-contain"
+                        imgClassName="max-h-11 w-auto object-contain"
+                        fallbackVariant="dark"
+                        fallbackSize="sm"
                       />
                     </div>
                   )}

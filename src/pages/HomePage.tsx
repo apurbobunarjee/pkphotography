@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { BrandBoxLogo } from '../components/PublicLayout';
+import { BrandLogo } from '../components/PublicLayout';
 import { ResilientImage } from '../components/ResilientImage';
 import { useSiteSettings } from '../context/SiteSettingsContext';
 import { HERO_SLIDES } from '../data/brand';
@@ -38,7 +38,7 @@ export function HomePage() {
   useEffect(() => {
     let active = true;
 
-    fetch('/api/hero-slides')
+    fetch('/api/hero-slides', { cache: 'no-store' })
       .then((res) => res.json())
       .then((data) => {
         if (!active || !Array.isArray(data?.slides) || data.slides.length === 0) return;
@@ -55,7 +55,7 @@ export function HomePage() {
       });
 
     setLoadingStories(true);
-    fetch('/api/albums?featured=true')
+    fetch('/api/albums?featured=true', { cache: 'no-store' })
       .then((res) => res.json())
       .then((data) => {
         if (!active) return;
@@ -192,6 +192,7 @@ export function HomePage() {
                   src={slide.imageUrl}
                   alt={slide.alt}
                   loading={idx <= 2 ? 'eager' : 'lazy'}
+                  className="w-full h-full object-cover block"
                   style={slide.objectPosition ? { objectPosition: slide.objectPosition } : undefined}
                 />
               </div>
@@ -251,15 +252,13 @@ export function HomePage() {
       {/* ================= BRAND INTRO ================= */}
       <div className="intro wrap-narrow">
         <div className="intro-logo">
-          {customLogoUrl ? (
-            <img
-              src={customLogoUrl}
-              alt={`${settings.brand_name?.trim() || 'PK Photography'} logo`}
-              className="max-h-[82px] w-auto object-contain"
-            />
-          ) : (
-            <BrandBoxLogo variant="light" size="lg" />
-          )}
+          <BrandLogo
+            src={customLogoUrl}
+            alt={`${settings.brand_name?.trim() || 'PK Photography'} logo`}
+            imgClassName="max-h-[82px] w-auto object-contain"
+            fallbackVariant="light"
+            fallbackSize="lg"
+          />
         </div>
         <p className="top-line">Wedding Photography &amp; Cinematography - Bangladesh</p>
         <h1>

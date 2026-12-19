@@ -95,6 +95,8 @@ export function AdminPortfolioPage() {
   // Album / Sub-Album Create & Edit Modal State
   const [albumModalOpen, setAlbumModalOpen] = useState(false);
   const [editingAlbum, setEditingAlbum] = useState<CmsAlbum | null>(null);
+  const [savingAlbum, setSavingAlbum] = useState(false);
+  const [albumFormError, setAlbumFormError] = useState('');
   const [albumForm, setAlbumForm] = useState({
     title: '',
     titleBn: '',
@@ -163,10 +165,10 @@ export function AdminPortfolioPage() {
     setLoading(true);
     try {
       const [catRes, albRes, slideRes, wmRes] = await Promise.all([
-        fetch('/api/categories').then((r) => r.json()),
-        authFetch('/api/admin/albums').then((r) => r.json()),
-        authFetch('/api/admin/hero-slides').then((r) => r.json()),
-        authFetch('/api/admin/watermark-settings').then((r) => r.json()),
+        fetch('/api/categories', { cache: 'no-store' }).then((r) => r.json()),
+        authFetch('/api/admin/albums', { cache: 'no-store' }).then((r) => r.json()),
+        authFetch('/api/admin/hero-slides', { cache: 'no-store' }).then((r) => r.json()),
+        authFetch('/api/admin/watermark-settings', { cache: 'no-store' }).then((r) => r.json()),
       ]);
       if (Array.isArray(catRes?.categories)) setCategories(catRes.categories);
       if (Array.isArray(albRes?.albums)) {
@@ -197,7 +199,7 @@ export function AdminPortfolioPage() {
       setLoadingMedia(true);
       setSelectedMediaIds([]);
       try {
-        const res = await authFetch(`/api/admin/albums/${albumId}`);
+        const res = await authFetch(`/api/admin/albums/${albumId}`, { cache: 'no-store' });
         const data = await res.json();
         if (res.ok) {
           setAlbumMedia(Array.isArray(data.mediaItems) ? data.mediaItems : []);
@@ -287,6 +289,7 @@ export function AdminPortfolioPage() {
   /* ---------------- ALBUM / SUB-ALBUM ACTIONS ---------------- */
   const openCreateAlbumModal = (parentStory?: CmsAlbum | null) => {
     setEditingAlbum(null);
+    setAlbumFormError('');
     setAlbumForm({
       title: '',
       titleBn: '',
@@ -308,6 +311,7 @@ export function AdminPortfolioPage() {
 
   const openEditAlbumModal = (album: CmsAlbum) => {
     setEditingAlbum(album);
+    setAlbumFormError('');
     setAlbumForm({
       title: album.title,
       titleBn: album.titleBn || '',
@@ -325,42 +329,91 @@ export function AdminPortfolioPage() {
 
   const handleSaveAlbum = async (e: React.FormEvent) => {
     e.preventDefault();
-    const isSub = Boolean(albumForm.parentAlbumId);
-    const payload = {
-      title: albumForm.title,
-      titleBn: albumForm.titleBn,
-      slug: albumForm.slug.trim() || undefined,
-      parentAlbumId: albumForm.parentAlbumId ? Number(albumForm.parentAlbumId) : null,
-      categoryId: albumForm.categoryId ? Number(albumForm.categoryId) : null,
-      eventDate: albumForm.eventDate,
-      location: albumForm.location,
-      description: albumForm.description,
-      isFeatured: isSub ? false : albumForm.isFeatured,
-      isPublished: albumForm.isPublished,
-    };
+    if (savingAlbum) return;
 
-    const url = editingAlbum ? `/api/admin/albums/${editingAlbum.id}` : '/api/admin/albums';
-    const method = editingAlbum ? 'PUT' : 'POST';
-    const res = await authFetch(url, { method, body: JSON.stringify(payload) });
-    const data = await res.json();
-    if (!res.ok) {
-      showToast('error', data?.error || 'Could not save album.');
+    const trimmedTitle = albumForm.title.trim();
+    if (trimmedTitle.length < 2) {
+      setAlbumFormError('Please enter a title (at least 2 characters).');
       return;
     }
-    setAlbumModalOpen(false);
-    showToast(
-      'ok',
-      editingAlbum
-        ? isSub
-          ? 'Sub-album updated.'
-          : 'Story updated.'
-        : isSub
-        ? 'Sub-album created.'
-        : 'Story created.'
-    );
-    await loadAll();
-    if (!editingAlbum && data?.id) {
-      setSelectedAlbumId(Number(data.id));
+
+    setSavingAlbum(true);
+    setAlbumFormError('');
+
+    const isSub = Boolean(albumForm.parentAlbumId);
+    const trimmedSlug = albumForm.slug.trim();
+    const payload = {
+      title: trimmedTitle,
+      titleBn: albumForm.titleBn.trim(),
+      title_bn: albumForm.titleBn.trim(),
+      slug: trimmedSlug || undefined,
+      parentAlbumId: albumForm.parentAlbumId ? Number(albumForm.parentAlbumId) : null,
+      parent_album_id: albumForm.parentAlbumId ? Number(albumForm.parentAlbumId) : null,
+      categoryId: albumForm.categoryId ? Number(albumForm.categoryId) : null,
+      category_id: albumForm.categoryId ? Number(albumForm.categoryId) : null,
+      eventDate: albumForm.eventDate.trim(),
+      event_date: albumForm.eventDate.trim(),
+      location: albumForm.location.trim(),
+      description: albumForm.description.trim(),
+      isFeatured: isSub ? false : albumForm.isFeatured,
+      is_featured: isSub ? false : albumForm.isFeatured,
+      isPublished: albumForm.isPublished,
+      is_published: albumForm.isPublished,
+    };
+
+    try {
+      const url = editingAlbum ? `/api/admin/albums/${editingAlbum.id}` : '/api/admin/albums';
+      const method = editingAlbum ? 'PUT' : 'POST';
+      const res = await authFetch(url, { method, body: JSON.stringify(payload) });
+      const rawText = await res.text();
+      let data: Record<string, unknown> = {};
+      if (rawText) {
+        try {
+          data = JSON.parse(rawText) as Record<string, unknown>;
+        } catch {
+          data = {};
+        }
+      }
+
+      if (!res.ok) {
+        const errMsg =
+          typeof data?.error === 'string' && data.error
+            ? data.error
+            : `Could not save changes (HTTP ${res.status}).`;
+        setAlbumFormError(errMsg);
+        showToast('error', errMsg);
+        return;
+      }
+
+      if (editingAlbum && data?.album && typeof data.album === 'object') {
+        const updated = data.album as CmsAlbum;
+        setAlbums((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+      }
+
+      setAlbumModalOpen(false);
+      setEditingAlbum(null);
+      setAlbumFormError('');
+      showToast(
+        'ok',
+        editingAlbum
+          ? isSub
+            ? `Sub-album "${trimmedTitle}" updated.`
+            : `Story "${trimmedTitle}" updated.`
+          : isSub
+          ? `Sub-album "${trimmedTitle}" created.`
+          : `Story "${trimmedTitle}" created.`
+      );
+      await loadAll();
+      if (!editingAlbum && data?.id) {
+        setSelectedAlbumId(Number(data.id));
+      }
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'Network error while saving changes. Please retry.';
+      setAlbumFormError(msg);
+      showToast('error', msg);
+    } finally {
+      setSavingAlbum(false);
     }
   };
 
@@ -1251,6 +1304,11 @@ export function AdminPortfolioPage() {
                                         Sub-Album
                                       </span>
                                     </div>
+                                    {sub.titleBn && (
+                                      <p className="font-bn text-xs text-[#5F5F5A] truncate">
+                                        {sub.titleBn}
+                                      </p>
+                                    )}
                                     <p className="text-xs text-[#5F5F5A] truncate">
                                       /story/{story.slug}/{sub.slug} ·{' '}
                                       <span className="tabular-nums font-medium text-[#141414]">
@@ -2263,7 +2321,7 @@ export function AdminPortfolioPage() {
         return (
           <div
             className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 overflow-y-auto"
-            onClick={() => setAlbumModalOpen(false)}
+            onClick={() => !savingAlbum && setAlbumModalOpen(false)}
           >
             <form
               onSubmit={handleSaveAlbum}
@@ -2282,12 +2340,22 @@ export function AdminPortfolioPage() {
                 </h2>
                 <button
                   type="button"
+                  disabled={savingAlbum}
                   onClick={() => setAlbumModalOpen(false)}
-                  className="text-[#5F5F5A] hover:text-[#141414] cursor-pointer"
+                  className="text-[#5F5F5A] hover:text-[#141414] disabled:opacity-40 cursor-pointer"
                 >
                   <X className="w-5 h-5" />
                 </button>
               </div>
+
+              {albumFormError && (
+                <div
+                  role="alert"
+                  className="bg-red-50 border border-red-200 text-red-800 px-3.5 py-2.5 text-sm"
+                >
+                  {albumFormError}
+                </div>
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <label className="block space-y-1">
@@ -2462,17 +2530,21 @@ export function AdminPortfolioPage() {
                 <div className="flex items-center gap-3">
                   <button
                     type="button"
+                    disabled={savingAlbum}
                     onClick={() => setAlbumModalOpen(false)}
-                    className="px-5 py-2 border border-[#E3E3DD] text-sm text-[#141414] cursor-pointer"
+                    className="px-5 py-2 border border-[#E3E3DD] text-sm text-[#141414] disabled:opacity-50 cursor-pointer"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
-                    className="px-6 py-2 bg-[#101010] text-[#E9B949] text-sm font-semibold hover:bg-[#A97A1D] hover:text-white inline-flex items-center gap-1.5 cursor-pointer"
+                    disabled={savingAlbum}
+                    className="px-6 py-2 bg-[#101010] text-[#E9B949] text-sm font-semibold hover:bg-[#A97A1D] hover:text-white disabled:opacity-60 inline-flex items-center gap-1.5 cursor-pointer"
                   >
                     <Check className="w-4 h-4" />
-                    {editingAlbum
+                    {savingAlbum
+                      ? 'Saving...'
+                      : editingAlbum
                       ? 'Save Changes'
                       : isSubAlbumForm
                       ? 'Create Sub-Album'

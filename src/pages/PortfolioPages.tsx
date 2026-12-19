@@ -47,7 +47,7 @@ function LivePortfolioBrowser({
       params.set('category', selectedCategorySlug);
     }
 
-    fetch(`/api/albums?${params.toString()}`)
+    fetch(`/api/albums?${params.toString()}`, { cache: 'no-store' })
       .then((res) => res.json())
       .then((data) => {
         if (active && Array.isArray(data.albums)) {
@@ -250,7 +250,7 @@ export function StoriesPage() {
 
   useEffect(() => {
     let active = true;
-    fetch('/api/albums?type=photo')
+    fetch('/api/albums?type=photo', { cache: 'no-store' })
       .then((res) => res.json())
       .then((data) => {
         if (active && Array.isArray(data.albums)) {

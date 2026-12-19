@@ -1,5 +1,5 @@
 import { ArrowLeft, Lock } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { BrandBoxLogo } from '../components/PublicLayout';
 import { useAuth } from '../context/AuthContext';
@@ -16,11 +16,17 @@ export function AdminLoginPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
+  const customLogoUrl = settings.logo_url?.trim() || '';
+  const [logoFailed, setLogoFailed] = useState(false);
+  useEffect(() => {
+    setLogoFailed(false);
+  }, [customLogoUrl]);
+
   if (isAuthenticated) {
     return <Navigate to="/admin" replace />;
   }
 
-  const customLogoUrl = settings.logo_url?.trim() || '';
+  const hasWorkingLogo = Boolean(customLogoUrl) && !logoFailed;
   const brandName = settings.brand_name?.trim() || BRAND.nameEn;
   const showBrandText = settings.admin_show_brand_text !== 'false';
   const brandHasBengali = /[\u0980-\u09FF]/.test(brandName);
@@ -53,17 +59,18 @@ export function AdminLoginPage() {
       <div className="w-full max-w-md mx-auto my-12 bg-white text-[#141414] border border-white/15 overflow-hidden shadow-2xl">
         {/* Clean Dark Brand Header Band (displays uploaded logo at natural ratio on dark surface) */}
         <div className="bg-[#0A0A0A] text-white px-8 py-7 border-b border-[#E9B949]/25 flex flex-col items-center text-center gap-2.5">
-          {customLogoUrl ? (
+          {hasWorkingLogo ? (
             <img
               src={customLogoUrl}
               alt={brandName}
+              onError={() => setLogoFailed(true)}
               className="max-h-12 w-auto max-w-[220px] object-contain"
             />
           ) : (
             <BrandBoxLogo variant="dark" size="sm" />
           )}
 
-          {(!customLogoUrl || showBrandText) && (
+          {(!hasWorkingLogo || showBrandText) && (
             <p
               className={`${
                 brandHasBengali ? 'font-bn' : 'font-serif-en'

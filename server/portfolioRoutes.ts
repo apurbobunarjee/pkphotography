@@ -668,6 +668,7 @@ export function registerPortfolioRoutes(app: Express, db: DbClient): void {
   /* ---------------- ALBUMS ---------------- */
   app.get('/api/albums', async (req, res) => {
     try {
+      res.setHeader('Cache-Control', 'no-store');
       const categorySlug = sanitizeString(req.query.category, 140);
       const featuredOnly = req.query.featured === 'true' || req.query.featured === '1';
       const includeSubAlbums = req.query.includeSubAlbums === 'true' || req.query.includeSubAlbums === '1';
@@ -691,6 +692,7 @@ export function registerPortfolioRoutes(app: Express, db: DbClient): void {
 
   app.get('/api/albums/:slug/:subSlug', async (req, res) => {
     try {
+      res.setHeader('Cache-Control', 'no-store');
       const parentSlug = sanitizeString(req.params.slug, 160);
       const subSlug = sanitizeString(req.params.subSlug, 160);
 
@@ -776,6 +778,7 @@ export function registerPortfolioRoutes(app: Express, db: DbClient): void {
 
   app.get('/api/albums/:slug', async (req, res) => {
     try {
+      res.setHeader('Cache-Control', 'no-store');
       const slug = sanitizeString(req.params.slug, 160);
       const albumRow = await db.queryOne<Record<string, unknown>>(
         'SELECT * FROM albums WHERE slug = ? AND is_published = 1 LIMIT 1',
@@ -902,6 +905,7 @@ export function registerPortfolioRoutes(app: Express, db: DbClient): void {
 
   app.get('/api/admin/albums', requireAuth, async (_req, res) => {
     try {
+      res.setHeader('Cache-Control', 'no-store');
       const albums = await fetchHydratedAlbums(db, { onlyPublished: false, topLevelOnly: false });
       res.json({ albums });
     } catch (err) {
@@ -912,6 +916,7 @@ export function registerPortfolioRoutes(app: Express, db: DbClient): void {
 
   app.get('/api/admin/albums/:id', requireAuth, async (req, res) => {
     try {
+      res.setHeader('Cache-Control', 'no-store');
       const id = Number(req.params.id);
       if (!Number.isInteger(id) || id <= 0) {
         res.status(400).json({ error: 'Invalid album ID.' });
@@ -1075,140 +1080,185 @@ export function registerPortfolioRoutes(app: Express, db: DbClient): void {
     }
   });
 
-  app.put('/api/admin/albums/:id', requireAuth, async (req, res) => {
-    try {
-      const id = Number(req.params.id);
-      if (!Number.isInteger(id) || id <= 0) {
-        res.status(400).json({ error: 'Invalid album ID.' });
-        return;
-      }
-      const existing = await db.queryOne<Record<string, unknown>>(
-        'SELECT * FROM albums WHERE id = ?',
-        [id]
-      );
-      if (!existing) {
-        res.status(404).json({ error: 'Album not found.' });
-        return;
-      }
-
-      const title =
-        req.body?.title !== undefined
-          ? sanitizeString(req.body.title, 200) || String(existing.title)
-          : String(existing.title);
-      const titleBn =
-        req.body?.titleBn !== undefined || req.body?.title_bn !== undefined
-          ? sanitizeString(req.body?.titleBn ?? req.body?.title_bn, 220)
-          : String(existing.title_bn || '');
-
-      let slug = String(existing.slug);
-      if (req.body?.slug !== undefined) {
-        const desiredSlug = slugify(sanitizeString(req.body.slug, 160) || title);
-        const collision = await db.queryOne<{ id: number }>(
-          'SELECT id FROM albums WHERE slug = ? AND id != ? LIMIT 1',
-          [desiredSlug, id]
-        );
-        slug = collision ? `${desiredSlug}-${Date.now().toString().slice(-4)}` : desiredSlug;
-      }
-
-      let categoryId: number | null =
-        existing.category_id !== null && existing.category_id !== undefined
-          ? Number(existing.category_id)
-          : null;
-      if (req.body?.categoryId !== undefined || req.body?.category_id !== undefined) {
-        const rawCat = req.body?.categoryId ?? req.body?.category_id;
-        categoryId = rawCat !== null && rawCat !== '' ? Number(rawCat) : null;
-      }
-
-      let parentAlbumId: number | null =
-        existing.parent_album_id !== null && existing.parent_album_id !== undefined
-          ? Number(existing.parent_album_id)
-          : null;
-      if (req.body?.parentAlbumId !== undefined || req.body?.parent_album_id !== undefined) {
-        const rawParent = req.body?.parentAlbumId ?? req.body?.parent_album_id;
-        if (rawParent === null || rawParent === '') {
-          parentAlbumId = null;
-        } else {
-          const parsedParent = Number(rawParent);
-          if (!Number.isInteger(parsedParent) || parsedParent <= 0 || parsedParent === id) {
-            res.status(400).json({ error: 'Invalid parent story selection.' });
-            return;
-          }
-          const parentCheck = await db.queryOne<{ id: number; parent_album_id: number | null }>(
-            'SELECT id, parent_album_id FROM albums WHERE id = ? LIMIT 1',
-            [parsedParent]
-          );
-          if (!parentCheck || parentCheck.parent_album_id !== null) {
-            res.status(400).json({ error: 'Parent must be an existing top-level story.' });
-            return;
-          }
-          // Ensure this album does not itself have child sub-albums if becoming a child
-          const hasChildren = await db.queryOne<{ id: number }>(
-            'SELECT id FROM albums WHERE parent_album_id = ? LIMIT 1',
-            [id]
-          );
-          if (hasChildren) {
-            res.status(400).json({
-              error: 'This story contains sub-albums and cannot be nested inside another story.',
-            });
-            return;
-          }
-          parentAlbumId = parsedParent;
+  app.put(
+    '/api/admin/albums/:id',
+    requireAuth,
+    requireRole('super_admin', 'editor'),
+    async (req, res) => {
+      try {
+        const id = Number(req.params.id);
+        if (!Number.isInteger(id) || id <= 0) {
+          res.status(400).json({ error: 'Invalid album ID.' });
+          return;
         }
-      }
+        const existing = await db.queryOne<Record<string, unknown>>(
+          'SELECT * FROM albums WHERE id = ? LIMIT 1',
+          [id]
+        );
+        if (!existing) {
+          res.status(404).json({ error: 'Album not found.' });
+          return;
+        }
 
-      const eventDate =
-        req.body?.eventDate !== undefined || req.body?.event_date !== undefined
-          ? sanitizeString(req.body?.eventDate ?? req.body?.event_date, 80)
-          : String(existing.event_date || '');
-      const location =
-        req.body?.location !== undefined
-          ? sanitizeString(req.body.location, 180)
-          : String(existing.location || '');
-      const description =
-        req.body?.description !== undefined
-          ? sanitizeString(req.body.description, 3000)
-          : String(existing.description || '');
+        let title = String(existing.title);
+        if (req.body?.title !== undefined) {
+          const cleanedTitle = sanitizeString(req.body.title, 200);
+          if (!cleanedTitle || cleanedTitle.length < 2) {
+            res.status(400).json({ error: 'Title must be at least 2 characters.' });
+            return;
+          }
+          title = cleanedTitle;
+        }
 
-      const isFeatured =
-        parentAlbumId !== null
-          ? 0
-          : req.body?.isFeatured !== undefined || req.body?.is_featured !== undefined
-          ? req.body?.isFeatured || req.body?.is_featured
-            ? 1
-            : 0
-          : Number(existing.is_featured);
-      const isPublished =
-        req.body?.isPublished !== undefined || req.body?.is_published !== undefined
-          ? req.body?.isPublished === false || req.body?.is_published === 0
+        const titleBn =
+          req.body?.titleBn !== undefined || req.body?.title_bn !== undefined
+            ? sanitizeString(req.body?.titleBn ?? req.body?.title_bn, 220)
+            : String(existing.title_bn || '');
+
+        let slug = String(existing.slug);
+        if (req.body?.slug !== undefined) {
+          const rawDesiredSlug = sanitizeString(req.body.slug, 160);
+          if (rawDesiredSlug) {
+            const desiredSlug = slugify(rawDesiredSlug);
+            if (desiredSlug !== String(existing.slug)) {
+              const collision = await db.queryOne<{ id: number }>(
+                'SELECT id FROM albums WHERE slug = ? AND id != ? LIMIT 1',
+                [desiredSlug, id]
+              );
+              slug = collision ? `${desiredSlug}-${Date.now().toString().slice(-4)}` : desiredSlug;
+            }
+          }
+        }
+
+        let categoryId: number | null =
+          existing.category_id !== null && existing.category_id !== undefined
+            ? Number(existing.category_id)
+            : null;
+        if (req.body?.categoryId !== undefined || req.body?.category_id !== undefined) {
+          const rawCat =
+            req.body?.categoryId !== undefined ? req.body.categoryId : req.body?.category_id;
+          if (rawCat === null || rawCat === undefined || rawCat === '') {
+            categoryId = null;
+          } else {
+            const parsedCat = Number(rawCat);
+            categoryId = Number.isInteger(parsedCat) && parsedCat > 0 ? parsedCat : null;
+          }
+        }
+
+        const existingParentId: number | null =
+          existing.parent_album_id !== null && existing.parent_album_id !== undefined
+            ? Number(existing.parent_album_id)
+            : null;
+        let parentAlbumId: number | null = existingParentId;
+
+        if (req.body?.parentAlbumId !== undefined || req.body?.parent_album_id !== undefined) {
+          const rawParent =
+            req.body?.parentAlbumId !== undefined
+              ? req.body.parentAlbumId
+              : req.body?.parent_album_id;
+          if (rawParent === null || rawParent === undefined || rawParent === '') {
+            parentAlbumId = null;
+          } else {
+            const parsedParent = Number(rawParent);
+            if (!Number.isInteger(parsedParent) || parsedParent <= 0 || parsedParent === id) {
+              res.status(400).json({ error: 'Invalid parent story selection.' });
+              return;
+            }
+            const parentCheck = await db.queryOne<{ id: number; parent_album_id: number | null }>(
+              'SELECT id, parent_album_id FROM albums WHERE id = ? LIMIT 1',
+              [parsedParent]
+            );
+            if (
+              !parentCheck ||
+              (parentCheck.parent_album_id !== null && parentCheck.parent_album_id !== undefined)
+            ) {
+              res.status(400).json({ error: 'Parent must be an existing top-level story.' });
+              return;
+            }
+            // Ensure this album does not itself have child sub-albums if becoming a child
+            if (parsedParent !== existingParentId) {
+              const hasChildren = await db.queryOne<{ id: number }>(
+                'SELECT id FROM albums WHERE parent_album_id = ? LIMIT 1',
+                [id]
+              );
+              if (hasChildren) {
+                res.status(400).json({
+                  error:
+                    'This story contains sub-albums and cannot be nested inside another story.',
+                });
+                return;
+              }
+            }
+            parentAlbumId = parsedParent;
+          }
+        }
+
+        const eventDate =
+          req.body?.eventDate !== undefined || req.body?.event_date !== undefined
+            ? sanitizeString(req.body?.eventDate ?? req.body?.event_date, 80)
+            : String(existing.event_date || '');
+        const location =
+          req.body?.location !== undefined
+            ? sanitizeString(req.body.location, 180)
+            : String(existing.location || '');
+        const description =
+          req.body?.description !== undefined
+            ? sanitizeString(req.body.description, 3000)
+            : String(existing.description || '');
+
+        const isFeatured =
+          parentAlbumId !== null
             ? 0
-            : 1
-          : Number(existing.is_published);
+            : req.body?.isFeatured !== undefined || req.body?.is_featured !== undefined
+            ? req.body?.isFeatured || req.body?.is_featured
+              ? 1
+              : 0
+            : Number(existing.is_featured);
+        const isPublished =
+          req.body?.isPublished !== undefined || req.body?.is_published !== undefined
+            ? req.body?.isPublished === false || req.body?.is_published === 0
+              ? 0
+              : 1
+            : Number(existing.is_published);
 
-      await db.execute(
-        `UPDATE albums
-         SET title = ?, title_bn = ?, slug = ?, category_id = ?, parent_album_id = ?, event_date = ?, location = ?, description = ?, is_featured = ?, is_published = ?
-         WHERE id = ?`,
-        [
-          title,
-          titleBn,
-          slug,
-          categoryId,
-          parentAlbumId,
-          eventDate,
-          location,
-          description,
-          isFeatured,
-          isPublished,
+        await db.execute(
+          `UPDATE albums
+           SET title = ?, title_bn = ?, slug = ?, category_id = ?, parent_album_id = ?, event_date = ?, location = ?, description = ?, is_featured = ?, is_published = ?
+           WHERE id = ?`,
+          [
+            title,
+            titleBn,
+            slug,
+            categoryId,
+            parentAlbumId,
+            eventDate,
+            location,
+            description,
+            isFeatured,
+            isPublished,
+            id,
+          ]
+        );
+
+        const refreshed = await fetchHydratedAlbums(db, {
+          onlyPublished: false,
+          topLevelOnly: false,
+        });
+        const updatedAlbum = refreshed.find((a) => a.id === id) || null;
+
+        res.json({
+          ok: true,
           id,
-        ]
-      );
-
-      res.json({ ok: true, id, slug, parentAlbumId });
-    } catch (err) {
-      console.error('PUT /api/admin/albums/:id error:', err);
-      res.status(500).json({ error: 'Failed to update album.' });
+          slug,
+          parentAlbumId,
+          album: updatedAlbum,
+        });
+      } catch (err) {
+        console.error('PUT /api/admin/albums/:id error:', err);
+        res.status(500).json({ error: 'Failed to update album.' });
+      }
     }
-  });
+  );
 
   app.post('/api/admin/albums/reorder', requireAuth, async (req, res) => {
     try {

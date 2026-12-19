@@ -467,8 +467,8 @@
 
 .hero-viewport {
   position: relative;
-  height: clamp(320px, 58vh, 520px);
-  min-height: 320px;
+  height: clamp(340px, 58vh, 520px);
+  min-height: 340px;
   max-height: 520px;
   overflow: hidden;
   background: #ffffff;
@@ -477,14 +477,24 @@
 .hero-track {
   display: flex;
   height: 100%;
+  width: 100%;
   will-change: transform;
 }
 
 .hslide {
   flex: 0 0 48%;
+  width: 48%;
   height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   padding: 0 2px;
   background: #ffffff;
+}
+
+.hslide > * {
+  width: 100%;
+  height: 100%;
 }
 
 .hslide img {
@@ -496,7 +506,8 @@
 
 @media (max-width: 760px) {
   .hslide {
-    flex-basis: 84%;
+    flex: 0 0 84%;
+    width: 84%;
   }
   .hero-viewport {
     height: clamp(260px, 44svh, 380px);

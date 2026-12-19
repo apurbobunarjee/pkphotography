@@ -37,6 +37,11 @@ export function ClientGalleryPage() {
   const { slug } = useParams<{ slug: string }>();
   const { settings } = useSiteSettings();
   const customLogoUrl = settings.logo_url?.trim() || '';
+  const [logoFailed, setLogoFailed] = useState(false);
+  useEffect(() => {
+    setLogoFailed(false);
+  }, [customLogoUrl]);
+  const hasWorkingLogo = Boolean(customLogoUrl) && !logoFailed;
   const brandName = settings.brand_name?.trim() || BRAND.nameEn;
   const brandNameBn = settings.brand_name_bn?.trim() || BRAND.nameBn;
   const isBanglaBrand = /[\u0980-\u09FF]/.test(brandName);
@@ -409,10 +414,11 @@ export function ClientGalleryPage() {
   if (metaLoading) {
     return (
       <div className="min-h-screen bg-[#101010] text-white flex flex-col items-center justify-center p-6">
-        {customLogoUrl ? (
+        {hasWorkingLogo ? (
           <img
             src={customLogoUrl}
             alt={brandName}
+            onError={() => setLogoFailed(true)}
             className="max-h-10 w-auto max-w-[180px] object-contain mb-2"
           />
         ) : (
@@ -427,10 +433,11 @@ export function ClientGalleryPage() {
     return (
       <div className="min-h-screen bg-[#101010] text-white flex flex-col items-center justify-center p-6 text-center">
         <div className="max-w-md space-y-5 border border-white/15 bg-black/50 p-10">
-          {customLogoUrl ? (
+          {hasWorkingLogo ? (
             <img
               src={customLogoUrl}
               alt={brandName}
+              onError={() => setLogoFailed(true)}
               className="max-h-10 w-auto max-w-[180px] object-contain mx-auto"
             />
           ) : (
@@ -463,10 +470,11 @@ export function ClientGalleryPage() {
       <div className="min-h-screen bg-[#101010] text-white flex flex-col items-center justify-center p-6">
         <div className="max-w-lg w-full border border-[#E9B949]/35 bg-[#000000] p-10 text-center space-y-6">
           <div className="space-y-1.5">
-            {customLogoUrl ? (
+            {hasWorkingLogo ? (
               <img
                 src={customLogoUrl}
                 alt={brandName}
+                onError={() => setLogoFailed(true)}
                 className="max-h-10 w-auto max-w-[180px] object-contain mx-auto"
               />
             ) : (
@@ -516,10 +524,11 @@ export function ClientGalleryPage() {
       <div className="min-h-screen bg-[#101010] text-white flex flex-col justify-between">
         <header className="px-6 py-4 border-b border-white/10 flex items-center justify-between gap-4 antialiased">
           <Link to="/" className="flex items-center gap-3 min-w-0">
-            {customLogoUrl ? (
+            {hasWorkingLogo ? (
               <img
                 src={customLogoUrl}
                 alt={brandName}
+                onError={() => setLogoFailed(true)}
                 className="max-h-9 w-auto max-w-[160px] object-contain shrink-0"
               />
             ) : (
@@ -531,7 +540,7 @@ export function ClientGalleryPage() {
                 {brandName}
               </span>
             )}
-            {!customLogoUrl && (
+            {!hasWorkingLogo && (
               <>
                 <span className="hidden sm:inline text-white/30">·</span>
                 <span className="hidden sm:inline font-bn text-xs text-[#E9B949]">{brandNameBn}</span>
@@ -617,11 +626,12 @@ export function ClientGalleryPage() {
       <header className="sticky top-0 z-30 bg-[#000000] text-white border-b border-white/10 antialiased">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="flex items-center gap-4 min-w-0">
-            {customLogoUrl && (
+            {hasWorkingLogo && (
               <Link to="/" className="shrink-0 hidden sm:flex items-center pr-3 border-r border-white/15">
                 <img
                   src={customLogoUrl}
                   alt={brandName}
+                  onError={() => setLogoFailed(true)}
                   className="max-h-9 w-auto max-w-[140px] object-contain"
                 />
               </Link>

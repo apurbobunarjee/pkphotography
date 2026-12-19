@@ -5,7 +5,7 @@ import Database from 'better-sqlite3';
 import mysql from 'mysql2/promise';
 
 export type DbMode = 'mysql' | 'sqlite';
-export type SqlParam = string | number | boolean | null;
+export type SqlParam = string | number | boolean | Buffer | Uint8Array | null;
 
 export interface QueryResult {
   insertId?: number;
@@ -675,6 +675,42 @@ async function runMigrations(db: DbClient): Promise<void> {
       is_active INT NOT NULL DEFAULT 1,
       created_at ${timestampDefault},
       updated_at ${timestampDefault}
+    )
+  `);
+
+  // Dynamic Package Subcategory Tabs Table (Wedding / Outdoor)
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS package_tabs (
+      id ${autoInc},
+      category VARCHAR(30) NOT NULL,
+      name VARCHAR(120) NOT NULL,
+      slug VARCHAR(140) NOT NULL,
+      sort_order INT NOT NULL DEFAULT 0,
+      is_active INT NOT NULL DEFAULT 1,
+      created_at ${timestampDefault},
+      updated_at ${timestampDefault},
+      UNIQUE (category, slug)
+    )
+  `);
+
+  // Ensure MySQL packages.sub_category can store longer bilingual tab names safely
+  if (db.mode === 'mysql') {
+    try {
+      await db.execute('ALTER TABLE packages MODIFY COLUMN sub_category VARCHAR(120) NOT NULL');
+    } catch {
+      /* ignore if already widened */
+    }
+  }
+
+  // Persistent Media Blobs Table (survives Hostinger ephemeral disk redeploys)
+  const blobType = db.mode === 'mysql' ? 'LONGBLOB' : 'BLOB';
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS media_blobs (
+      file_key VARCHAR(255) NOT NULL PRIMARY KEY,
+      mime_type VARCHAR(80) NOT NULL,
+      data ${blobType} NOT NULL,
+      size_bytes INT NOT NULL DEFAULT 0,
+      created_at ${timestampDefault}
     )
   `);
 }
@@ -2898,6 +2934,77 @@ async function seedInitialData(db: DbClient): Promise<void> {
     await db.execute(
       'INSERT INTO site_settings (setting_key, setting_value) VALUES (?, ?)',
       ['team_seed_v1_done', 'true']
+    );
+  }
+
+  // 18. One-Time Seed for Dynamic Package Subcategory Tabs (NEVER resurrects deleted tabs)
+  const packageTabsSeedDone = await db.queryOne<{ id: number }>(
+    'SELECT id FROM site_settings WHERE setting_key = ? LIMIT 1',
+    ['package_tabs_seed_v1_done']
+  );
+
+  if (!packageTabsSeedDone) {
+    const existingTab = await db.queryOne<{ id: number }>(
+      'SELECT id FROM package_tabs LIMIT 1'
+    );
+    if (!existingTab) {
+      const nowIso = new Date().toISOString().slice(0, 19).replace('T', ' ');
+      // Preserve exact outdoor sub_category string from seeded packages so existing packages remain linked
+      const existingOutdoorPkg = await db.queryOne<{ sub_category: string }>(
+        "SELECT sub_category FROM packages WHERE category = 'outdoor' AND is_active = 1 ORDER BY sort_order ASC, id ASC LIMIT 1"
+      );
+      const defaultOutdoorTabName =
+        existingOutdoorPkg?.sub_category?.trim() || 'প্রি ওয়েডিং / পোস্ট ওয়েডিং';
+
+      const defaultTabs = [
+        { category: 'wedding', name: 'Premium', slug: 'premium', sortOrder: 1 },
+        { category: 'wedding', name: 'Sonaton', slug: 'sonaton', sortOrder: 2 },
+        { category: 'wedding', name: 'Muslim', slug: 'muslim', sortOrder: 3 },
+        { category: 'outdoor', name: defaultOutdoorTabName, slug: 'pre-post-wedding', sortOrder: 1 },
+      ];
+
+      for (const tab of defaultTabs) {
+        await db.execute(
+          `INSERT INTO package_tabs (category, name, slug, sort_order, is_active, updated_at)
+           VALUES (?, ?, ?, ?, 1, ?)`,
+          [tab.category, tab.name, tab.slug, tab.sortOrder, nowIso]
+        );
+      }
+
+      // Also include any custom sub_category values already present in packages for wedding/outdoor
+      const existingPkgSubs = await db.query<{ category: string; sub_category: string }>(
+        "SELECT DISTINCT category, sub_category FROM packages WHERE category IN ('wedding', 'outdoor')"
+      );
+      let extraIdx = 10;
+      for (const row of existingPkgSubs) {
+        const cat = String(row.category || '');
+        const subName = String(row.sub_category || '').trim();
+        if (!subName) continue;
+        const already = await db.queryOne<{ id: number }>(
+          'SELECT id FROM package_tabs WHERE category = ? AND name = ? LIMIT 1',
+          [cat, subName]
+        );
+        if (!already) {
+          extraIdx += 1;
+          const asciiSlug =
+            subName
+              .toLowerCase()
+              .replace(/[^a-z0-9\s-]/g, '')
+              .replace(/\s+/g, '-')
+              .replace(/-+/g, '-')
+              .replace(/^-|-$/g, '') || `tab-${extraIdx}`;
+          await db.execute(
+            `INSERT INTO package_tabs (category, name, slug, sort_order, is_active, updated_at)
+             VALUES (?, ?, ?, ?, 1, ?)`,
+            [cat, subName, `${asciiSlug}-${extraIdx}`, extraIdx, nowIso]
+          );
+        }
+      }
+    }
+
+    await db.execute(
+      'INSERT INTO site_settings (setting_key, setting_value) VALUES (?, ?)',
+      ['package_tabs_seed_v1_done', 'true']
     );
   }
 }

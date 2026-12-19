@@ -5,7 +5,15 @@ import bcrypt from 'bcryptjs';
 import express from 'express';
 import { requireAuth, signAuthToken, type AuthenticatedRequest } from './server/auth.ts';
 import { getDb } from './server/db.ts';
-import { ensureUploadDirs, UPLOADS_ROOT } from './server/mediaProcessor.ts';
+import {
+  attachMediaBlobDb,
+  backfillLocalUploadsToMediaBlobs,
+  ensureUploadDirs,
+  inferMimeTypeFromKey,
+  loadMediaBlob,
+  normalizeUploadFileKey,
+  UPLOADS_ROOT,
+} from './server/mediaProcessor.ts';
 import { registerBookingRoutes } from './server/bookingRoutes.ts';
 import { createStudioNotification } from './server/notifications.ts';
 import { registerPortfolioRoutes } from './server/portfolioRoutes.ts';
@@ -52,18 +60,96 @@ async function startServer() {
   const app = express();
 
   ensureUploadDirs();
+  attachMediaBlobDb(db);
+  void backfillLocalUploadsToMediaBlobs().catch((err) => {
+    console.warn('[PK Photography] Background media_blobs backfill skipped:', err);
+  });
+
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '2mb' }));
 
-  // Serve processed WebP uploads and watermark assets safely
-  app.use(
-    '/uploads',
-    (_req, res, next) => {
-      res.setHeader('X-Content-Type-Options', 'nosniff');
+  // Serve processed WebP uploads and watermark assets resiliently:
+  // 1) Serve from local disk if present; 2) Fallback to DB media_blobs & warm-restore to disk.
+  const ALLOWED_UPLOAD_MIMES = new Set([
+    'image/webp',
+    'image/png',
+    'image/jpeg',
+    'image/avif',
+    'image/gif',
+    'image/x-icon',
+    'image/vnd.microsoft.icon',
+  ]);
+
+  app.use('/uploads', async (req, res, next) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
       next();
-    },
-    express.static(UPLOADS_ROOT, { maxAge: '7d', dotfiles: 'deny' })
-  );
+      return;
+    }
+
+    let decodedPath = req.path;
+    try {
+      decodedPath = decodeURIComponent(req.path);
+    } catch {
+      res.status(400).end();
+      return;
+    }
+
+    const fileKey = normalizeUploadFileKey(decodedPath);
+    if (!fileKey) {
+      res.status(404).end();
+      return;
+    }
+
+    const diskPath = path.resolve(UPLOADS_ROOT, fileKey);
+    if (!diskPath.startsWith(UPLOADS_ROOT + path.sep)) {
+      res.status(404).end();
+      return;
+    }
+
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+
+    try {
+      if (fs.existsSync(diskPath) && fs.statSync(diskPath).isFile()) {
+        const mimeType = inferMimeTypeFromKey(fileKey, 'application/octet-stream');
+        res.setHeader('Content-Type', ALLOWED_UPLOAD_MIMES.has(mimeType) ? mimeType : 'application/octet-stream');
+        if (req.method === 'HEAD') {
+          res.status(200).end();
+          return;
+        }
+        res.sendFile(diskPath);
+        return;
+      }
+
+      const blob = await loadMediaBlob(fileKey);
+      if (!blob) {
+        res.status(404).end();
+        return;
+      }
+
+      // Warm-write restored file back to local disk so subsequent hits serve directly from filesystem
+      try {
+        fs.mkdirSync(path.dirname(diskPath), { recursive: true });
+        fs.writeFileSync(diskPath, blob.data);
+      } catch {
+        // Ignore read-only filesystem or concurrent write races
+      }
+
+      const safeMime = ALLOWED_UPLOAD_MIMES.has(blob.mimeType)
+        ? blob.mimeType
+        : inferMimeTypeFromKey(fileKey, 'application/octet-stream');
+      res.setHeader('Content-Type', ALLOWED_UPLOAD_MIMES.has(safeMime) ? safeMime : 'application/octet-stream');
+      res.setHeader('Content-Length', String(blob.data.length));
+      if (req.method === 'HEAD') {
+        res.status(200).end();
+        return;
+      }
+      res.status(200).send(blob.data);
+    } catch (err) {
+      console.error('GET /uploads error:', err);
+      res.status(500).end();
+    }
+  });
 
   // Phase 6: 301 / 302 Redirect Middleware (checks active redirects table)
   app.use(createRedirectMiddleware(db));
@@ -82,6 +168,7 @@ async function startServer() {
     '/api/admin/seo',
     '/api/admin/redirects',
     '/api/admin/team-members',
+    '/api/admin/package-tabs',
   ];
 
   app.use('/api/admin', requireAuth, (req: AuthenticatedRequest, res, next) => {

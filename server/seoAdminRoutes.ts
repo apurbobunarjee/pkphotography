@@ -10,7 +10,13 @@ import {
   type UserRole,
 } from './auth.ts';
 import type { DbClient } from './db.ts';
-import { processUploadedImage, UPLOADS_ROOT } from './mediaProcessor.ts';
+import {
+  deleteMediaBlob,
+  normalizeUploadFileKey,
+  processUploadedImage,
+  safeDeleteUploadUrl,
+  UPLOADS_ROOT,
+} from './mediaProcessor.ts';
 
 const ALLOWED_ROLES: UserRole[] = ['super_admin', 'editor', 'client'];
 
@@ -1278,15 +1284,23 @@ export function registerSeoAndAdminRoutes(app: Express, db: DbClient): void {
       }
 
       for (const [key, val] of validatedUpdates) {
-        const exists = await db.queryOne<{ id: number }>(
-          'SELECT id FROM site_settings WHERE setting_key = ? LIMIT 1',
+        const exists = await db.queryOne<{ id: number; setting_value: string }>(
+          'SELECT id, setting_value FROM site_settings WHERE setting_key = ? LIMIT 1',
           [key]
         );
         if (exists) {
+          const prevVal = String(exists.setting_value || '');
           await db.execute(
             'UPDATE site_settings SET setting_value = ?, updated_at = ? WHERE setting_key = ?',
             [val, nowStr, key]
           );
+          if (
+            (key === 'logo_url' || key === 'favicon_url') &&
+            prevVal.startsWith('/uploads/') &&
+            prevVal !== val
+          ) {
+            safeDeleteUploadUrl(prevVal);
+          }
         } else {
           await db.execute(
             'INSERT INTO site_settings (setting_key, setting_value, updated_at) VALUES (?, ?, ?)',
@@ -1474,14 +1488,42 @@ export function registerSeoAndAdminRoutes(app: Express, db: DbClient): void {
             } catch (unlinkErr) {
               console.warn('[OrphanCleanup] Could not remove:', filePath, unlinkErr);
             }
+            await deleteMediaBlob(rel);
           }
+        }
+      }
+
+      // Also scan media_blobs for DB-only orphan entries (e.g., after redeploy)
+      const referencedKeys = new Set<string>();
+      for (const absPath of referenced) {
+        const relKey = path.relative(UPLOADS_ROOT, absPath).split(path.sep).join('/');
+        const norm = normalizeUploadFileKey(relKey);
+        if (norm) referencedKeys.add(norm);
+      }
+      const diskSeenKeys = new Set<string>(
+        orphans
+          .map((o) => normalizeUploadFileKey(o.relativePath))
+          .filter((k): k is string => Boolean(k))
+      );
+
+      const blobRows = await db.query<{ file_key: string; size_bytes: number }>(
+        'SELECT file_key, size_bytes FROM media_blobs'
+      );
+      for (const row of blobRows) {
+        const key = String(row.file_key || '');
+        if (!key || referencedKeys.has(key) || diskSeenKeys.has(key)) continue;
+        const sizeBytes = Number(row.size_bytes || 0);
+        orphans.push({ relativePath: `/uploads/${key}`, sizeBytes });
+        reclaimedBytes += sizeBytes;
+        if (!dryRun) {
+          await deleteMediaBlob(key);
         }
       }
 
       res.json({
         ok: true,
         dryRun,
-        totalScannedFiles: allFiles.length,
+        totalScannedFiles: allFiles.length + blobRows.length,
         orphanCount: orphans.length,
         reclaimedBytes,
         orphans: orphans.slice(0, 100),

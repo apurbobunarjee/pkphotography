@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useSiteSettings } from '../context/SiteSettingsContext';
-import { BrandBoxLogo } from './PublicLayout';
+import { BrandLogo } from './PublicLayout';
 import { ResilientImage } from './ResilientImage';
 
 export interface LightboxPhoto {
@@ -87,11 +87,12 @@ export function PhotoLightbox({
       </button>
 
       <div className="lb-watermark">
-        {customLogoUrl ? (
-          <img src={customLogoUrl} alt="" />
-        ) : (
-          <BrandBoxLogo variant="dark" size="xs" />
-        )}
+        <BrandLogo
+          src={customLogoUrl}
+          alt=""
+          fallbackVariant="dark"
+          fallbackSize="xs"
+        />
         <span>{settings.brand_name?.trim() || 'PK Photography'}</span>
       </div>
 

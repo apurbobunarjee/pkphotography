@@ -9,6 +9,7 @@ import {
   PACKAGE_TERMS,
   type PackageItem,
 } from '../data/brand';
+import type { CmsPackageTab } from '../types/cms';
 
 function containsBengali(text: string): boolean {
   return /[\u0980-\u09FF]/.test(text);
@@ -22,19 +23,32 @@ function cleanPkgPrice(raw: string): string {
 
 function useLivePackages(category: 'wedding' | 'outdoor') {
   const [packages, setPackages] = useState<PackageItem[]>([]);
+  const [packageTabs, setPackageTabs] = useState<CmsPackageTab[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     let active = true;
     setLoading(true);
-    fetch(`/api/packages?category=${encodeURIComponent(category)}`)
-      .then((res) => res.json())
-      .then((data) => {
-        if (!active || !Array.isArray(data?.packages)) return;
-        setPackages(data.packages as PackageItem[]);
+    Promise.all([
+      fetch(`/api/packages?category=${encodeURIComponent(category)}`, { cache: 'no-store' }).then(
+        (res) => res.json()
+      ),
+      fetch(`/api/package-tabs?category=${encodeURIComponent(category)}`, {
+        cache: 'no-store',
+      }).then((res) => res.json()),
+    ])
+      .then(([pkgData, tabData]) => {
+        if (!active) return;
+        setPackages(Array.isArray(pkgData?.packages) ? (pkgData.packages as PackageItem[]) : []);
+        setPackageTabs(
+          Array.isArray(tabData?.tabs) ? (tabData.tabs as CmsPackageTab[]) : []
+        );
       })
       .catch(() => {
-        if (active) setPackages([]);
+        if (active) {
+          setPackages([]);
+          setPackageTabs([]);
+        }
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -44,7 +58,7 @@ function useLivePackages(category: 'wedding' | 'outdoor') {
     };
   }, [category]);
 
-  return { packages, loading };
+  return { packages, packageTabs, loading };
 }
 
 function PackageDetailsModal({
@@ -237,24 +251,27 @@ export function PackagesPage() {
 }
 
 export function WeddingPackagesPage() {
-  const { packages, loading } = useLivePackages('wedding');
+  const { packages, packageTabs, loading } = useLivePackages('wedding');
   const [selectedPkg, setSelectedPkg] = useState<PackageItem | null>(null);
 
   const tabs = useMemo(() => {
-    const defaultOrder = ['Premium', 'Sonaton', 'Muslim'];
-    const found = new Set<string>(defaultOrder);
-    for (const p of packages) {
-      if (p.subCategory) found.add(p.subCategory);
+    return packageTabs.map((t) => t.name);
+  }, [packageTabs]);
+
+  const [activeTab, setActiveTab] = useState<string>('');
+
+  useEffect(() => {
+    if (tabs.length > 0 && !tabs.includes(activeTab)) {
+      setActiveTab(tabs[0]);
+    } else if (tabs.length === 0) {
+      setActiveTab('');
     }
-    return Array.from(found);
-  }, [packages]);
+  }, [tabs, activeTab]);
 
-  const [activeTab, setActiveTab] = useState<string>('Premium');
-
-  const visiblePlans = useMemo(
-    () => packages.filter((p) => p.subCategory === activeTab),
-    [packages, activeTab]
-  );
+  const visiblePlans = useMemo(() => {
+    if (!activeTab) return [];
+    return packages.filter((p) => p.subCategory === activeTab);
+  }, [packages, activeTab]);
 
   return (
     <div className="pk-page-animate">
@@ -275,18 +292,22 @@ export function WeddingPackagesPage() {
           will cherish forever. Contact us today to explore our wedding packages!
         </p>
 
-        <div className="tabs">
-          {tabs.map((tab) => (
-            <button
-              key={tab}
-              type="button"
-              className={`tab-btn${activeTab === tab ? ' active' : ''}`}
-              onClick={() => setActiveTab(tab)}
-            >
-              {tab}
-            </button>
-          ))}
-        </div>
+        {tabs.length > 0 && (
+          <div className="tabs">
+            {tabs.map((tab) => (
+              <button
+                key={tab}
+                type="button"
+                className={`tab-btn${containsBengali(tab) ? ' bn' : ''}${
+                  activeTab === tab ? ' active' : ''
+                }`}
+                onClick={() => setActiveTab(tab)}
+              >
+                {tab}
+              </button>
+            ))}
+          </div>
+        )}
 
         <div className="plan-grid">
           {loading ? (
@@ -315,31 +336,27 @@ export function WeddingPackagesPage() {
 }
 
 export function OutdoorPackagesPage() {
-  const { packages, loading } = useLivePackages('outdoor');
+  const { packages, packageTabs, loading } = useLivePackages('outdoor');
   const [selectedPkg, setSelectedPkg] = useState<PackageItem | null>(null);
 
   const tabs = useMemo(() => {
-    const set = new Set<string>();
-    for (const p of packages) {
-      if (p.subCategory) set.add(p.subCategory);
-    }
-    if (set.size === 0) set.add('প্রি ওয়েডিং / পোস্ট ওয়েডিং');
-    return Array.from(set);
-  }, [packages]);
+    return packageTabs.map((t) => t.name);
+  }, [packageTabs]);
 
-  const [activeTab, setActiveTab] = useState<string>('প্রি ওয়েডিং / পোস্ট ওয়েডিং');
+  const [activeTab, setActiveTab] = useState<string>('');
 
   useEffect(() => {
     if (tabs.length > 0 && !tabs.includes(activeTab)) {
       setActiveTab(tabs[0]);
+    } else if (tabs.length === 0) {
+      setActiveTab('');
     }
   }, [tabs, activeTab]);
 
-  const visiblePlans = useMemo(
-    () =>
-      packages.filter((p) => !activeTab || p.subCategory === activeTab || tabs.length === 1),
-    [packages, activeTab, tabs.length]
-  );
+  const visiblePlans = useMemo(() => {
+    if (!activeTab) return [];
+    return packages.filter((p) => p.subCategory === activeTab);
+  }, [packages, activeTab]);
 
   return (
     <div className="pk-page-animate">
@@ -360,18 +377,22 @@ export function OutdoorPackagesPage() {
           now and embark on an unforgettable journey to preserve your love forever.
         </p>
 
-        <div className="tabs">
-          {tabs.map((tab) => (
-            <button
-              key={tab}
-              type="button"
-              className={`tab-btn bn${activeTab === tab ? ' active' : ''}`}
-              onClick={() => setActiveTab(tab)}
-            >
-              {tab}
-            </button>
-          ))}
-        </div>
+        {tabs.length > 0 && (
+          <div className="tabs">
+            {tabs.map((tab) => (
+              <button
+                key={tab}
+                type="button"
+                className={`tab-btn${containsBengali(tab) ? ' bn' : ''}${
+                  activeTab === tab ? ' active' : ''
+                }`}
+                onClick={() => setActiveTab(tab)}
+              >
+                {tab}
+              </button>
+            ))}
+          </div>
+        )}
 
         <div className="plan-grid">
           {loading ? (

@@ -43,6 +43,40 @@ export function BrandBoxLogo({
   );
 }
 
+export function BrandLogo({
+  src,
+  alt,
+  imgClassName,
+  fallbackVariant = 'dark',
+  fallbackSize = 'sm',
+}: {
+  src?: string | null;
+  alt: string;
+  imgClassName?: string;
+  fallbackVariant?: 'dark' | 'light';
+  fallbackSize?: 'sm' | 'lg' | 'xs';
+}) {
+  const trimmed = src?.trim() || '';
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [trimmed]);
+
+  if (!trimmed || failed) {
+    return <BrandBoxLogo variant={fallbackVariant} size={fallbackSize} />;
+  }
+
+  return (
+    <img
+      src={trimmed}
+      alt={alt}
+      className={imgClassName}
+      onError={() => setFailed(true)}
+    />
+  );
+}
+
 export function OfficeBlock({
   showDirections = false,
 }: {
@@ -175,15 +209,13 @@ export function PublicLayout() {
       <header className="topbar">
         <div className="topbar-in">
           <Link className="brand" to="/" aria-label="PK Photography — home">
-            {customLogoUrl ? (
-              <img
-                className="brand-logo"
-                src={customLogoUrl}
-                alt="PK Photography logo — পিকে ফটোগ্রাফি"
-              />
-            ) : (
-              <BrandBoxLogo variant="dark" size="sm" />
-            )}
+            <BrandLogo
+              src={customLogoUrl}
+              alt="PK Photography logo — পিকে ফটোগ্রাফি"
+              imgClassName="brand-logo"
+              fallbackVariant="dark"
+              fallbackSize="sm"
+            />
           </Link>
 
           <div className="top-actions">

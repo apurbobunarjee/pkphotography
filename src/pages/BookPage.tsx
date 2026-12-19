@@ -9,6 +9,7 @@ import {
 } from '../components/StepWizard';
 import { useSiteSettings } from '../context/SiteSettingsContext';
 import { BRAND, type PackageItem } from '../data/brand';
+import type { CmsPackageTab } from '../types/cms';
 
 const SHOOT_TYPES = [
   'Wedding',
@@ -32,6 +33,7 @@ export function BookPage() {
   const [searchParams] = useSearchParams();
   const [mode, setMode] = useState<'book' | 'inquire'>('book');
   const [livePackages, setLivePackages] = useState<PackageItem[]>([]);
+  const [livePackageTabs, setLivePackageTabs] = useState<CmsPackageTab[]>([]);
   const [unavailableDates, setUnavailableDates] = useState<Set<string>>(new Set());
 
   const phoneDisplay = settings.phone || BRAND.phoneDisplay;
@@ -39,17 +41,24 @@ export function BookPage() {
   useEffect(() => {
     let active = true;
 
-    fetch('/api/packages')
-      .then((res) => res.json())
-      .then((data) => {
-        if (!active || !Array.isArray(data?.packages)) return;
-        setLivePackages(data.packages as PackageItem[]);
+    Promise.all([
+      fetch('/api/packages', { cache: 'no-store' }).then((res) => res.json()),
+      fetch('/api/package-tabs', { cache: 'no-store' }).then((res) => res.json()),
+    ])
+      .then(([pkgData, tabData]) => {
+        if (!active) return;
+        if (Array.isArray(pkgData?.packages)) {
+          setLivePackages(pkgData.packages as PackageItem[]);
+        }
+        if (Array.isArray(tabData?.tabs)) {
+          setLivePackageTabs(tabData.tabs as CmsPackageTab[]);
+        }
       })
       .catch(() => {
         /* graceful fallback */
       });
 
-    fetch('/api/availability')
+    fetch('/api/availability', { cache: 'no-store' })
       .then((res) => res.json())
       .then((data) => {
         if (!active || !Array.isArray(data?.unavailableDates)) return;
@@ -64,24 +73,45 @@ export function BookPage() {
     };
   }, []);
 
-  // Build grouped wedding and outdoor package options from live DB packages
+  // Build grouped wedding and outdoor package options from live DB packages & live package_tabs
   const { weddingPkgOptions, outdoorPkgOptions } = useMemo(() => {
-    const groupOrder = ['Premium', 'Sonaton', 'Muslim'];
+    const weddingTabOrder = livePackageTabs
+      .filter((t) => t.category === 'wedding')
+      .map((t) => t.name);
+    const outdoorTabOrder = livePackageTabs
+      .filter((t) => t.category === 'outdoor')
+      .map((t) => t.name);
+
     const weddingPkgs = livePackages
-      .filter((p) => p.category === 'wedding')
+      .filter(
+        (p) =>
+          p.category === 'wedding' &&
+          (weddingTabOrder.length === 0 || weddingTabOrder.includes(p.subCategory))
+      )
       .sort((a, b) => {
-        const ai = groupOrder.indexOf(a.subCategory);
-        const bi = groupOrder.indexOf(b.subCategory);
-        if (ai !== bi) return (ai < 0 ? 99 : ai) - (bi < 0 ? 99 : bi);
+        const ai = weddingTabOrder.indexOf(a.subCategory);
+        const bi = weddingTabOrder.indexOf(b.subCategory);
+        if (ai !== bi) return (ai < 0 ? 999 : ai) - (bi < 0 ? 999 : bi);
         return a.id - b.id;
       });
 
-    const outdoorPkgs = livePackages.filter((p) => p.category === 'outdoor');
+    const outdoorPkgs = livePackages
+      .filter(
+        (p) =>
+          p.category === 'outdoor' &&
+          (outdoorTabOrder.length === 0 || outdoorTabOrder.includes(p.subCategory))
+      )
+      .sort((a, b) => {
+        const ai = outdoorTabOrder.indexOf(a.subCategory);
+        const bi = outdoorTabOrder.indexOf(b.subCategory);
+        if (ai !== bi) return (ai < 0 ? 999 : ai) - (bi < 0 ? 999 : bi);
+        return a.id - b.id;
+      });
 
     const mapWedding: WizardOptionObject[] = weddingPkgs.map((p) => {
       const pr = cleanPrice(p.priceDisplay) || p.priceDisplay;
       return {
-        group: p.subCategory || 'Premium',
+        group: p.subCategory || weddingTabOrder[0] || '',
         label: p.title,
         value: `${p.subCategory} — ${p.title} — ${pr}`,
         price: pr,
@@ -89,19 +119,20 @@ export function BookPage() {
       };
     });
 
+    const showOutdoorGroups = outdoorTabOrder.length > 1;
     const mapOutdoor: WizardOptionObject[] = outdoorPkgs.map((p) => {
       const pr = cleanPrice(p.priceDisplay) || p.priceDisplay;
       return {
-        group: '',
+        group: showOutdoorGroups ? p.subCategory || '' : '',
         label: p.title,
-        value: `${p.title} — ${pr}`,
+        value: showOutdoorGroups ? `${p.subCategory} — ${p.title} — ${pr}` : `${p.title} — ${pr}`,
         price: pr,
         packageId: p.id,
       };
     });
 
     return { weddingPkgOptions: mapWedding, outdoorPkgOptions: mapOutdoor };
-  }, [livePackages]);
+  }, [livePackages, livePackageTabs]);
 
   // Preselection when navigating from a Package Details popup ("Book us now!")
   const initialBookAnswers = useMemo<WizardAnswers>(() => {

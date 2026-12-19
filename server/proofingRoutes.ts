@@ -37,6 +37,7 @@ import {
 import type { DbClient } from './db.ts';
 import { createStudioNotification } from './notifications.ts';
 import {
+  ensureLocalUploadFromBlob,
   renderWatermarkedDownloadBuffer,
   resolveReadableMediaPath,
   type WatermarkConfig,
@@ -1199,7 +1200,8 @@ export function registerProofingRoutes(app: Express, db: DbClient): void {
       }
 
       const targetUrl = perm === 'full_res_zip' ? String(media.large_url) : String(media.medium_url);
-      const resolvedPath = resolveReadableMediaPath(targetUrl);
+      const resolvedPath =
+        resolveReadableMediaPath(targetUrl) || (await ensureLocalUploadFromBlob(targetUrl));
       if (!resolvedPath) {
         res.status(404).json({ error: 'Image file is unavailable on storage.' });
         return;
@@ -1267,7 +1269,8 @@ export function registerProofingRoutes(app: Express, db: DbClient): void {
         const m = mediaRows[i];
         const largeUrl = String(m.large_url || '');
         // Confine strictly to uploads/ (or bundled demo images if testing with a seeded album)
-        const resolved = resolveReadableMediaPath(largeUrl);
+        const resolved =
+          resolveReadableMediaPath(largeUrl) || (await ensureLocalUploadFromBlob(largeUrl));
         if (!resolved) continue;
 
         const ext = path.extname(resolved) || '.webp';

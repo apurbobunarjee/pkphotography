@@ -5,6 +5,7 @@ import multer from 'multer';
 import { requireAuth } from './auth.ts';
 import type { DbClient } from './db.ts';
 import {
+  ensureLocalUploadFromBlob,
   processUploadedImage,
   resolveReadableMediaPath,
 } from './mediaProcessor.ts';
@@ -803,7 +804,8 @@ export function registerStoreRoutes(app: Express, db: DbClient): void {
       }
 
       const sourceUrl = String(item.large_url || item.image_url || '');
-      const resolvedPath = resolveReadableMediaPath(sourceUrl);
+      const resolvedPath =
+        resolveReadableMediaPath(sourceUrl) || (await ensureLocalUploadFromBlob(sourceUrl));
       if (!resolvedPath) {
         res.status(404).json({ error: 'Digital artwork file is unavailable on storage.' });
         return;

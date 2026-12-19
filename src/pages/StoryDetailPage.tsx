@@ -16,7 +16,7 @@ export function StoryDetailPage() {
   // Load live featured stories for Prev / Next navigation
   useEffect(() => {
     let active = true;
-    fetch('/api/albums?featured=true')
+    fetch('/api/albums?featured=true', { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (active && Array.isArray(data?.albums)) {
@@ -44,7 +44,7 @@ export function StoryDetailPage() {
       ? `/api/albums/${encodeURIComponent(slug)}/${encodeURIComponent(subSlug)}`
       : `/api/albums/${encodeURIComponent(slug)}`;
 
-    fetch(endpoint)
+    fetch(endpoint, { cache: 'no-store' })
       .then(async (res) => {
         if (!res.ok) return null;
         return res.json();
