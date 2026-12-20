@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { ResilientImage } from '../components/ResilientImage';
 import { useSiteSettings } from '../context/SiteSettingsContext';
@@ -70,20 +71,34 @@ function PackageDetailsModal({
   categoryKey: 'wedding' | 'outdoor';
   onClose: () => void;
 }) {
+  const { getBlock } = useSiteSettings();
   useEffect(() => {
     if (!pkg) return;
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
     document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflow = 'hidden';
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => {
-      document.body.style.overflow = '';
+      document.body.style.overflow = prevBodyOverflow;
+      document.documentElement.style.overflow = prevHtmlOverflow;
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [pkg, onClose]);
 
-  if (!pkg) return null;
+  if (!pkg || typeof document === 'undefined') return null;
+
+  const termsHeading = getBlock('packages.terms.heading', 'Terms & Conditions');
+  const termsRaw = getBlock('packages.terms.body', '');
+  const termsLines = termsRaw
+    ? termsRaw
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean)
+    : PACKAGE_TERMS;
 
   const officialMeta = OFFICIAL_PACKAGE_MODAL_META[pkg.slug];
   const photoService =
@@ -117,7 +132,7 @@ function PackageDetailsModal({
 
   const isBnTitle = containsBengali(pkg.title);
 
-  return (
+  return createPortal(
     <div
       className="modal-overlay"
       role="dialog"
@@ -167,9 +182,9 @@ function PackageDetailsModal({
           ))}
         </ul>
 
-        <h4>Terms &amp; Conditions</h4>
+        <h4>{termsHeading}</h4>
         <ul>
-          {PACKAGE_TERMS.map((line, idx) => (
+          {termsLines.map((line, idx) => (
             <li key={`term-${idx}`}>{line}</li>
           ))}
         </ul>
@@ -184,7 +199,8 @@ function PackageDetailsModal({
           </Link>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 
@@ -230,7 +246,7 @@ function PlanCard({
 }
 
 export function PackagesPage() {
-  const { settings } = useSiteSettings();
+  const { settings, getBlock } = useSiteSettings();
   const [liveCovers, setLiveCovers] = useState<{ wedding?: string; outdoor?: string } | null>(null);
 
   useEffect(() => {
@@ -257,15 +273,19 @@ export function PackagesPage() {
   const outdoorCover =
     (liveCovers ? liveCovers.outdoor : settings.pkg_cover_outdoor?.trim()) || MEDIA.sreemangalTea;
 
+  const pageTitle = getBlock('packages.page.title', 'Find the Right Plan');
+  const pageIntro = getBlock(
+    'packages.page.intro',
+    'We believe in transparency and clarity, which is why our pricing is straightforward and easy to understand. Contact us to learn more about our pricing options and to book your next photography session'
+  );
+  const weddingTitle = getBlock('packages.wedding.title', 'Wedding Packages');
+  const outdoorTitle = getBlock('packages.outdoor.title', 'Outdoor');
+
   return (
     <div className="pk-page-animate">
       <section className="page-sec">
-        <h1 className="sec-title-sans">Find the Right Plan</h1>
-        <p className="sec-intro">
-          We believe in transparency and clarity, which is why our pricing is straightforward and
-          easy to understand. Contact us to learn more about our pricing options and to book your
-          next photography session
-        </p>
+        <h1 className="sec-title-sans">{pageTitle}</h1>
+        <p className="sec-intro">{pageIntro}</p>
         <div className="pkg-cards">
           <figure className="pkg-card">
             <Link className="ph" to="/packages/wedding">
@@ -277,7 +297,7 @@ export function PackagesPage() {
             </Link>
             <figcaption>
               <Link className="pk-title" to="/packages/wedding">
-                Wedding Packages
+                {weddingTitle}
               </Link>
             </figcaption>
           </figure>
@@ -291,7 +311,7 @@ export function PackagesPage() {
             </Link>
             <figcaption>
               <Link className="pk-title" to="/packages/outdoor">
-                Outdoor
+                {outdoorTitle}
               </Link>
             </figcaption>
           </figure>
@@ -302,6 +322,7 @@ export function PackagesPage() {
 }
 
 export function WeddingPackagesPage() {
+  const { getBlock } = useSiteSettings();
   const { packages, packageTabs, loading } = useLivePackages('wedding');
   const [selectedPkg, setSelectedPkg] = useState<PackageItem | null>(null);
 
@@ -324,6 +345,12 @@ export function WeddingPackagesPage() {
     return packages.filter((p) => p.subCategory === activeTab);
   }, [packages, activeTab]);
 
+  const weddingTitle = getBlock('packages.wedding.title', 'Wedding Photography Packages');
+  const weddingIntro = getBlock(
+    'packages.wedding.intro',
+    'Make your special day unforgettable with our professional wedding photography services. We capture every beautiful moment, genuine emotion, and precious memory of your wedding with creativity and passion. Let us turn your love story into timeless memories that you will cherish forever. Contact us today to explore our wedding packages!'
+  );
+
   return (
     <div className="pk-page-animate">
       <section className="page-sec">
@@ -334,14 +361,9 @@ export function WeddingPackagesPage() {
         </div>
 
         <h1 className="sec-title-sans" style={{ marginTop: '10px' }}>
-          Wedding Photography Packages
+          {weddingTitle}
         </h1>
-        <p className="sec-intro">
-          Make your special day unforgettable with our professional wedding photography services.
-          We capture every beautiful moment, genuine emotion, and precious memory of your wedding
-          with creativity and passion. Let us turn your love story into timeless memories that you
-          will cherish forever. Contact us today to explore our wedding packages!
-        </p>
+        <p className="sec-intro">{weddingIntro}</p>
 
         {tabs.length > 0 && (
           <div className="tabs">
@@ -387,6 +409,7 @@ export function WeddingPackagesPage() {
 }
 
 export function OutdoorPackagesPage() {
+  const { getBlock } = useSiteSettings();
   const { packages, packageTabs, loading } = useLivePackages('outdoor');
   const [selectedPkg, setSelectedPkg] = useState<PackageItem | null>(null);
 
@@ -409,6 +432,12 @@ export function OutdoorPackagesPage() {
     return packages.filter((p) => p.subCategory === activeTab);
   }, [packages, activeTab]);
 
+  const outdoorTitle = getBlock('packages.outdoor.title', 'Outdoor Packages');
+  const outdoorIntro = getBlock(
+    'packages.outdoor.intro',
+    'Capture your love story amidst breathtaking nature and architectural wonders. Our Pre and Post-Wedding Packages offer stunning backdrops in exotic locations. From serene beaches to majestic mountains, our skilled photographers will create timeless works of art. Book now and embark on an unforgettable journey to preserve your love forever.'
+  );
+
   return (
     <div className="pk-page-animate">
       <section className="page-sec">
@@ -419,14 +448,9 @@ export function OutdoorPackagesPage() {
         </div>
 
         <h1 className="sec-title-sans" style={{ marginTop: '10px' }}>
-          Outdoor Packages
+          {outdoorTitle}
         </h1>
-        <p className="sec-intro">
-          Capture your love story amidst breathtaking nature and architectural wonders. Our Pre and
-          Post-Wedding Packages offer stunning backdrops in exotic locations. From serene beaches
-          to majestic mountains, our skilled photographers will create timeless works of art. Book
-          now and embark on an unforgettable journey to preserve your love forever.
-        </p>
+        <p className="sec-intro">{outdoorIntro}</p>
 
         {tabs.length > 0 && (
           <div className="tabs">

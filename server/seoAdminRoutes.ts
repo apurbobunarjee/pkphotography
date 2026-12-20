@@ -409,6 +409,7 @@ export function registerSeoAndAdminRoutes(app: Express, db: DbClient): void {
         { loc: '/packages', priority: '0.9', freq: 'weekly' },
         { loc: '/packages/wedding', priority: '0.9', freq: 'weekly' },
         { loc: '/packages/outdoor', priority: '0.8', freq: 'weekly' },
+        { loc: '/portfolio', priority: '0.9', freq: 'weekly' },
         { loc: '/stories', priority: '0.9', freq: 'weekly' },
         { loc: '/store', priority: '0.9', freq: 'weekly' },
         { loc: '/journal', priority: '0.9', freq: 'weekly' },
@@ -537,6 +538,7 @@ export function registerSeoAndAdminRoutes(app: Express, db: DbClient): void {
 
   app.get('/api/seo/meta', async (req, res) => {
     try {
+      res.setHeader('Cache-Control', 'no-store');
       const rawPath = sanitizeString(req.query.path, 160) || '/';
       const normalized = rawPath.length > 1 ? rawPath.replace(/\/+$/, '') : '/';
       const row = await db.queryOne<Record<string, unknown>>(
@@ -1489,6 +1491,10 @@ export function registerSeoAndAdminRoutes(app: Express, db: DbClient): void {
         'redirects',
         'site_settings',
         'notifications_log',
+        'team_members',
+        'package_tabs',
+        'content_blocks',
+        'faq_items',
       ];
 
       const dump: Record<string, unknown> = {
@@ -1547,7 +1553,7 @@ export function registerSeoAndAdminRoutes(app: Express, db: DbClient): void {
         }
       };
 
-      const [media, slides, wm, posts, products, settings, teamPhotos, packageCovers] =
+      const [media, slides, wm, posts, products, settings, teamPhotos, packageCovers, contentBlocks, seoImages] =
         await Promise.all([
           db.query<{ thumb_url: string; medium_url: string; large_url: string }>(
             'SELECT thumb_url, medium_url, large_url FROM media_items'
@@ -1569,6 +1575,14 @@ export function registerSeoAndAdminRoutes(app: Express, db: DbClient): void {
               'SELECT cover_image_url FROM packages WHERE cover_image_url IS NOT NULL'
             )
             .catch(() => [] as Array<{ cover_image_url: string | null }>),
+          db
+            .query<{ value_en: string; value_bn: string }>(
+              "SELECT value_en, value_bn FROM content_blocks WHERE block_type IN ('image', 'video', 'audio', 'url')"
+            )
+            .catch(() => [] as Array<{ value_en: string; value_bn: string }>),
+          db
+            .query<{ og_image_url: string }>('SELECT og_image_url FROM seo_meta')
+            .catch(() => [] as Array<{ og_image_url: string }>),
         ]);
 
       for (const m of media) {
@@ -1588,6 +1602,11 @@ export function registerSeoAndAdminRoutes(app: Express, db: DbClient): void {
       for (const st of settings) addRef(st.setting_value);
       for (const tm of teamPhotos) addRef(tm.photo_url);
       for (const pc of packageCovers) addRef(pc.cover_image_url);
+      for (const cb of contentBlocks) {
+        addRef(cb.value_en);
+        addRef(cb.value_bn);
+      }
+      for (const sm of seoImages) addRef(sm.og_image_url);
 
       const allFiles = walkUploadsFiles(UPLOADS_ROOT);
       const orphans: Array<{ relativePath: string; sizeBytes: number }> = [];

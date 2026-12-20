@@ -246,7 +246,7 @@ function LivePortfolioBrowser({
 export function StoriesPage() {
   const [albums, setAlbums] = useState<CmsAlbum[]>([]);
   const [loading, setLoading] = useState(true);
-  const { setPageSeoOverride } = useSiteSettings();
+  const { setPageSeoOverride, getBlock } = useSiteSettings();
 
   useEffect(() => {
     let active = true;
@@ -296,27 +296,35 @@ export function StoriesPage() {
     return () => setPageSeoOverride(null);
   }, [albums, setPageSeoOverride]);
 
+  const portfolioEyebrow = getBlock('portfolio.page.eyebrow', 'REAL WEDDINGS · BANGLADESH');
+  const portfolioTitle = getBlock('portfolio.page.title', 'Wedding Stories & Archive');
+  const portfolioIntro = getBlock(
+    'portfolio.page.intro',
+    'Full couple monographs and visual narratives documented across Sreemangal, Moulvibazar, Sylhet, and beyond.'
+  );
+  const portfolioCta = getBlock('portfolio.page.cta_label', 'Book Your Story');
+  const curatedHeading = getBlock('portfolio.section.heading', 'CURATED GALLERIES');
+
   return (
     <div className="bg-white">
       <section className="py-16 sm:py-20 px-6 bg-[#F6F6F3] border-b border-[#E3E3DD]">
         <div className="max-w-[1160px] mx-auto flex flex-col md:flex-row md:items-end justify-between gap-6">
           <div className="space-y-3">
             <p className="text-xs tracking-[0.22em] text-[#A97A1D] font-semibold">
-              REAL WEDDINGS · BANGLADESH
+              {portfolioEyebrow}
             </p>
             <h1 className="font-serif-en text-3xl sm:text-5xl text-[#141414]">
-              Wedding Stories &amp; Archive
+              {portfolioTitle}
             </h1>
             <p className="text-sm sm:text-base text-[#5F5F5A] max-w-2xl">
-              Full couple monographs and visual narratives documented across Sreemangal, Moulvibazar,
-              Sylhet, and beyond.
+              {portfolioIntro}
             </p>
           </div>
           <Link
             to="/book"
             className="px-6 py-3 bg-[#141414] text-white text-sm font-medium hover:bg-[#A97A1D] transition-colors whitespace-nowrap self-start md:self-auto"
           >
-            Book Your Story
+            {portfolioCta}
           </Link>
         </div>
       </section>
@@ -394,7 +402,7 @@ export function StoriesPage() {
           <div className="pt-12 border-t border-[#E3E3DD] space-y-6">
             <div className="space-y-1">
               <p className="text-xs tracking-[0.2em] text-[#A97A1D] font-semibold">
-                CURATED GALLERIES
+                {curatedHeading}
               </p>
               <h2 className="font-serif-en text-3xl text-[#141414]">
                 Browse by Category &amp; Films

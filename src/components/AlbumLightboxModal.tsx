@@ -1,5 +1,6 @@
 import { Camera, ChevronLeft, ChevronRight, MapPin, Play, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import type { CmsAlbum, CmsMediaItem } from '../types/cms';
 import { ResilientImage } from './ResilientImage';
@@ -29,6 +30,7 @@ export function AlbumLightboxModal({
   const [album, setAlbum] = useState<CmsAlbum | null>(null);
   const [loading, setLoading] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
+  const touchStartX = useRef<number | null>(null);
 
   useEffect(() => {
     if (!albumSlug) {
@@ -65,6 +67,11 @@ export function AlbumLightboxModal({
 
   useEffect(() => {
     if (!albumSlug) return;
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
+    document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflow = 'hidden';
+
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
       if (items.length > 1) {
@@ -77,21 +84,36 @@ export function AlbumLightboxModal({
       }
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = prevBodyOverflow;
+      document.documentElement.style.overflow = prevHtmlOverflow;
+      window.removeEventListener('keydown', onKey);
+    };
   }, [albumSlug, items.length, onClose]);
 
-  if (!albumSlug) return null;
+  if (!albumSlug || typeof document === 'undefined') return null;
 
   const currentMedia = items[activeIndex] || null;
   const exifParts = currentMedia ? formatExifSummary(currentMedia.exif) : [];
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 bg-black/92 backdrop-blur-xs flex flex-col justify-between p-4 sm:p-6 overflow-y-auto"
+      className="fixed inset-0 z-[9999] w-screen h-dvh bg-black/94 backdrop-blur-xs flex flex-col justify-between p-4 sm:p-6 overflow-y-auto overscroll-contain"
       role="dialog"
       aria-modal="true"
       aria-label={album?.title || 'Album Lightbox'}
       onClick={onClose}
+      onTouchStart={(e) => {
+        touchStartX.current = e.touches[0]?.clientX ?? null;
+      }}
+      onTouchEnd={(e) => {
+        if (touchStartX.current === null || items.length <= 1) return;
+        const dx = (e.changedTouches[0]?.clientX ?? 0) - touchStartX.current;
+        if (Math.abs(dx) > 42) {
+          setActiveIndex((prev) => (prev + (dx < 0 ? 1 : -1) + items.length) % items.length);
+        }
+        touchStartX.current = null;
+      }}
     >
       {/* Top Bar */}
       <div
@@ -262,6 +284,7 @@ export function AlbumLightboxModal({
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

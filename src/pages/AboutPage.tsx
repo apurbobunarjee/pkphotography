@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { FacebookIcon, InstagramIcon, OfficeBlock } from '../components/PublicLayout';
 import { ResilientImage } from '../components/ResilientImage';
+import { useSiteSettings } from '../context/SiteSettingsContext';
 import type { TeamMemberRecord } from '../types/cms';
 
 function isSafeHttpUrl(url: string | null | undefined): boolean {
@@ -27,6 +28,7 @@ function getFacebookButtonLabel(name: string): string {
 }
 
 export function AboutPage() {
+  const { getBlock } = useSiteSettings();
   const [members, setMembers] = useState<TeamMemberRecord[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -60,44 +62,63 @@ export function AboutPage() {
     [members]
   );
 
+  const pageTitle = getBlock('about.page.title', 'About Us');
+  const welcomeHeading = getBlock('about.welcome.heading', 'PK Photography-তে স্বাগতম');
+  const storyBodyRaw = getBlock('about.story.body', '');
+  const storyParagraphs = useMemo(
+    () =>
+      storyBodyRaw
+        ? storyBodyRaw
+            .split(/\n{2,}/)
+            .map((p) => p.trim())
+            .filter(Boolean)
+        : [],
+    [storyBodyRaw]
+  );
+  const aboutTagline = getBlock(
+    'about.tagline',
+    'PK Photography — Capturing Moments. Preserving Emotions.'
+  );
+  const aboutMeta = getBlock('about.meta', 'শ্রীমঙ্গল, বাংলাদেশ | পথচলা ২০১৬ থেকে');
+  const foundersHeading = getBlock('about.founders.heading', 'Founding Members');
+  const foundersSubtext = getBlock(
+    'about.founders.subtext',
+    'Meet the owners — the photographers who started PK Photography and still lead every shoot.'
+  );
+  const teamHeading = getBlock('about.team.heading', 'Our Team');
+  const teamSubtext = getBlock(
+    'about.team.subtext',
+    'The people behind the camera with Bijoy & Bikash on every shoot.'
+  );
+  const careerHeading = getBlock('about.career.heading', 'Start your career with us');
+  const careerCtaLabel = getBlock('about.career.cta_label', 'See Openings');
+
   return (
     <div className="pk-page-animate">
       <section className="page-sec" style={{ paddingBottom: '10px' }}>
         <div className="wrap-narrow">
-          <h1 className="sec-title-sans">About Us</h1>
+          <h1 className="sec-title-sans">{pageTitle}</h1>
           <div className="about-copy bn">
-            <h2 className="about-welcome">PK Photography-তে স্বাগতম</h2>
-            <p>
-              বাংলাদেশের শ্রীমঙ্গল থেকে যাত্রা শুরু করা একটি সৃজনশীল ওয়েডিং ফটোগ্রাফি ও
-              সিনেমাটোগ্রাফি প্রতিষ্ঠান।
-            </p>
-            <p>
-              <span className="bn-year">২০১৬</span> সালে আমাদের পথচলার শুরু—মানুষের জীবনের অনন্য
-              মুহূর্ত, অকৃত্রিম অনুভূতি এবং সময়ের কাছে হারিয়ে যেতে বসা গল্পগুলোকে ধরে রাখার এক
-              ভালোবাসা থেকে।
-            </p>
-            <p>
-              আমরা বিশ্বাস করি, প্রতিটি বিয়ে কেবল দুটি মানুষের বন্ধন নয়; এটি দুটি পরিবার, অসংখ্য
-              অনুভূতি, কিছু স্বপ্ন আর অগণিত স্মৃতির এক অপূর্ব সমন্বয়। আর প্রতিটি গল্পই তার নিজস্ব
-              সৌন্দর্যে অনন্য।
-            </p>
-            <p>
-              গ্রামের সরলতা থেকে শহরের বর্ণিল আয়োজন—বাংলাদেশের নানা প্রান্তে আমরা খুঁজে ফিরি মানুষের
-              জীবনের সেই বিশেষ মুহূর্তগুলো। আমাদের ক্যামেরায় ধরা পড়ে শুধু দৃশ্য নয়, ধরা পড়ে হাসি,
-              অশ্রু, ভালোবাসা, অপেক্ষা আর না-বলা অনুভূতির গল্প।
-            </p>
-            <p>
-              আমাদের কাছে ফটোগ্রাফি শুধুই একটি শিল্প নয়; এটি সময়কে ছুঁয়ে থাকার এক অনন্য মাধ্যম।
-              কারণ মুহূর্তগুলো একদিন অতীত হয়ে যায়, কিন্তু সেই মুহূর্তে জড়িয়ে থাকা অনুভূতিগুলো ছবির
-              মধ্য দিয়ে বারবার জীবন্ত হয়ে ফিরে আসে।
-            </p>
-            <p>আমরা ছবি তুলি আজকের জন্য, কিন্তু গল্পগুলো সংরক্ষণ করি আগামী প্রজন্মের জন্য।</p>
+            <h2 className="about-welcome">{welcomeHeading}</h2>
+            {storyParagraphs.length > 0 ? (
+              storyParagraphs.map((para, idx) => <p key={`about-p-${idx}`}>{para}</p>)
+            ) : (
+              <>
+                <p>
+                  বাংলাদেশের শ্রীমঙ্গল থেকে যাত্রা শুরু করা একটি সৃজনশীল ওয়েডিং ফটোগ্রাফি ও
+                  সিনেমাটোগ্রাফি প্রতিষ্ঠান।
+                </p>
+                <p>
+                  <span className="bn-year">২০১৬</span> সালে আমাদের পথচলার শুরু—মানুষের জীবনের অনন্য
+                  মুহূর্ত, অকৃত্রিম অনুভূতি এবং সময়ের কাছে হারিয়ে যেতে বসা গল্পগুলোকে ধরে রাখার এক
+                  ভালোবাসা থেকে।
+                </p>
+              </>
+            )}
             <p className="about-tagline">
-              <strong>PK Photography — Capturing Moments. Preserving Emotions.</strong>
+              <strong>{aboutTagline}</strong>
             </p>
-            <p className="about-meta">
-              শ্রীমঙ্গল, বাংলাদেশ | পথচলা <span className="bn-year">২০১৬</span> থেকে
-            </p>
+            <p className="about-meta">{aboutMeta}</p>
           </div>
         </div>
 
@@ -106,11 +127,8 @@ export function AboutPage() {
           <div className="about-block" id="ownersBlock">
             <div id="founders" />
             <p className="caps-label">Our Team</p>
-            <h2 className="sec-title">Founding Members</h2>
-            <p className="sec-intro">
-              Meet the owners — the photographers who started PK Photography and still lead every
-              shoot.
-            </p>
+            <h2 className="sec-title">{foundersHeading}</h2>
+            <p className="sec-intro">{foundersSubtext}</p>
             <div className="people-grid">
               {founders.map((founder) => (
                 <article className="person" key={founder.id}>
@@ -166,11 +184,9 @@ export function AboutPage() {
         {!loading && teamMembers.length > 0 && (
           <div className="about-block" id="teamBlock">
             <h2 className="sec-title" style={{ fontSize: 'clamp(1.6rem, 3.2vw, 2.1rem)' }}>
-              Our Team
+              {teamHeading}
             </h2>
-            <p className="sec-intro">
-              The people behind the camera with Bijoy &amp; Bikash on every shoot.
-            </p>
+            <p className="sec-intro">{teamSubtext}</p>
             <div className="team-grid px-5">
               {teamMembers.map((member) => (
                 <article className="person" key={member.id}>
@@ -226,9 +242,9 @@ export function AboutPage() {
 
         {/* Career Callout */}
         <div className="career-callout wrap-narrow">
-          <h2>Start your career with us</h2>
+          <h2>{careerHeading}</h2>
           <Link className="btn-outline" to="/career">
-            See Openings
+            {careerCtaLabel}
           </Link>
         </div>
 

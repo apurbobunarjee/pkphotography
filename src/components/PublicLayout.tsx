@@ -83,20 +83,24 @@ export function OfficeBlock({
   showDirections?: boolean;
   showYouTube?: boolean;
 }) {
-  const { settings } = useSiteSettings();
+  const { settings, getBlock } = useSiteSettings();
   const brandName = settings.brand_name || BRAND.nameEn;
-  const phoneDisplay = settings.phone || BRAND.phoneDisplay;
+  const heading = getBlock('contact.office.heading', 'Our Office');
+  const addressText = getBlock(
+    'contact.address',
+    settings.address || 'College Road, 3rd Floor — opposite Sreemangal Thana Masjid, Sreemangal, Moulvibazar 3210, Bangladesh'
+  );
+  const phoneDisplay = getBlock('contact.phone', settings.phone || BRAND.phoneDisplay);
   const phoneHref = `tel:${phoneDisplay.replace(/[^+\d]/g, '') || '+8801617666229'}`;
-  const email = settings.email || BRAND.email;
+  const email = getBlock('contact.email', settings.email || BRAND.email);
+  const hours = getBlock('contact.hours', '');
+  const mapsUrl = getBlock('contact.maps_url', BRAND.mapsUrl);
 
   return (
     <div className="office wrap-narrow">
-      <h2>Our Office</h2>
-      <p>
-        <b>College Road, 3rd Floor</b> — opposite Sreemangal Thana Masjid,
-        <br />
-        Sreemangal, Moulvibazar 3210, Bangladesh
-      </p>
+      <h2>{heading}</h2>
+      <p>{addressText}</p>
+      {hours && <p>{hours}</p>}
       <p>
         Phone:{' '}
         <a className="inline" href={phoneHref}>
@@ -110,10 +114,10 @@ export function OfficeBlock({
         </a>
       </p>
       <SocialLinks settings={settings} brandName={brandName} className="off-socials" />
-      {showDirections && (
+      {showDirections && mapsUrl && (
         <a
           className="directions-link"
-          href={BRAND.mapsUrl}
+          href={mapsUrl}
           target="_blank"
           rel="noopener noreferrer"
         >
@@ -158,12 +162,16 @@ export function PublicLayout() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const location = useLocation();
   const { itemCount, openDrawer: openCartDrawer } = useCart();
-  const { settings } = useSiteSettings();
+  const { settings, getBlock } = useSiteSettings();
 
   const brandName = settings.brand_name || BRAND.nameEn;
-  const phoneDisplay = settings.phone || BRAND.phoneDisplay;
+  const phoneDisplay = getBlock('contact.phone', settings.phone || BRAND.phoneDisplay);
   const phoneHref = `tel:${phoneDisplay.replace(/[^+\d]/g, '') || '+8801617666229'}`;
   const customLogoUrl = settings.logo_url?.trim() || '';
+  const announcementText = getBlock('announcement.text', '').trim();
+  const announcementUrl = getBlock('announcement.url', '').trim();
+  const footerTagline = getBlock('footer.tagline', '');
+  const footerCopyright = getBlock('footer.copyright', `Copyright © 2026 ${brandName}`);
 
   // Close drawer and scroll to top (or hash) on route change
   useEffect(() => {
@@ -331,6 +339,28 @@ export function PublicLayout() {
 
       {/* ================= MAIN CONTENT ================= */}
       <main className="flex-1">
+        {announcementText && (
+          <div className="bg-[#141414] text-[#f5f3ee] border-b border-white/10 text-center text-xs py-2 px-4 tracking-wide">
+            {announcementUrl ? (
+              announcementUrl.startsWith('/') ? (
+                <Link to={announcementUrl} className="hover:text-[#e9b949] transition-colors">
+                  {announcementText}
+                </Link>
+              ) : (
+                <a
+                  href={announcementUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="hover:text-[#e9b949] transition-colors"
+                >
+                  {announcementText}
+                </a>
+              )
+            ) : (
+              <span>{announcementText}</span>
+            )}
+          </div>
+        )}
         <Outlet />
       </main>
 
@@ -347,7 +377,10 @@ export function PublicLayout() {
           <Link to="/admin/login">Admin</Link>
         </nav>
 
-        <p className="foot-copy">Copyright © 2026 {brandName}</p>
+        {footerTagline && (
+          <p className="text-xs text-white/60 mb-1.5 tracking-wide">{footerTagline}</p>
+        )}
+        <p className="foot-copy">{footerCopyright}</p>
         <a className="foot-phone" href={phoneHref}>
           {phoneDisplay}
         </a>

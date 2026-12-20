@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { useSiteSettings } from '../context/SiteSettingsContext';
 import { BrandLogo } from './PublicLayout';
 import { ResilientImage } from './ResilientImage';
@@ -35,7 +36,10 @@ export function PhotoLightbox({
 
   useEffect(() => {
     if (!isOpen) return;
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
     document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflow = 'hidden';
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
@@ -48,7 +52,8 @@ export function PhotoLightbox({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => {
-      document.body.style.overflow = '';
+      document.body.style.overflow = prevBodyOverflow;
+      document.documentElement.style.overflow = prevHtmlOverflow;
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [isOpen, safeIndex, photos.length, onChangeIndex, onClose]);
@@ -59,17 +64,20 @@ export function PhotoLightbox({
     }
   }, [isOpen, safeIndex]);
 
-  if (!isOpen) return null;
+  if (!isOpen || typeof document === 'undefined') return null;
 
   const activePhoto = photos[safeIndex];
   const customLogoUrl = settings.logo_url?.trim() || '';
 
-  return (
+  return createPortal(
     <div
       className="lightbox"
       role="dialog"
       aria-modal="true"
       aria-label="Photo viewer"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
       onTouchStart={(e) => {
         touchStartX.current = e.touches[0]?.clientX ?? null;
       }}
@@ -96,7 +104,12 @@ export function PhotoLightbox({
         <span>{settings.brand_name?.trim() || 'PK Photography'}</span>
       </div>
 
-      <div className="lb-stage">
+      <div
+        className="lb-stage"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) onClose();
+        }}
+      >
         <ResilientImage
           src={activePhoto.src}
           alt={activePhoto.alt}
@@ -149,6 +162,8 @@ export function PhotoLightbox({
           </button>
         ))}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
+

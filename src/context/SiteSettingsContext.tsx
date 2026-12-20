@@ -10,7 +10,7 @@ import {
 import { useLocation } from 'react-router-dom';
 import { getActiveSocialLinks } from '../components/SocialLinks';
 import { BRAND } from '../data/brand';
-import type { SeoMetaRecord, SiteSettingsMap } from '../types/cms';
+import type { ContentBlockMap, SeoMetaRecord, SiteSettingsMap } from '../types/cms';
 
 export interface SeoOverrideInput {
   title?: string;
@@ -25,9 +25,12 @@ export interface SeoOverrideInput {
 
 interface SiteSettingsContextValue {
   settings: SiteSettingsMap;
+  contentBlocks: ContentBlockMap;
+  getBlock: (key: string, fallback: string, lang?: 'en' | 'bn') => string;
   rightClickProtection: boolean;
   downloadProtection: boolean;
   refreshSettings: () => Promise<void>;
+  refreshContentBlocks: () => Promise<void>;
   setPageSeoOverride: (override: SeoOverrideInput | null) => void;
 }
 
@@ -135,6 +138,7 @@ function buildFaqSchema(): Record<string, unknown> {
 export function SiteSettingsProvider({ children }: { children: ReactNode }) {
   const location = useLocation();
   const [settings, setSettings] = useState<SiteSettingsMap>({});
+  const [contentBlocks, setContentBlocks] = useState<ContentBlockMap>({});
   const [routeMeta, setRouteMeta] = useState<SeoMetaRecord | null>(null);
   const [overrideSeo, setOverrideSeo] = useState<SeoOverrideInput | null>(null);
 
@@ -150,16 +154,42 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const refreshContentBlocks = useCallback(async () => {
+    try {
+      const res = await fetch('/api/content-blocks', { cache: 'no-store' });
+      const data = await res.json();
+      if (res.ok && data?.map && typeof data.map === 'object') {
+        setContentBlocks(data.map as ContentBlockMap);
+      }
+    } catch {
+      // keep existing blocks gracefully; fallbacks ensure zero blank sections
+    }
+  }, []);
+
+  const getBlock = useCallback(
+    (key: string, fallback: string, lang: 'en' | 'bn' = 'en'): string => {
+      const entry = contentBlocks[key];
+      if (!entry) return fallback;
+      const primary = lang === 'bn' ? entry.valueBn : entry.valueEn;
+      const secondary = lang === 'bn' ? entry.valueEn : entry.valueBn;
+      if (primary && primary.trim()) return primary;
+      if (secondary && secondary.trim()) return secondary;
+      return fallback;
+    },
+    [contentBlocks]
+  );
+
   useEffect(() => {
     void refreshSettings();
-  }, [refreshSettings]);
+    void refreshContentBlocks();
+  }, [refreshSettings, refreshContentBlocks]);
 
-  // Clear route-specific SEO override on navigation and load route SEO meta from DB
+  // Clear route-specific SEO override on navigation and load route SEO meta from DB (no-store)
   useEffect(() => {
     setOverrideSeo(null);
     if (location.pathname.startsWith('/admin')) return;
     let cancelled = false;
-    fetch(`/api/seo/meta?path=${encodeURIComponent(location.pathname)}`)
+    fetch(`/api/seo/meta?path=${encodeURIComponent(location.pathname)}`, { cache: 'no-store' })
       .then((r) => r.json())
       .then((data) => {
         if (!cancelled) setRouteMeta(data?.meta ?? null);
@@ -300,12 +330,23 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
   const value = useMemo<SiteSettingsContextValue>(
     () => ({
       settings,
+      contentBlocks,
+      getBlock,
       rightClickProtection,
       downloadProtection,
       refreshSettings,
+      refreshContentBlocks,
       setPageSeoOverride: setOverrideSeo,
     }),
-    [settings, rightClickProtection, downloadProtection, refreshSettings]
+    [
+      settings,
+      contentBlocks,
+      getBlock,
+      rightClickProtection,
+      downloadProtection,
+      refreshSettings,
+      refreshContentBlocks,
+    ]
   );
 
   return (

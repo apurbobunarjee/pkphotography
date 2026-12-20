@@ -12,7 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { ResilientImage } from '../components/ResilientImage';
 import { useAuth } from '../context/AuthContext';
 import type { BlogPostRecord, RedirectRecord, SeoMetaRecord } from '../types/cms';
@@ -28,7 +28,11 @@ const COVER_PRESETS = [
 
 export function AdminSeoBlogPage() {
   const { authFetch } = useAuth();
-  const [activeTab, setActiveTab] = useState<SeoBlogTab>('journal');
+  const location = useLocation();
+  const [activeTab, setActiveTab] = useState<SeoBlogTab>(
+    location.pathname.endsWith('/seo') ? 'seo' : 'journal'
+  );
+  const [uploadingSeoOg, setUploadingSeoOg] = useState(false);
   const [posts, setPosts] = useState<BlogPostRecord[]>([]);
   const [seoPages, setSeoPages] = useState<SeoMetaRecord[]>([]);
   const [redirects, setRedirects] = useState<RedirectRecord[]>([]);
@@ -280,6 +284,34 @@ export function AdminSeoBlogPage() {
       flash('error', 'Network error saving SEO metadata.');
     } finally {
       setSavingSeo(false);
+    }
+  }
+
+  async function handleUploadSeoOgImage(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setUploadingSeoOg(true);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const res = await authFetch('/api/admin/blog/upload-image', {
+        method: 'POST',
+        body: fd,
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        flash('error', data?.error || 'Failed to upload OG image.');
+        return;
+      }
+      if (data?.imageUrl) {
+        setSeoForm((p) => ({ ...p, ogImageUrl: String(data.imageUrl) }));
+        flash('ok', 'OG image uploaded. Click "Save Page SEO" to apply.');
+      }
+    } catch {
+      flash('error', 'Network error uploading OG image.');
+    } finally {
+      setUploadingSeoOg(false);
     }
   }
 
@@ -692,14 +724,52 @@ export function AdminSeoBlogPage() {
 
                   <div>
                     <label className="block text-xs uppercase tracking-[0.14em] text-[#5F5F5A] mb-1">
+                      Open Graph Description
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={seoForm.ogDescription}
+                      onChange={(e) =>
+                        setSeoForm((p) => ({ ...p, ogDescription: e.target.value }))
+                      }
+                      placeholder="Leave blank to mirror Meta Description"
+                      className="w-full border border-[#E3E3DD] px-3 py-2 focus:outline-none focus:border-[#A97A1D]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs uppercase tracking-[0.14em] text-[#5F5F5A] mb-1">
                       Open Graph Image URL
                     </label>
-                    <input
-                      type="text"
-                      value={seoForm.ogImageUrl}
-                      onChange={(e) => setSeoForm((p) => ({ ...p, ogImageUrl: e.target.value }))}
-                      className="w-full border border-[#E3E3DD] px-3 py-2 text-xs focus:outline-none focus:border-[#A97A1D]"
-                    />
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <input
+                        type="text"
+                        value={seoForm.ogImageUrl}
+                        onChange={(e) => setSeoForm((p) => ({ ...p, ogImageUrl: e.target.value }))}
+                        placeholder="/uploads/... or https://..."
+                        className="flex-1 border border-[#E3E3DD] px-3 py-2 text-xs focus:outline-none focus:border-[#A97A1D]"
+                      />
+                      <label className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 border border-[#E3E3DD] bg-[#F6F6F3] text-xs uppercase tracking-[0.12em] text-[#141414] hover:border-[#A97A1D] cursor-pointer shrink-0">
+                        <Upload className="w-3.5 h-3.5" />
+                        {uploadingSeoOg ? 'Uploading...' : 'Upload OG Image'}
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp"
+                          className="hidden"
+                          disabled={uploadingSeoOg}
+                          onChange={handleUploadSeoOgImage}
+                        />
+                      </label>
+                    </div>
+                    {seoForm.ogImageUrl && (
+                      <div className="mt-2 w-44 h-24 border border-[#E3E3DD] bg-[#101010] overflow-hidden">
+                        <ResilientImage
+                          src={seoForm.ogImageUrl}
+                          alt={`OG preview for ${seoForm.pagePath}`}
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                    )}
                   </div>
 
                   <div className="pt-2 flex justify-end">

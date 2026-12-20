@@ -560,4 +560,42 @@ export interface TeamMemberRecord {
   updatedAt?: string;
 }
 
+export type ContentBlockType = 'text' | 'textarea' | 'image' | 'video' | 'audio' | 'url';
 
+export interface ContentBlockRecord {
+  id: number;
+  key: string;
+  page: string;
+  section: string;
+  label: string;
+  valueEn: string;
+  valueBn: string;
+  type: ContentBlockType;
+  sortOrder: number;
+  updatedAt: string;
+}
+
+export type ContentBlockMap = Record<string, { valueEn: string; valueBn: string; type: string }>;
+
+export interface FaqItemRecord {
+  id: number;
+  questionEn: string;
+  questionBn: string;
+  answerEn: string;
+  answerBn: string;
+  sortOrder: number;
+}
+
+export interface AdminFaqItemRecord extends FaqItemRecord {
+  resolvedAnswerEn: string;
+  resolvedAnswerBn: string;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FaqPackageToken {
+  token: string;
+  label: string;
+  currentValue: string;
+}

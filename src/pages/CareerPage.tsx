@@ -16,8 +16,14 @@ function normalizePortfolioUrl(raw: string): string {
 }
 
 export function CareerPage() {
-  const { settings } = useSiteSettings();
-  const phoneDisplay = settings.phone || BRAND.phoneDisplay;
+  const { settings, getBlock } = useSiteSettings();
+  const phoneDisplay = getBlock('contact.phone', settings.phone || BRAND.phoneDisplay);
+  const pageTitle = getBlock('career.page.title', 'Work With Us');
+  const pageIntro = getBlock(
+    'career.page.intro',
+    'PK Photography is a small, busy team, and we are always glad to meet photographers, cinematographers and editors who love weddings as much as we do. Tell us about yourself below — if a position opens up that fits, we will get in touch.'
+  );
+  const formHeading = getBlock('career.form.heading', 'Join Us');
 
   const careerSteps = useMemo<WizardStepConfig[]>(
     () => [
@@ -110,15 +116,11 @@ export function CareerPage() {
   return (
     <div className="pk-page-animate">
       <section className="page-sec" style={{ paddingBottom: '10px' }}>
-        <h1 className="sec-title-sans">Work With Us</h1>
-        <p className="sec-intro">
-          PK Photography is a small, busy team, and we are always glad to meet photographers,
-          cinematographers and editors who love weddings as much as we do. Tell us about yourself
-          below — if a position opens up that fits, we will get in touch.
-        </p>
+        <h1 className="sec-title-sans">{pageTitle}</h1>
+        <p className="sec-intro">{pageIntro}</p>
 
         <h2 className="sec-title" style={{ marginTop: '48px' }}>
-          Join Us
+          {formHeading}
         </h2>
 
         <StepWizard

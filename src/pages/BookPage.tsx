@@ -30,14 +30,21 @@ function cleanPrice(raw: string): string {
 }
 
 export function BookPage() {
-  const { settings } = useSiteSettings();
+  const { settings, getBlock } = useSiteSettings();
   const [searchParams] = useSearchParams();
   const [mode, setMode] = useState<'book' | 'inquire'>('book');
   const [livePackages, setLivePackages] = useState<PackageItem[]>([]);
   const [livePackageTabs, setLivePackageTabs] = useState<CmsPackageTab[]>([]);
   const [unavailableDates, setUnavailableDates] = useState<Set<string>>(new Set());
 
-  const phoneDisplay = settings.phone || BRAND.phoneDisplay;
+  const phoneDisplay = getBlock('contact.phone', settings.phone || BRAND.phoneDisplay);
+  const pageTitle = getBlock('book.page.title', 'Book a Shoot');
+  const pageIntro = getBlock(
+    'book.page.intro',
+    `Tell us about your day, one step at a time. When you finish, your booking request is sent directly to our studio team — or simply call ${phoneDisplay}.`
+  );
+  const bookTabLabel = getBlock('book.tab.booking', 'I want to book');
+  const quoteTabLabel = getBlock('book.tab.quote', 'I want to inquire');
 
   useEffect(() => {
     let active = true;
@@ -449,11 +456,8 @@ export function BookPage() {
   return (
     <div className="pk-page-animate">
       <section className="page-sec" style={{ paddingBottom: '10px' }}>
-        <h1 className="sec-title-sans">Book a Shoot</h1>
-        <p className="sec-intro">
-          Tell us about your day, one step at a time. When you finish, your booking request is
-          sent directly to our studio team — or simply call <b>{phoneDisplay}</b>.
-        </p>
+        <h1 className="sec-title-sans">{pageTitle}</h1>
+        <p className="sec-intro">{pageIntro}</p>
 
         <div className="tabs" style={{ marginTop: '30px' }}>
           <button
@@ -461,14 +465,14 @@ export function BookPage() {
             type="button"
             onClick={() => setMode('book')}
           >
-            I want to book
+            {bookTabLabel}
           </button>
           <button
             className={`tab-btn${mode === 'inquire' ? ' active' : ''}`}
             type="button"
             onClick={() => setMode('inquire')}
           >
-            I want to inquire
+            {quoteTabLabel}
           </button>
         </div>
 

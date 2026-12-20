@@ -757,6 +757,36 @@ async function runMigrations(db: DbClient): Promise<void> {
     const token = crypto.randomBytes(32).toString('hex');
     await db.execute('UPDATE orders SET access_token = ? WHERE id = ?', [token, Number(row.id)]);
   }
+
+  // Phase 3A Additive Migrations: Full CMS Content Blocks & Live-Synced FAQs
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS content_blocks (
+      id ${autoInc},
+      block_key VARCHAR(120) NOT NULL UNIQUE,
+      page VARCHAR(60) NOT NULL,
+      section VARCHAR(80) NOT NULL DEFAULT 'general',
+      label VARCHAR(180) NOT NULL,
+      value_en ${textType} NOT NULL,
+      value_bn ${textType} NOT NULL,
+      block_type VARCHAR(20) NOT NULL DEFAULT 'text',
+      sort_order INT NOT NULL DEFAULT 0,
+      updated_at ${timestampDefault}
+    )
+  `);
+
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS faq_items (
+      id ${autoInc},
+      question_en VARCHAR(300) NOT NULL,
+      question_bn VARCHAR(340) NOT NULL DEFAULT '',
+      answer_en ${textType} NOT NULL,
+      answer_bn ${textType} NOT NULL DEFAULT '',
+      sort_order INT NOT NULL DEFAULT 0,
+      is_active INT NOT NULL DEFAULT 1,
+      created_at ${timestampDefault},
+      updated_at ${timestampDefault}
+    )
+  `);
 }
 
 async function seedInitialData(db: DbClient): Promise<void> {
@@ -2749,6 +2779,51 @@ async function seedInitialData(db: DbClient): Promise<void> {
     }
   }
 
+  // One-time WhatsApp URL seed from existing site phone/whatsapp_number (never resurrects if admin later blanks it)
+  const whatsappSeedDone = await db.queryOne<{ id: number }>(
+    'SELECT id FROM site_settings WHERE setting_key = ? LIMIT 1',
+    ['social_whatsapp_seed_v1_done']
+  );
+  if (!whatsappSeedDone) {
+    const currentWaRow = await db.queryOne<{ setting_value: string }>(
+      'SELECT setting_value FROM site_settings WHERE setting_key = ? LIMIT 1',
+      ['whatsapp_url']
+    );
+    if (!currentWaRow || !String(currentWaRow.setting_value || '').trim()) {
+      const waNumRow = await db.queryOne<{ setting_value: string }>(
+        'SELECT setting_value FROM site_settings WHERE setting_key = ? LIMIT 1',
+        ['whatsapp_number']
+      );
+      const phoneRow = await db.queryOne<{ setting_value: string }>(
+        'SELECT setting_value FROM site_settings WHERE setting_key = ? LIMIT 1',
+        ['phone']
+      );
+      const rawPhone = String(waNumRow?.setting_value || phoneRow?.setting_value || '').trim();
+      let digits = rawPhone.replace(/[^\d]/g, '');
+      if (digits.startsWith('01') && digits.length === 11) {
+        digits = `88${digits}`;
+      }
+      if (digits.length >= 7) {
+        const waUrl = `https://wa.me/${digits}`;
+        if (currentWaRow) {
+          await db.execute(
+            'UPDATE site_settings SET setting_value = ? WHERE setting_key = ?',
+            [waUrl, 'whatsapp_url']
+          );
+        } else {
+          await db.execute(
+            'INSERT INTO site_settings (setting_key, setting_value) VALUES (?, ?)',
+            ['whatsapp_url', waUrl]
+          );
+        }
+      }
+    }
+    await db.execute(
+      'INSERT INTO site_settings (setting_key, setting_value) VALUES (?, ?)',
+      ['social_whatsapp_seed_v1_done', 'true']
+    );
+  }
+
   // 15. Seed Phase 6 Default SEO Meta Records
   const defaultSeoPages = [
     {
@@ -2771,6 +2846,13 @@ async function seedInitialData(db: DbClient): Promise<void> {
       description:
         'Explore transparent BDT wedding, Gaye Holud, reception, and Sreemangal pre/post-wedding outdoor photography & cinematography packages.',
       ogImage: SEEDED_MEDIA.heroMandap,
+    },
+    {
+      path: '/portfolio',
+      title: 'Wedding Photography Portfolio & Stories — PK Photography',
+      description:
+        'Browse real Bengali wedding stories, Gaye Holud celebrations, and Sreemangal tea garden couple sessions documented by PK Photography.',
+      ogImage: SEEDED_MEDIA.sreemangalTea,
     },
     {
       path: '/stories',
@@ -3049,6 +3131,789 @@ async function seedInitialData(db: DbClient): Promise<void> {
     await db.execute(
       'INSERT INTO site_settings (setting_key, setting_value) VALUES (?, ?)',
       ['package_tabs_seed_v1_done', 'true']
+    );
+  }
+
+  // 19. Seed Phase 3A Content Blocks (idempotent per block_key — never overwrites admin edits)
+  const defaultContentBlocks: Array<{
+    key: string;
+    page: string;
+    section: string;
+    label: string;
+    valueEn: string;
+    valueBn: string;
+    type: 'text' | 'textarea' | 'image' | 'video' | 'audio' | 'url';
+    sortOrder: number;
+  }> = [
+    // Announcement (optional top notice — hidden when blank)
+    {
+      key: 'announcement.text',
+      page: 'announcement',
+      section: 'banner',
+      label: 'Site Announcement Banner Text (leave blank to hide)',
+      valueEn: '',
+      valueBn: '',
+      type: 'text',
+      sortOrder: 1,
+    },
+    {
+      key: 'announcement.url',
+      page: 'announcement',
+      section: 'banner',
+      label: 'Site Announcement Link URL (optional)',
+      valueEn: '',
+      valueBn: '',
+      type: 'url',
+      sortOrder: 2,
+    },
+
+    // Home page
+    {
+      key: 'home.hero.eyebrow',
+      page: 'home',
+      section: 'hero',
+      label: 'Hero Eyebrow Text',
+      valueEn: 'Wedding Photography & Cinematography · Bangladesh',
+      valueBn: 'ওয়েডিং ফটোগ্রাফি ও সিনেমাটোগ্রাফি · বাংলাদেশ',
+      type: 'text',
+      sortOrder: 10,
+    },
+    {
+      key: 'home.hero.headline',
+      page: 'home',
+      section: 'hero',
+      label: 'Hero Main Headline',
+      valueEn: 'Others Capture Images, We Capture Emotions',
+      valueBn: 'অন্যরা ছবি তোলে, আমরা আবেগ ধরে রাখি',
+      type: 'text',
+      sortOrder: 11,
+    },
+    {
+      key: 'home.hero.subtext',
+      page: 'home',
+      section: 'hero',
+      label: 'Hero Subtext',
+      valueEn: 'Timeless wedding photography and 4K cinematography from Sreemangal across all of Bangladesh.',
+      valueBn: 'শ্রীমঙ্গল থেকে সারা বাংলাদেশে চিরন্তন ওয়েডিং ফটোগ্রাফি ও ৪কে সিনেমাটোগ্রাফি।',
+      type: 'textarea',
+      sortOrder: 12,
+    },
+    {
+      key: 'home.hero.cta_label',
+      page: 'home',
+      section: 'hero',
+      label: 'Hero CTA Button Label',
+      valueEn: 'Book Your Date',
+      valueBn: 'তারিখ বুক করুন',
+      type: 'text',
+      sortOrder: 13,
+    },
+    {
+      key: 'home.hero.cta_url',
+      page: 'home',
+      section: 'hero',
+      label: 'Hero CTA Link URL',
+      valueEn: '/book',
+      valueBn: '/book',
+      type: 'url',
+      sortOrder: 14,
+    },
+    {
+      key: 'home.intro.eyebrow',
+      page: 'home',
+      section: 'intro',
+      label: 'Home Intro Eyebrow',
+      valueEn: 'PK Photography · পিকে ফটোগ্রাফি',
+      valueBn: 'পিকে ফটোগ্রাফি · PK Photography',
+      type: 'text',
+      sortOrder: 20,
+    },
+    {
+      key: 'home.intro.title',
+      page: 'home',
+      section: 'intro',
+      label: 'Home Intro Brand Title',
+      valueEn: 'PK Photography',
+      valueBn: 'পিকে ফটোগ্রাফি',
+      type: 'text',
+      sortOrder: 21,
+    },
+    {
+      key: 'home.intro.tagline',
+      page: 'home',
+      section: 'intro',
+      label: 'Home Intro Tagline',
+      valueEn: 'Others Capture Images, We Capture Emotions',
+      valueBn: 'অন্যরা ছবি তোলে, আমরা আবেগ ধরে রাখি',
+      type: 'text',
+      sortOrder: 22,
+    },
+    {
+      key: 'home.intro.body',
+      page: 'home',
+      section: 'intro',
+      label: 'Home Intro / About Teaser Copy',
+      valueEn:
+        'PK Photography is a wedding photography and cinematography studio based in Sreemangal, Moulvibazar — founded in 2016 by Bijoy Pk Joy and Bikash Pk Hridam. Over 500 couples across Sylhet, Dhaka, and Bangladesh have trusted us to document their weddings, Gaye Holud celebrations, and pre-wedding portraits with honesty, warmth, and timeless artistry.',
+      valueBn:
+        'পিকে ফটোগ্রাফি (PK Photography) — ২০১৬ সালে শ্রীমঙ্গলে যাত্রা শুরু করা একটি পেশাদার ওয়েডিং ফটোগ্রাফি ও সিনেমাটোগ্রাফি স্টুডিও। বিবাহ, গায়ে হলুদ, বৌভাত ও প্রি-ওয়েডিংয়ের প্রতিটি আবেগঘন মুহূর্তকে যত্ন ও শিল্পমানের সাথে ধরে রাখাই আমাদের লক্ষ্য।',
+      type: 'textarea',
+      sortOrder: 23,
+    },
+    {
+      key: 'home.featured.heading',
+      page: 'home',
+      section: 'featured',
+      label: 'Featured Stories Section Heading',
+      valueEn: 'FEATURED STORIES',
+      valueBn: 'ফিচার্ড স্টোরি',
+      type: 'text',
+      sortOrder: 30,
+    },
+    {
+      key: 'home.featured.subtext',
+      page: 'home',
+      section: 'featured',
+      label: 'Featured Stories Section Subtext',
+      valueEn: 'A curated monograph of recent weddings, ceremonies, and portraits',
+      valueBn: 'সাম্প্রতিক বিবাহ, গায়ে হলুদ ও যুগল পোর্ট্রেটের নির্বাচিত গল্প',
+      type: 'text',
+      sortOrder: 31,
+    },
+    {
+      key: 'home.media.promo_image',
+      page: 'home',
+      section: 'media',
+      label: 'Optional Studio Feature Image (leave blank to hide)',
+      valueEn: '',
+      valueBn: '',
+      type: 'image',
+      sortOrder: 32,
+    },
+    {
+      key: 'home.media.showreel_video',
+      page: 'home',
+      section: 'media',
+      label: 'Optional Studio Showreel Video (MP4/WebM or URL)',
+      valueEn: '',
+      valueBn: '',
+      type: 'video',
+      sortOrder: 33,
+    },
+    {
+      key: 'home.media.ambient_audio',
+      page: 'home',
+      section: 'media',
+      label: 'Optional Studio Audio Track (MP3/WAV or URL)',
+      valueEn: '',
+      valueBn: '',
+      type: 'audio',
+      sortOrder: 34,
+    },
+
+    // About page
+    {
+      key: 'about.page.title',
+      page: 'about',
+      section: 'header',
+      label: 'About Page Heading',
+      valueEn: 'About Us',
+      valueBn: 'আমাদের সম্পর্কে',
+      type: 'text',
+      sortOrder: 40,
+    },
+    {
+      key: 'about.welcome.heading',
+      page: 'about',
+      section: 'story',
+      label: 'About Welcome Heading',
+      valueEn: 'পিকে ফটোগ্রাফি (PK Photography)-এ স্বাগতম!',
+      valueBn: 'পিকে ফটোগ্রাফি (PK Photography)-এ স্বাগতম!',
+      type: 'text',
+      sortOrder: 41,
+    },
+    {
+      key: 'about.story.body',
+      page: 'about',
+      section: 'story',
+      label: 'About Studio Story (separate paragraphs with blank lines)',
+      valueEn:
+        'একটি ছবি হাজারো শব্দের চেয়ে বেশি কিছু বলে। আমাদের জীবনের সবচেয়ে সুন্দর ও আবেগঘন মুহূর্তগুলো যেন কখনোই সময়ের গহ্বরে হারিয়ে না যায়, সেই ভাবনা থেকেই ২০১৬ সালে চায়ের দেশ শ্রীমঙ্গলে যাত্রা শুরু করে ‘পিকে ফটোগ্রাফি’।\n\nসহ-প্রতিষ্ঠাতা বিজয় পিকে জয় (Bijoy Pk Joy) এবং পরিচালক বিকাশ পিকে হৃদম (Bikash Pk Hridam)-এর হাত ধরে আমাদের এই সৃজনশীল পথচলা শুরু হয়। গত এক দশকে আমরা শত শত দম্পতির জীবনের সবচেয়ে বিশেষ দিনগুলোর সাক্ষী হয়েছি। আমাদের মূল মন্ত্র হলো— “Others Capture Images, We Capture Emotions”। আমরা কেবল ক্যামেরায় ছবি তুলি না; আমরা ফ্রেমবন্দী করি আপনার আনন্দাশ্রু, হাসি আর ভালোবাসার গল্পগুলো।\n\nবিবাহ (Wedding), গায়ে হলুদ, বৌভাত, প্রি-ওয়েডিং এবং পোস্ট-ওয়েডিং ফটোগ্রাফি ও সিনেমাটোগ্রাফিতে আমাদের রয়েছে এক ঝাঁক দক্ষ ও সৃজনশীল কর্মী। আধুনিক প্রযুক্তি এবং শৈল্পিক দৃষ্টিভঙ্গির সমন্বয়ে আমরা প্রতিটি ইভেন্টকে করে তুলি অবিস্মরণীয়।\n\nশ্রীমঙ্গলের কলেজ রোডে (থানা মসজিদের বিপরীতে ৪র্থ তলায়) আমাদের স্টুডিও অবস্থিত হলেও আমরা সিলেটসহ বাংলাদেশের যেকোনো প্রান্তে আপনার স্বপ্নগুলোকে বাস্তবে রূপ দিতে প্রস্তুত। আপনার জীবনের সবচেয়ে সুন্দর অধ্যায়টিকে চিরস্মরণীয় করে রাখতে পিকে ফটোগ্রাফির ওপর ভরসা রাখতে পারেন।\n\nআমাদের সাথে যোগাযোগ করুন এবং আপনার বিশেষ দিনটির গল্প বলার দায়িত্ব আমাদের হাতে তুলে দিন।',
+      valueBn:
+        'একটি ছবি হাজারো শব্দের চেয়ে বেশি কিছু বলে। আমাদের জীবনের সবচেয়ে সুন্দর ও আবেগঘন মুহূর্তগুলো যেন কখনোই সময়ের গহ্বরে হারিয়ে না যায়, সেই ভাবনা থেকেই ২০১৬ সালে চায়ের দেশ শ্রীমঙ্গলে যাত্রা শুরু করে ‘পিকে ফটোগ্রাফি’।\n\nসহ-প্রতিষ্ঠাতা বিজয় পিকে জয় (Bijoy Pk Joy) এবং পরিচালক বিকাশ পিকে হৃদম (Bikash Pk Hridam)-এর হাত ধরে আমাদের এই সৃজনশীল পথচলা শুরু হয়। গত এক দশকে আমরা শত শত দম্পতির জীবনের সবচেয়ে বিশেষ দিনগুলোর সাক্ষী হয়েছি। আমাদের মূল মন্ত্র হলো— “Others Capture Images, We Capture Emotions”। আমরা কেবল ক্যামেরায় ছবি তুলি না; আমরা ফ্রেমবন্দী করি আপনার আনন্দাশ্রু, হাসি আর ভালোবাসার গল্পগুলো।\n\nবিবাহ (Wedding), গায়ে হলুদ, বৌভাত, প্রি-ওয়েডিং এবং পোস্ট-ওয়েডিং ফটোগ্রাফি ও সিনেমাটোগ্রাফিতে আমাদের রয়েছে এক ঝাঁক দক্ষ ও সৃজনশীল কর্মী। আধুনিক প্রযুক্তি এবং শৈল্পিক দৃষ্টিভঙ্গির সমন্বয়ে আমরা প্রতিটি ইভেন্টকে করে তুলি অবিস্মরণীয়।\n\nশ্রীমঙ্গলের কলেজ রোডে (থানা মসজিদের বিপরীতে ৪র্থ তলায়) আমাদের স্টুডিও অবস্থিত হলেও আমরা সিলেটসহ বাংলাদেশের যেকোনো প্রান্তে আপনার স্বপ্নগুলোকে বাস্তবে রূপ দিতে প্রস্তুত। আপনার জীবনের সবচেয়ে সুন্দর অধ্যায়টিকে চিরস্মরণীয় করে রাখতে পিকে ফটোগ্রাফির ওপর ভরসা রাখতে পারেন।\n\nআমাদের সাথে যোগাযোগ করুন এবং আপনার বিশেষ দিনটির গল্প বলার দায়িত্ব আমাদের হাতে তুলে দিন।',
+      type: 'textarea',
+      sortOrder: 42,
+    },
+    {
+      key: 'about.tagline',
+      page: 'about',
+      section: 'story',
+      label: 'About Quote / Tagline',
+      valueEn: 'Others Capture Images, We Capture Emotions',
+      valueBn: 'অন্যরা ছবি তোলে, আমরা আবেগ ধরে রাখি',
+      type: 'text',
+      sortOrder: 43,
+    },
+    {
+      key: 'about.meta',
+      page: 'about',
+      section: 'story',
+      label: 'About Studio Heritage Line',
+      valueEn: 'Est. 2016 · Sreemangal, Moulvibazar · +880 1617-666229',
+      valueBn: 'প্রতিষ্ঠিত ২০১৬ · শ্রীমঙ্গল, মৌলভীবাজার · +880 1617-666229',
+      type: 'text',
+      sortOrder: 44,
+    },
+    {
+      key: 'about.founders.heading',
+      page: 'about',
+      section: 'team',
+      label: 'Founders Section Heading',
+      valueEn: 'Co-Founder & Director',
+      valueBn: 'সহ-প্রতিষ্ঠাতা ও পরিচালক',
+      type: 'text',
+      sortOrder: 45,
+    },
+    {
+      key: 'about.founders.subtext',
+      page: 'about',
+      section: 'team',
+      label: 'Founders Section Subtext',
+      valueEn: 'The visionaries behind PK Photography since 2016',
+      valueBn: '২০১৬ সাল থেকে পিকে ফটোগ্রাফির পথপ্রদর্শক',
+      type: 'text',
+      sortOrder: 46,
+    },
+    {
+      key: 'about.team.heading',
+      page: 'about',
+      section: 'team',
+      label: 'Team Members Section Heading',
+      valueEn: 'Team Members',
+      valueBn: 'আমাদের টিম',
+      type: 'text',
+      sortOrder: 47,
+    },
+    {
+      key: 'about.team.subtext',
+      page: 'about',
+      section: 'team',
+      label: 'Team Members Section Subtext',
+      valueEn: 'The photographers, cinematographers & storytellers of PK Photography',
+      valueBn: 'পিকে ফটোগ্রাফির ফটোগ্রাফার, সিনেমাটোগ্রাফার ও স্টোরিটেলার',
+      type: 'text',
+      sortOrder: 48,
+    },
+    {
+      key: 'about.career.heading',
+      page: 'about',
+      section: 'career',
+      label: 'Join Our Team Callout Heading',
+      valueEn: 'Join Our Team',
+      valueBn: 'আমাদের টিমে যোগ দিন',
+      type: 'text',
+      sortOrder: 49,
+    },
+    {
+      key: 'about.career.cta_label',
+      page: 'about',
+      section: 'career',
+      label: 'Join Our Team Button Label',
+      valueEn: 'Career',
+      valueBn: 'ক্যারিয়ার',
+      type: 'text',
+      sortOrder: 50,
+    },
+
+    // Why Us page
+    {
+      key: 'why_us.page.title',
+      page: 'why-us',
+      section: 'header',
+      label: 'Why Us Page Heading',
+      valueEn: 'WHY US',
+      valueBn: 'কেন আমরাই সেরা',
+      type: 'text',
+      sortOrder: 60,
+    },
+    {
+      key: 'why_us.page.intro',
+      page: 'why-us',
+      section: 'header',
+      label: 'Why Us Intro Paragraph',
+      valueEn:
+        'We are PK Photography — a dedicated team of wedding photographers and cinematographers in Sreemangal, Bangladesh. Below are honest answers to the questions couples and families ask us most before booking.',
+      valueBn:
+        'আমরা পিকে ফটোগ্রাফি — শ্রীমঙ্গল, বাংলাদেশের নিবেদিতপ্রাণ ওয়েডিং ফটোগ্রাফি ও সিনেমাটোগ্রাফি টিম। বুকিংয়ের আগে দম্পতি ও পরিবারগুলোর সবচেয়ে বেশি জিজ্ঞাসিত প্রশ্নের উত্তর নিচে দেওয়া হলো।',
+      type: 'textarea',
+      sortOrder: 61,
+    },
+
+    // Packages page
+    {
+      key: 'packages.page.title',
+      page: 'packages',
+      section: 'header',
+      label: 'Packages Main Heading',
+      valueEn: 'FIND THE RIGHT PLAN',
+      valueBn: 'সঠিক প্যাকেজ বেছে নিন',
+      type: 'text',
+      sortOrder: 70,
+    },
+    {
+      key: 'packages.page.intro',
+      page: 'packages',
+      section: 'header',
+      label: 'Packages Main Intro Text',
+      valueEn:
+        'Transparent Bangladeshi wedding photography, cinematography, and outdoor portrait packages crafted for every scale of celebration.',
+      valueBn: 'প্রতিটি বিবাহ, গায়ে হলুদ ও আউটডোর ফটোশুটের জন্য স্বচ্ছ ও সম্পূর্ণ প্যাকেজ।',
+      type: 'textarea',
+      sortOrder: 71,
+    },
+    {
+      key: 'packages.wedding.title',
+      page: 'packages',
+      section: 'wedding',
+      label: 'Wedding Packages Heading',
+      valueEn: 'Wedding Packages',
+      valueBn: 'ওয়েডিং প্যাকেজ',
+      type: 'text',
+      sortOrder: 72,
+    },
+    {
+      key: 'packages.wedding.intro',
+      page: 'packages',
+      section: 'wedding',
+      label: 'Wedding Packages Intro',
+      valueEn:
+        'Select a category below to explore complete photography and cinematography plans for your wedding celebrations.',
+      valueBn: 'আপনার বিবাহের অনুষ্ঠানের জন্য সম্পূর্ণ ফটোগ্রাফি ও সিনেমাটোগ্রাফি প্যাকেজ দেখতে নিচে ক্যাটাগরি নির্বাচন করুন।',
+      type: 'textarea',
+      sortOrder: 73,
+    },
+    {
+      key: 'packages.outdoor.title',
+      page: 'packages',
+      section: 'outdoor',
+      label: 'Outdoor Packages Heading',
+      valueEn: 'Outdoor',
+      valueBn: 'আউটডোর',
+      type: 'text',
+      sortOrder: 74,
+    },
+    {
+      key: 'packages.outdoor.intro',
+      page: 'packages',
+      section: 'outdoor',
+      label: 'Outdoor Packages Intro',
+      valueEn:
+        'Curated pre-wedding, post-wedding, and couple outdoor portrait sessions in Sreemangal and across Bangladesh.',
+      valueBn: 'শ্রীমঙ্গল ও সারা বাংলাদেশে প্রি-ওয়েডিং, পোস্ট-ওয়েডিং এবং আউটডোর যুগল সেশন।',
+      type: 'textarea',
+      sortOrder: 75,
+    },
+    {
+      key: 'packages.terms.heading',
+      page: 'packages',
+      section: 'terms',
+      label: 'Package Terms & Conditions Heading',
+      valueEn: 'Terms & Conditions',
+      valueBn: 'শর্তাবলী',
+      type: 'text',
+      sortOrder: 76,
+    },
+    {
+      key: 'packages.terms.body',
+      page: 'packages',
+      section: 'terms',
+      label: 'Package Terms & Conditions (one bullet per line)',
+      valueEn: [
+        '50% advance payment is required to lock your event date(s). Dates are confirmed only upon advance receipt.',
+        '25% payment is due on the main event day, and the remaining 25% upon final delivery.',
+        'For events outside Sreemangal / Moulvibazar, transport, accommodation, and meals for the crew are arranged or reimbursed by the client.',
+        'Edited photos are delivered within 30–45 working days and cinematic films within 45–60 working days from the final event date.',
+        'Raw/unprocessed files are archived securely for 6 months after delivery; please back up your delivered drives promptly.',
+        'PK Photography retains artistic copyright for portfolio, exhibition, and social showcase unless an NDA/privacy clause is agreed in advance.',
+        'Extra hours beyond package coverage or additional photographers/cinematographers can be added on request.',
+        'Advance payments are non-refundable in case of cancellation, but dates may be rescheduled once subject to availability.',
+      ].join('\n'),
+      valueBn: [
+        'তারিখ কনফার্ম করতে ৫০% অগ্রিম পেমেন্ট প্রয়োজন। অগ্রিম প্রাপ্তির পরই তারিখ চূড়ান্ত হয়।',
+        'মূল ইভেন্টের দিন ২৫% এবং চূড়ান্ত ডেলিভারির সময় বাকি ২৫% পরিশোধ করতে হবে।',
+        'শ্রীমঙ্গল/মৌলভীবাজারের বাইরের ইভেন্টে টিমের যাতায়াত, থাকা ও খাওয়ার ব্যবস্থা ক্লায়েন্টের।',
+        'ইভেন্ট শেষে ৩০–৪৫ কর্মদিবসের মধ্যে এডিটেড ছবি এবং ৪৫–৬০ কর্মদিবসের মধ্যে সিনেমাটিক ভিডিও ডেলিভারি করা হয়।',
+        'ডেলিভারির পর ৬ মাস পর্যন্ত ব্যাকআপ সংরক্ষণ করা হয়; অনুগ্রহ করে আপনার ড্রাইভ নিরাপদে সংরক্ষণ করুন।',
+        'আগে থেকে গোপনীয়তা চুক্তি না থাকলে পোর্টফোলিও ও প্রদর্শনীর স্বত্ব পিকে ফটোগ্রাফির থাকবে।',
+        'প্যাকেজের নির্ধারিত সময়ের বেশি কভারেজ বা অতিরিক্ত টিম সদস্য চাহিদা অনুযায়ী যোগ করা যাবে।',
+        'বুকিং বাতিল হলে অগ্রিম ফেরতযোগ্য নয়, তবে প্রাপ্যতা সাপেক্ষে একবার তারিখ পরিবর্তন করা যাবে।',
+      ].join('\n'),
+      type: 'textarea',
+      sortOrder: 77,
+    },
+
+    // Book page
+    {
+      key: 'book.page.title',
+      page: 'book',
+      section: 'header',
+      label: 'Booking Page Heading',
+      valueEn: 'BOOK US',
+      valueBn: 'বুক করুন',
+      type: 'text',
+      sortOrder: 80,
+    },
+    {
+      key: 'book.page.intro',
+      page: 'book',
+      section: 'header',
+      label: 'Booking Page Intro Text',
+      valueEn:
+        'Select your wedding or shoot dates, review transparent package pricing, and request a booking confirmation directly from our Sreemangal studio.',
+      valueBn:
+        'আপনার বিবাহ বা ফটোশুটের তারিখ নির্বাচন করুন, স্বচ্ছ প্যাকেজ মূল্য দেখুন এবং সরাসরি আমাদের শ্রীমঙ্গল স্টুডিও থেকে বুকিং নিশ্চিত করুন।',
+      type: 'textarea',
+      sortOrder: 81,
+    },
+    {
+      key: 'book.tab.booking',
+      page: 'book',
+      section: 'tabs',
+      label: 'Book Date Tab Label',
+      valueEn: 'Book a Date',
+      valueBn: 'তারিখ বুক করুন',
+      type: 'text',
+      sortOrder: 82,
+    },
+    {
+      key: 'book.tab.quote',
+      page: 'book',
+      section: 'tabs',
+      label: 'Custom Quote Tab Label',
+      valueEn: 'Request Custom Quote',
+      valueBn: 'কাস্টম কোটেশন',
+      type: 'text',
+      sortOrder: 83,
+    },
+
+    // Portfolio / Stories page
+    {
+      key: 'portfolio.page.eyebrow',
+      page: 'portfolio',
+      section: 'header',
+      label: 'Portfolio Page Eyebrow',
+      valueEn: 'PK PHOTOGRAPHY PORTFOLIO',
+      valueBn: 'পিকে ফটোগ্রাফি পোর্টফোলিও',
+      type: 'text',
+      sortOrder: 90,
+    },
+    {
+      key: 'portfolio.page.title',
+      page: 'portfolio',
+      section: 'header',
+      label: 'Portfolio Page Heading',
+      valueEn: 'Stories',
+      valueBn: 'গল্পসমূহ',
+      type: 'text',
+      sortOrder: 91,
+    },
+    {
+      key: 'portfolio.page.intro',
+      page: 'portfolio',
+      section: 'header',
+      label: 'Portfolio Page Intro',
+      valueEn:
+        'Explore our curated wedding monographs, Gaye Holud celebrations, and Sreemangal couple sessions. Select any story below to open its full gallery.',
+      valueBn:
+        'আমাদের নির্বাচিত ওয়েডিং স্টোরি, গায়ে হলুদ এবং শ্রীমঙ্গলের যুগল ফটোশুট দেখুন। সম্পূর্ণ গ্যালারি দেখতে যেকোনো গল্পে ক্লিক করুন।',
+      type: 'textarea',
+      sortOrder: 92,
+    },
+    {
+      key: 'portfolio.page.cta_label',
+      page: 'portfolio',
+      section: 'header',
+      label: 'Portfolio CTA Button Label',
+      valueEn: 'Book Your Date',
+      valueBn: 'তারিখ বুক করুন',
+      type: 'text',
+      sortOrder: 93,
+    },
+    {
+      key: 'portfolio.section.heading',
+      page: 'portfolio',
+      section: 'grid',
+      label: 'Portfolio Grid Heading',
+      valueEn: 'CURATED STORIES',
+      valueBn: 'নির্বাচিত গল্পসমূহ',
+      type: 'text',
+      sortOrder: 94,
+    },
+
+    // Career page
+    {
+      key: 'career.page.title',
+      page: 'career',
+      section: 'header',
+      label: 'Career Page Heading',
+      valueEn: 'CAREER',
+      valueBn: 'ক্যারিয়ার',
+      type: 'text',
+      sortOrder: 100,
+    },
+    {
+      key: 'career.page.intro',
+      page: 'career',
+      section: 'header',
+      label: 'Career Page Intro Text',
+      valueEn:
+        'We are always looking for passionate photographers, cinematographers, editors, and visual storytellers who care deeply about emotion and craft.',
+      valueBn:
+        'আমরা সবসময় আবেগ ও শিল্পমানকে ভালোবাসা ফটোগ্রাফার, সিনেমাটোগ্রাফার, এডিটর ও স্টোরিটেলারদের খুঁজছি।',
+      type: 'textarea',
+      sortOrder: 101,
+    },
+    {
+      key: 'career.form.heading',
+      page: 'career',
+      section: 'form',
+      label: 'Career Application Form Heading',
+      valueEn: 'JOIN US',
+      valueBn: 'যোগ দিন',
+      type: 'text',
+      sortOrder: 102,
+    },
+
+    // Contact info
+    {
+      key: 'contact.office.heading',
+      page: 'contact',
+      section: 'office',
+      label: 'Office Section Heading',
+      valueEn: 'PK Photography Office',
+      valueBn: 'পিকে ফটোগ্রাফি অফিস',
+      type: 'text',
+      sortOrder: 110,
+    },
+    {
+      key: 'contact.phone',
+      page: 'contact',
+      section: 'office',
+      label: 'Studio Phone Number',
+      valueEn: '01617-666229',
+      valueBn: '০১৬১৭-৬৬৬২২৯',
+      type: 'text',
+      sortOrder: 111,
+    },
+    {
+      key: 'contact.email',
+      page: 'contact',
+      section: 'office',
+      label: 'Studio Email Address',
+      valueEn: 'pkphotography666229@gmail.com',
+      valueBn: 'pkphotography666229@gmail.com',
+      type: 'text',
+      sortOrder: 112,
+    },
+    {
+      key: 'contact.address',
+      page: 'contact',
+      section: 'office',
+      label: 'Studio Address',
+      valueEn:
+        'College Road, 3rd Floor — opposite Sreemangal Thana Masjid, Sreemangal, Moulvibazar 3210, Bangladesh',
+      valueBn: 'কলেজ রোড (৪র্থ তলা), শ্রীমঙ্গল থানা মসজিদের বিপরীতে, শ্রীমঙ্গল, মৌলভীবাজার ৩২১০',
+      type: 'textarea',
+      sortOrder: 113,
+    },
+    {
+      key: 'contact.hours',
+      page: 'contact',
+      section: 'office',
+      label: 'Studio Opening Hours',
+      valueEn: 'Daily: 10:00 AM – 9:00 PM',
+      valueBn: 'প্রতিদিন সকাল ১০টা – রাত ৯টা',
+      type: 'text',
+      sortOrder: 114,
+    },
+    {
+      key: 'contact.maps_url',
+      page: 'contact',
+      section: 'office',
+      label: 'Google Maps Directions URL',
+      valueEn:
+        'https://www.google.com/maps/search/?api=1&query=Sreemangal+Thana+Masjid+College+Road+Sreemangal+Bangladesh',
+      valueBn:
+        'https://www.google.com/maps/search/?api=1&query=Sreemangal+Thana+Masjid+College+Road+Sreemangal+Bangladesh',
+      type: 'url',
+      sortOrder: 115,
+    },
+
+    // Footer
+    {
+      key: 'footer.tagline',
+      page: 'footer',
+      section: 'footer',
+      label: 'Footer Tagline',
+      valueEn: 'Others Capture Images, We Capture Emotions',
+      valueBn: 'অন্যরা ছবি তোলে, আমরা আবেগ ধরে রাখি',
+      type: 'text',
+      sortOrder: 120,
+    },
+    {
+      key: 'footer.copyright',
+      page: 'footer',
+      section: 'footer',
+      label: 'Footer Copyright Text',
+      valueEn: '© 2016 - 2026 PK Photography · All rights reserved',
+      valueBn: '© ২০১৬ - ২০২৬ পিকে ফটোগ্রাফি · সর্বস্বত্ব সংরক্ষিত',
+      type: 'text',
+      sortOrder: 121,
+    },
+  ];
+
+  for (const blk of defaultContentBlocks) {
+    const exists = await db.queryOne<{ id: number }>(
+      'SELECT id FROM content_blocks WHERE block_key = ? LIMIT 1',
+      [blk.key]
+    );
+    if (!exists) {
+      await db.execute(
+        `INSERT INTO content_blocks
+          (block_key, page, section, label, value_en, value_bn, block_type, sort_order)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [blk.key, blk.page, blk.section, blk.label, blk.valueEn, blk.valueBn, blk.type, blk.sortOrder]
+      );
+    }
+  }
+
+  // 20. One-Time Seed for Live-Synced FAQs (never resurrects deleted FAQs)
+  const faqSeedDone = await db.queryOne<{ id: number }>(
+    'SELECT id FROM site_settings WHERE setting_key = ? LIMIT 1',
+    ['faq_items_seed_v1_done']
+  );
+
+  if (!faqSeedDone) {
+    const existingFaq = await db.queryOne<{ id: number }>('SELECT id FROM faq_items LIMIT 1');
+    if (!existingFaq) {
+      const nowIso = new Date().toISOString().slice(0, 19).replace('T', ' ');
+      const seededFaqs: Array<{
+        qEn: string;
+        qBn: string;
+        aEn: string;
+        aBn: string;
+      }> = [
+        {
+          qEn: 'How long has PK Photography been photographing weddings?',
+          qBn: 'পিকে ফটোগ্রাফি কত বছর ধরে ওয়েডিং ফটোগ্রাফি করছে?',
+          aEn: 'PK Photography was founded in 2016 in Sreemangal, Moulvibazar by Bijoy Pk Joy and Bikash Pk Hridam. For a decade we have photographed hundreds of weddings across Sreemangal, Sylhet, Dhaka and all over Bangladesh — always guided by our motto: Others Capture Images, We Capture Emotions.',
+          aBn: '২০১৬ সালে মৌলভীবাজারের শ্রীমঙ্গলে বিজয় পিকে জয় এবং বিকাশ পিকে হৃদমের হাত ধরে পিকে ফটোগ্রাফির যাত্রা শুরু হয়। গত এক দশকে আমরা শ্রীমঙ্গল, সিলেট, ঢাকা এবং সারা বাংলাদেশে শত শত বিবাহের আবেগঘন মুহূর্ত ফ্রেমবন্দী করেছি।',
+        },
+        {
+          qEn: 'How would you describe your photography and cinematography style?',
+          qBn: 'আপনাদের ফটোগ্রাফি ও সিনেমাটোগ্রাফির ধরন কেমন?',
+          aEn: 'Timeless, emotional and cinematic. We focus on genuine laughter, quiet tears, family warmth and unscripted Bengali wedding rituals rather than stiff, overly staged poses. Every frame is color-graded so it still feels honest and refined twenty years from now.',
+          aBn: 'আমাদের কাজের ধরন চিরন্তন, আবেগঘন ও সিনেমাটিক। কৃত্রিম পোজের বদলে আমরা সত্যিকারের হাসি, আনন্দাশ্রু, পারিবারিক উষ্ণতা এবং বাঙালি বিয়ের স্বাভাবিক আবেগগুলোকে নিখুঁত কালার গ্রেডিংয়ের মাধ্যমে ফুটিয়ে তুলি।',
+        },
+        {
+          qEn: 'Do you cover both Hindu (Sonaton) and Muslim weddings?',
+          qBn: 'আপনারা কি সনাতন এবং মুসলিম উভয় ধরনের বিবাহ কভার করেন?',
+          aEn: 'Yes. We have dedicated experience documenting both Sonaton ceremonies (Ashirbaad, Gaye Holud, Adhibas, Biye, Boubhat) and Muslim weddings (Gaye Holud, Akhd, Walima, Reception), as well as Christian ceremonies, engagements, birthdays and cultural celebrations.',
+          aBn: 'হ্যাঁ। সনাতন বিয়ের আশীর্বাদ, গায়ে হলুদ, অধিবাস, বিবাহ, বৌভাত এবং মুসলিম বিয়ের গায়ে হলুদ, আকদ, ওয়ালিমা ও রিসেপশন—সব ধরনের অনুষ্ঠানই আমরা সমান দক্ষতার সাথে কভার করি।',
+        },
+        {
+          qEn: 'Where are you based, and do you travel outside Sreemangal?',
+          qBn: 'আপনাদের স্টুডিও কোথায় এবং শ্রীমঙ্গলের বাইরে কি কাজ করেন?',
+          aEn: 'Our studio is on College Road (3rd Floor, opposite Sreemangal Thana Masjid), Sreemangal, Moulvibazar. We regularly travel to Sylhet, Moulvibazar, Habiganj, Sunamganj, Dhaka, Chattogram and anywhere across Bangladesh for weddings and destination shoots.',
+          aBn: 'আমাদের স্টুডিও শ্রীমঙ্গলের কলেজ রোডে (থানা মসজিদের বিপরীতে ৪র্থ তলায়)। আমরা নিয়মিত সিলেট, মৌলভীবাজার, হবিগঞ্জ, সুনামগঞ্জ, ঢাকা, চট্টগ্রামসহ বাংলাদেশের যেকোনো প্রান্তে কাজ করি।',
+        },
+        {
+          qEn: 'How much do you charge for wedding and outdoor packages?',
+          qBn: 'আপনাদের ওয়েডিং এবং আউটডোর প্যাকেজের মূল্য কত?',
+          aEn: 'Our wedding photography and cinematography packages start from {{packages:wedding:min_price}} and go up to {{packages:wedding:max_price}} (for example, our flagship Luxury Diamond multi-event plan is {{package:premium-luxury-diamond:price}}). Outdoor pre-wedding and post-wedding couple sessions range from {{packages:outdoor:min_price}} to {{packages:outdoor:max_price}}. You can view every package and its complete deliverables on our Packages page, or call us at {{site:phone}} for a tailored quote.',
+          aBn: 'আমাদের ওয়েডিং ফটোগ্রাফি ও সিনেমাটোগ্রাফি প্যাকেজ {{packages:wedding:min_price}} থেকে শুরু হয়ে {{packages:wedding:max_price}} পর্যন্ত (যেমন আমাদের লাক্সারি ডায়মন্ড প্যাকেজ {{package:premium-luxury-diamond:price}})। প্রি-ওয়েডিং ও পোস্ট-ওয়েডিং আউটডোর সেশন {{packages:outdoor:min_price}} থেকে {{packages:outdoor:max_price}}। বিস্তারিত দেখতে প্যাকেজ পেজ ভিজিট করুন অথবা কল করুন {{site:phone}} নম্বরে।',
+        },
+        {
+          qEn: 'Can we customize a package if our wedding has multiple days or custom needs?',
+          qBn: 'একাধিক দিনের অনুষ্ঠান বা বিশেষ চাহিদা অনুযায়ী কি প্যাকেজ কাস্টমাইজ করা যাবে?',
+          aEn: 'Absolutely. While our Premium, Sonaton, Muslim and Outdoor tiers cover most weddings, we are happy to tailor team size, cinematography hours, drone coverage, album pages or multi-day schedules to fit your celebration.',
+          aBn: 'অবশ্যই। আমাদের প্রিমিয়াম, সনাতন, মুসলিম ও আউটডোর প্যাকেজের পাশাপাশি আপনার অনুষ্ঠানের দিনসংখ্যা, টিম সদস্য, ড্রোন কভারেজ বা অ্যালবামের চাহিদা অনুযায়ী প্যাকেজ কাস্টমাইজ করে নিতে পারবেন।',
+        },
+        {
+          qEn: 'How far in advance should we book PK Photography?',
+          qBn: 'অনুষ্ঠানের কতদিন আগে বুকিং করা উচিত?',
+          aEn: 'Peak wedding season in Bangladesh (November through March) fills up quickly — often 3 to 6 months ahead. We recommend securing your dates as soon as your venue and calendar are finalized so our core team is guaranteed for you.',
+          aBn: 'বাংলাদেশের পিক ওয়েডিং মৌসুমে (নভেম্বর থেকে মার্চ) তারিখ দ্রুত বুক হয়ে যায়। তাই ভেন্যু ও তারিখ চূড়ান্ত হওয়ার সাথে সাথেই ৩ থেকে ৬ মাস আগে বুকিং নিশ্চিত করার পরামর্শ দিই।',
+        },
+        {
+          qEn: 'How do we confirm a booking and what is the payment schedule?',
+          qBn: 'বুকিং কীভাবে নিশ্চিত করব এবং পেমেন্টের নিয়ম কী?',
+          aEn: 'A 50% booking advance locks your event dates on our calendar. 25% is payable on the main event day, and the remaining 25% upon final delivery of your edited photos, films and printed albums.',
+          aBn: 'তারিখ চূড়ান্ত করতে ৫০% অগ্রিম বুকিং পেমেন্ট করতে হয়। মূল ইভেন্টের দিন ২৫% এবং চূড়ান্ত ছবি, ভিডিও ও অ্যালবাম ডেলিভারির সময় বাকি ২৫% পরিশোধ করতে হয়।',
+        },
+        {
+          qEn: 'How long does it take to receive our edited photos and wedding films?',
+          qBn: 'এডিটেড ছবি এবং ওয়েডিং ফিল্ম পেতে কতদিন সময় লাগে?',
+          aEn: 'Every photograph and frame of footage is hand-culled and individually color-graded in-house — never rushed. Edited photographs are typically delivered within 30–45 working days and cinematic films within 45–60 working days after your final event.',
+          aBn: 'প্রতিটি ছবি ও ফুটেজ আমাদের নিজস্ব স্টুডিওতে যত্নসহকারে এডিট ও কালার গ্রেড করা হয়। সাধারণত শেষ ইভেন্টের ৩০–৪৫ কর্মদিবসের মধ্যে ছবি এবং ৪৫–৬০ কর্মদিবসের মধ্যে সিনেমাটিক ভিডিও ডেলিভারি করা হয়।',
+        },
+        {
+          qEn: 'How many photographers and cinematographers will cover our event?',
+          qBn: 'আমাদের অনুষ্ঠানে কতজন ফটোগ্রাফার ও সিনেমাটোগ্রাফার থাকবেন?',
+          aEn: 'Depending on the package you select, anywhere from 2 photographers for an intimate shoot up to 4 photographers (including Chief & Senior Photographers) and 2 cinematographers for grand multi-day weddings.',
+          aBn: 'আপনার নির্বাচিত প্যাকেজ অনুযায়ী ঘরোয়া অনুষ্ঠানের জন্য ২ জন থেকে শুরু করে বড় মাল্টি-ডে বিবাহের জন্য চিফ ও সিনিয়র ফটোগ্রাফারসহ ৪ জন ফটোগ্রাফার এবং ২ জন সিনেমাটোগ্রাফার থাকেন।',
+        },
+        {
+          qEn: 'Do you shoot pre-wedding and post-wedding outdoor sessions in Sreemangal?',
+          qBn: 'আপনারা কি শ্রীমঙ্গলে প্রি-ওয়েডিং ও পোস্ট-ওয়েডিং আউটডোর শুট করেন?',
+          aEn: 'Yes — Sreemangal is our home! We know the best sunrise mist spots in the tea gardens, quiet forest trails, resort locations and golden-hour light windows, and we offer dedicated Outdoor Photography & Cinematography packages.',
+          aBn: 'হ্যাঁ—শ্রীমঙ্গলই আমাদের শহর! চা-বাগানের সকালের কুয়াশা, সবুজ বনপথ এবং রিসোর্টের সেরা গোল্ডেন-আওয়ার লোকেশনগুলোতে আমরা বিশেষ আউটডোর ফটোগ্রাফি ও সিনেমাটোগ্রাফি সেশন করে থাকি।',
+        },
+        {
+          qEn: 'What equipment and backup systems do you use?',
+          qBn: 'আপনারা কী ধরনের ক্যামেরা ও ব্যাকআপ সিস্টেম ব্যবহার করেন?',
+          aEn: 'We shoot on professional full-frame mirrorless and cinema bodies with fast prime lenses, gimbals, wireless audio recorders and controlled lighting. Dual-card cameras and multi-drive studio backups protect your memories from the moment the shutter clicks.',
+          aBn: 'আমরা প্রফেশনাল ফুল-ফ্রেম মিররলেস ও সিনেমা ক্যামেরা, প্রাইম লেন্স, গিম্বল ও স্টুডিও লাইটিং ব্যবহার করি। ডুয়াল-কার্ড রেকর্ডিং এবং মাল্টি-ড্রাইভ ব্যাকআপ আপনার স্মৃতিকে সম্পূর্ণ সুরক্ষিত রাখে।',
+        },
+        {
+          qEn: 'Are prints and handmade photo albums included?',
+          qBn: 'প্যাকেজের সাথে কি প্রিন্ট ও ফটো অ্যালবাম থাকে?',
+          aEn: 'Yes. All our wedding packages include high-resolution Matte Prints in 4R/5R sizes plus 12L enlargements, and our Premium and higher tiers include handcrafted 12"×36" Story Books (20 to 30 sheets) designed in-house.',
+          aBn: 'হ্যাঁ। আমাদের সব ওয়েডিং প্যাকেজেই ৪আর/৫আর ম্যাট প্রিন্ট ও ১২এল এনলার্জমেন্ট থাকে এবং প্রিমিয়াম ও উচ্চতর প্যাকেজে নিজস্ব ডিজাইনের ১২"×৩৬" স্টোরি বুক অ্যালবাম অন্তর্ভুক্ত থাকে।',
+        },
+        {
+          qEn: 'What happens if there are travel or accommodation expenses outside Sreemangal?',
+          qBn: 'শ্রীমঙ্গলের বাইরে ইভেন্ট হলে টিমের যাতায়াত ও থাকার ব্যবস্থা কীভাবে হয়?',
+          aEn: 'For events outside Sreemangal and Moulvibazar town, transport, accommodation and meals for our crew are either arranged directly by the host family or added transparently at actual cost on your invoice.',
+          aBn: 'শ্রীমঙ্গল ও মৌলভীবাজার শহরের বাইরের ইভেন্টে টিমের যাতায়াত, থাকা ও খাবারের ব্যবস্থা আয়োজক পরিবার করে থাকেন অথবা প্রকৃত খরচের ভিত্তিতে ইনভয়েসে স্বচ্ছভাবে যুক্ত হয়।',
+        },
+        {
+          qEn: 'Can we meet your team at the studio before booking?',
+          qBn: 'বুকিং করার আগে কি স্টুডিওতে এসে টিমের সাথে কথা বলা যাবে?',
+          aEn: 'We love meeting couples and families in person! Visit our office on College Road, 3rd Floor (opposite Sreemangal Thana Masjid) or call {{site:phone}} to schedule a studio visit or video consultation.',
+          aBn: 'অবশ্যই! আমাদের শ্রীমঙ্গলের কলেজ রোড অফিসে (থানা মসজিদের বিপরীতে ৪র্থ তলা) এসে সরাসরি কথা বলুন অথবা {{site:phone}} নম্বরে কল করে অ্যাপয়েন্টমেন্ট বা ভিডিও মিটিং ঠিক করুন।',
+        },
+        {
+          qEn: 'What if our wedding date has to be rescheduled?',
+          qBn: 'কোনো কারণে বিয়ের তারিখ পরিবর্তন করতে হলে কী হবে?',
+          aEn: 'We understand that family schedules can change. While booking advances are non-refundable upon cancellation, we gladly reschedule your booking once to a new mutually available date with prior notice.',
+          aBn: 'পারিবারিক প্রয়োজনে তারিখ পরিবর্তনের বিষয়টি আমরা গুরুত্ব দিয়ে দেখি। বুকিং বাতিল হলে অগ্রিম ফেরতযোগ্য না হলেও, পূর্ব নোটিশ সাপেক্ষে উভয়ের সুবিধাজনক নতুন তারিখে একবার রিশিডিউল করা যায়।',
+        },
+      ];
+
+      let sortIdx = 1;
+      for (const f of seededFaqs) {
+        await db.execute(
+          `INSERT INTO faq_items (question_en, question_bn, answer_en, answer_bn, sort_order, is_active, updated_at)
+           VALUES (?, ?, ?, ?, ?, 1, ?)`,
+          [f.qEn, f.qBn, f.aEn, f.aBn, sortIdx++, nowIso]
+        );
+      }
+    }
+
+    await db.execute(
+      'INSERT INTO site_settings (setting_key, setting_value) VALUES (?, ?)',
+      ['faq_items_seed_v1_done', 'true']
     );
   }
 }

@@ -1,4 +1,4 @@
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { PublicLayout } from './components/PublicLayout';
 import { AuthProvider } from './context/AuthContext';
 import { CartProvider } from './context/CartContext';
@@ -6,8 +6,10 @@ import { SiteSettingsProvider } from './context/SiteSettingsContext';
 import { AboutPage } from './pages/AboutPage';
 import { AdminBookingsPage } from './pages/AdminBookingsPage';
 import { AdminCareersPage } from './pages/AdminCareersPage';
+import { AdminContentPage } from './pages/AdminContentPage';
 import { AdminContractPage } from './pages/AdminContractPage';
 import { AdminLayout, AdminOverviewPage } from './pages/AdminDashboard';
+import { AdminFaqPage } from './pages/AdminFaqPage';
 import { AdminLoginPage } from './pages/AdminLoginPage';
 import { AdminPackagesPage } from './pages/AdminPackagesPage';
 import { AdminPortfolioPage } from './pages/AdminPortfolioPage';
@@ -21,6 +23,7 @@ import { CareerPage } from './pages/CareerPage';
 import { ClientGalleryPage } from './pages/ClientGalleryPage';
 import { HomePage } from './pages/HomePage';
 import { JournalPage, JournalPostPage } from './pages/JournalPage';
+import { NotFoundPage } from './pages/NotFoundPage';
 import {
   OutdoorPackagesPage,
   PackagesPage,
@@ -47,6 +50,7 @@ export default function App() {
                 <Route path="/packages" element={<PackagesPage />} />
                 <Route path="/packages/wedding" element={<WeddingPackagesPage />} />
                 <Route path="/packages/outdoor" element={<OutdoorPackagesPage />} />
+                <Route path="/portfolio" element={<StoriesPage />} />
                 <Route path="/stories" element={<StoriesPage />} />
                 <Route path="/store" element={<StorePage />} />
                 <Route path="/checkout" element={<CheckoutPage />} />
@@ -56,6 +60,7 @@ export default function App() {
                 <Route path="/book" element={<BookPage />} />
                 <Route path="/why-us" element={<WhyUsPage />} />
                 <Route path="/career" element={<CareerPage />} />
+                <Route path="*" element={<NotFoundPage />} />
               </Route>
 
               {/* Admin Auth & Protected Dashboard */}
@@ -72,15 +77,14 @@ export default function App() {
                 <Route path="proofing" element={<AdminProofingPage />} />
                 <Route path="proofing/:id" element={<AdminProofingReviewPage />} />
                 <Route path="store" element={<AdminStorePage />} />
+                <Route path="content" element={<AdminContentPage />} />
+                <Route path="faqs" element={<AdminFaqPage />} />
                 <Route path="blog" element={<AdminSeoBlogPage />} />
                 <Route path="seo" element={<AdminSeoBlogPage />} />
               </Route>
 
               {/* Client Private Proofing Gallery */}
               <Route path="/client/:slug" element={<ClientGalleryPage />} />
-
-              {/* Fallback */}
-              <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </SiteSettingsProvider>
         </BrowserRouter>

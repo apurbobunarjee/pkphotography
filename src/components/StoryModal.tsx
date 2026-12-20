@@ -1,5 +1,6 @@
 import { ChevronLeft, ChevronRight, MapPin, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import type { StoryItem } from '../data/brand';
 import { ResilientImage } from './ResilientImage';
@@ -18,6 +19,11 @@ export function StoryModal({ story, onClose }: StoryModalProps) {
 
   useEffect(() => {
     if (!story) return;
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
+    document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflow = 'hidden';
+
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
       if (e.key === 'ArrowRight') {
@@ -30,17 +36,21 @@ export function StoryModal({ story, onClose }: StoryModalProps) {
       }
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = prevBodyOverflow;
+      document.documentElement.style.overflow = prevHtmlOverflow;
+      window.removeEventListener('keydown', onKey);
+    };
   }, [story, onClose]);
 
-  if (!story) return null;
+  if (!story || typeof document === 'undefined') return null;
 
   const images = story.gallery.length > 0 ? story.gallery : [story.coverImage];
   const currentImg = images[photoIndex] || story.coverImage;
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-[2px] p-4 sm:p-6 overflow-y-auto"
+      className="fixed inset-0 z-[9999] w-screen h-dvh flex items-center justify-center bg-black/80 backdrop-blur-[2px] p-4 sm:p-6 overflow-y-auto overscroll-contain"
       role="dialog"
       aria-modal="true"
       aria-label={story.title}
@@ -137,6 +147,7 @@ export function StoryModal({ story, onClose }: StoryModalProps) {
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

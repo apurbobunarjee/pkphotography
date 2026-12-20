@@ -14,7 +14,7 @@ interface DisplayHeroSlide {
 }
 
 export function HomePage() {
-  const { settings } = useSiteSettings();
+  const { settings, getBlock } = useSiteSettings();
   const [heroSlides, setHeroSlides] = useState<DisplayHeroSlide[]>(() =>
     HERO_SLIDES.map((s) => ({
       id: s.id,
@@ -163,6 +163,25 @@ export function HomePage() {
   );
 
   const customLogoUrl = settings.logo_url?.trim() || '';
+  const introEyebrow = getBlock(
+    'home.intro.eyebrow',
+    'Wedding Photography & Cinematography - Bangladesh'
+  );
+  const introTitleEn = getBlock('home.intro.title', 'PK Photography', 'en');
+  const introTitleBn = getBlock('home.intro.title', 'পিকে ফটোগ্রাফি', 'bn');
+  const introTagline = getBlock('home.intro.tagline', 'Others Capture Images, We Capture Emotions');
+  const introBody = getBlock(
+    'home.intro.body',
+    'Welcome to PK Photography, a wedding photography & cinematography company from Sreemangal, Bangladesh. Since 2016, our team has been telling the stories of weddings and celebrations — from the tea gardens of Sreemangal to wedding halls across the country. We believe every wedding is unique, and we tell that story honestly through our photographs and films, so the moments you live once can be treasured for a lifetime.'
+  );
+  const featuredHeading = getBlock('home.featured.heading', 'Featured Stories');
+  const featuredSubtext = getBlock(
+    'home.featured.subtext',
+    'Real weddings and celebrations, photographed by our own team.'
+  );
+  const promoImageUrl = getBlock('home.media.promo_image', '').trim();
+  const showreelVideoUrl = getBlock('home.media.showreel_video', '').trim();
+  const ambientAudioUrl = getBlock('home.media.ambient_audio', '').trim();
 
   return (
     <div className="pk-page-animate">
@@ -260,24 +279,45 @@ export function HomePage() {
             fallbackSize="lg"
           />
         </div>
-        <p className="top-line">Wedding Photography &amp; Cinematography - Bangladesh</p>
+        <p className="top-line">{introEyebrow}</p>
         <h1>
-          PK Photography <span className="bn">পিকে ফটোগ্রাফি</span>
+          {introTitleEn}{' '}
+          {introTitleBn && introTitleBn !== introTitleEn && (
+            <span className="bn">{introTitleBn}</span>
+          )}
         </h1>
-        <p className="tagline">Others Capture Images, We Capture Emotions</p>
-        <p className="body">
-          Welcome to PK Photography, a wedding photography &amp; cinematography company from{' '}
-          <b>Sreemangal, Bangladesh</b>. Since <b>2016</b>, our team has been telling the stories of
-          weddings and celebrations — from the tea gardens of Sreemangal to wedding halls across the
-          country. We believe every wedding is unique, and we tell that story honestly through our
-          photographs and films, so the moments you live once can be treasured for a lifetime.
-        </p>
+        <p className="tagline">{introTagline}</p>
+        <p className="body">{introBody}</p>
+
+        {(promoImageUrl || showreelVideoUrl || ambientAudioUrl) && (
+          <div className="mt-6 space-y-4">
+            {promoImageUrl && (
+              <div className="max-w-2xl mx-auto overflow-hidden border border-[#E3E3DD]">
+                <ResilientImage
+                  src={promoImageUrl}
+                  alt={introTitleEn}
+                  className="w-full h-auto object-cover"
+                />
+              </div>
+            )}
+            {showreelVideoUrl && (
+              <div className="max-w-2xl mx-auto overflow-hidden border border-[#E3E3DD] bg-black">
+                <video src={showreelVideoUrl} controls className="w-full max-h-[420px]" />
+              </div>
+            )}
+            {ambientAudioUrl && (
+              <div className="max-w-md mx-auto">
+                <audio src={ambientAudioUrl} controls className="w-full" />
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* ================= FEATURED STORIES ================= */}
       <section className="stories-sec" id="featured">
-        <h2 className="sec-title">Featured Stories</h2>
-        <p className="sec-intro">Real weddings and celebrations, photographed by our own team.</p>
+        <h2 className="sec-title">{featuredHeading}</h2>
+        <p className="sec-intro">{featuredSubtext}</p>
 
         {loadingStories ? (
           <div className="story-grid" aria-busy="true">
