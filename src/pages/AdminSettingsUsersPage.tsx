@@ -5,13 +5,14 @@ import {
   HardDrive,
   Lock,
   Plus,
+  RefreshCw,
   Settings,
   Shield,
   Trash2,
   Upload,
   Users,
 } from 'lucide-react';
-import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { BrandLogo } from '../components/PublicLayout';
 import { SocialPlatformIcon, type SocialPlatformKey } from '../components/SocialLinks';
 import { useAuth } from '../context/AuthContext';
@@ -46,18 +47,46 @@ export function AdminSettingsUsersPage() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [changingPw, setChangingPw] = useState(false);
 
-  // Backups, Media Blob Backfill & Orphan cleanup
+  // Backups, Media Health, Media Blob Backfill & Orphan cleanup
   const [exportingBackup, setExportingBackup] = useState(false);
   const [scanningOrphans, setScanningOrphans] = useState(false);
   const [orphanReport, setOrphanReport] = useState<OrphanScanResult | null>(null);
+  const [loadingMediaHealth, setLoadingMediaHealth] = useState(false);
+  const [mediaHealth, setMediaHealth] = useState<{
+    mediaBlobsCount: number;
+    expectedReferencedCount: number;
+    storedReferencedCount: number;
+    missingInDbCount: number;
+    recoverableOnDiskCount: number;
+    missingOnDiskCount: number;
+    diskUploadCount: number;
+    missingSamples: string[];
+    lastBackfillAt: string | null;
+    lastBackfillSummary: {
+      totalCandidates: number;
+      imported: number;
+      skipped: number;
+      missing: number;
+      failed: number;
+    } | null;
+  } | null>(null);
   const [backfillingBlobs, setBackfillingBlobs] = useState(false);
+  const backfillStopRef = useRef(false);
+  const [backfillProgress, setBackfillProgress] = useState<{
+    processed: number;
+    total: number;
+    batchNumber: number;
+  } | null>(null);
   const [backfillReport, setBackfillReport] = useState<{
     totalChecked: number;
+    totalCandidates: number;
     imported: number;
     skipped: number;
     missing: number;
     failed: number;
+    stoppedEarly?: boolean;
     missingSamples?: string[];
+    errors?: Array<{ filePath: string; error: string }>;
   } | null>(null);
 
   const flash = useCallback((type: 'ok' | 'error', text: string) => {
@@ -88,9 +117,31 @@ export function AdminSettingsUsersPage() {
     }
   }, [authFetch, isSuperAdmin, flash]);
 
+  const loadMediaHealth = useCallback(async () => {
+    if (!isSuperAdmin) return;
+    setLoadingMediaHealth(true);
+    try {
+      const res = await authFetch('/api/admin/media/health');
+      const data = await res.json();
+      if (res.ok && data.health) {
+        setMediaHealth(data.health);
+      }
+    } catch {
+      /* non-fatal */
+    } finally {
+      setLoadingMediaHealth(false);
+    }
+  }, [authFetch, isSuperAdmin]);
+
   useEffect(() => {
     void loadAdminData();
   }, [loadAdminData]);
+
+  useEffect(() => {
+    if (isSuperAdmin && activeTab === 'backups') {
+      void loadMediaHealth();
+    }
+  }, [isSuperAdmin, activeTab, loadMediaHealth]);
 
   function setField(key: string, value: string) {
     setSettings((prev) => ({ ...prev, [key]: value }));
@@ -334,27 +385,124 @@ export function AdminSettingsUsersPage() {
 
   async function handleBackfillMediaBlobs() {
     setBackfillingBlobs(true);
+    backfillStopRef.current = false;
+    setBackfillProgress({ processed: 0, total: 0, batchNumber: 0 });
+
+    const BATCH_LIMIT = 40;
+    let cursor = 0;
+    let batchNumber = 0;
+    let totalCandidates = 0;
+    let totalChecked = 0;
+    let imported = 0;
+    let skipped = 0;
+    let missing = 0;
+    let failed = 0;
+    const missingSamples: string[] = [];
+    const errors: Array<{ filePath: string; error: string }> = [];
+    let stoppedEarly = false;
+
     try {
-      const res = await authFetch('/api/admin/media/backfill-blobs', {
-        method: 'POST',
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        flash('error', data.error || 'Media blob backfill failed.');
-        return;
+      for (;;) {
+        if (backfillStopRef.current) {
+          stoppedEarly = true;
+          break;
+        }
+        batchNumber += 1;
+        const res = await authFetch('/api/admin/media/backfill-blobs', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            cursor,
+            limit: BATCH_LIMIT,
+            cumulativeSummary: { imported, skipped, missing, failed },
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          flash('error', data.error || 'Media blob backfill failed.');
+          return;
+        }
+
+        totalCandidates = Number(data.totalCandidates ?? totalCandidates);
+        totalChecked += Number(data.processedInBatch ?? data.totalChecked ?? 0);
+        imported += Number(data.imported || 0);
+        skipped += Number(data.skipped || 0);
+        missing += Number(data.missing || 0);
+        failed += Number(data.failed || 0);
+
+        if (Array.isArray(data.missingSamples)) {
+          for (const m of data.missingSamples) {
+            if (missingSamples.length < 60 && typeof m === 'string') {
+              missingSamples.push(m);
+            }
+          }
+        }
+        if (Array.isArray(data.errors)) {
+          for (const e of data.errors) {
+            if (
+              errors.length < 40 &&
+              e &&
+              typeof e.filePath === 'string' &&
+              typeof e.error === 'string'
+            ) {
+              errors.push({ filePath: e.filePath, error: e.error });
+            }
+          }
+        }
+
+        const processedSoFar = Number(data.processedSoFar ?? totalChecked);
+        setBackfillProgress({
+          processed: processedSoFar,
+          total: totalCandidates,
+          batchNumber,
+        });
+        setBackfillReport({
+          totalChecked,
+          totalCandidates,
+          imported,
+          skipped,
+          missing,
+          failed,
+          stoppedEarly: false,
+          missingSamples: [...missingSamples],
+          errors: [...errors],
+        });
+
+        if (data.done || data.nextCursor === null || data.nextCursor === undefined) {
+          break;
+        }
+        cursor = Number(data.nextCursor);
       }
+
       setBackfillReport({
-        totalChecked: Number(data.totalChecked || 0),
-        imported: Number(data.imported || 0),
-        skipped: Number(data.skipped || 0),
-        missing: Number(data.missing || 0),
-        failed: Number(data.failed || 0),
-        missingSamples: Array.isArray(data.missingSamples) ? data.missingSamples : [],
+        totalChecked,
+        totalCandidates,
+        imported,
+        skipped,
+        missing,
+        failed,
+        stoppedEarly,
+        missingSamples,
+        errors,
       });
-      flash(
-        'ok',
-        `Media backfill complete: ${data.imported ?? 0} imported, ${data.skipped ?? 0} skipped, ${data.missing ?? 0} missing.`
-      );
+
+      if (stoppedEarly) {
+        flash(
+          'ok',
+          `Media backfill paused after ${totalChecked}/${totalCandidates}: ${imported} imported, ${skipped} skipped, ${missing} missing.`
+        );
+      } else if (failed > 0) {
+        flash(
+          'error',
+          `Media backfill finished with ${failed} failure(s): ${imported} imported, ${skipped} skipped, ${missing} missing.`
+        );
+      } else {
+        flash(
+          'ok',
+          `Media backfill complete (${totalCandidates} checked): ${imported} imported, ${skipped} skipped, ${missing} missing.`
+        );
+      }
+      await loadMediaHealth();
     } catch {
       flash('error', 'Network error running media blob backfill.');
     } finally {
@@ -1183,47 +1331,201 @@ export function AdminSettingsUsersPage() {
                 )}
               </div>
 
-              {/* Media Blobs Database Backfill */}
-              <div className="bg-white border border-[#E3E3DD] p-6 space-y-4 lg:col-span-2">
-                <div className="flex items-center gap-2.5">
-                  <Upload className="w-5 h-5 text-[#A97A1D]" />
-                  <h2 className="font-serif-en text-2xl text-[#141414]">
-                    Backfill Uploaded Media to Database (media_blobs)
-                  </h2>
+              {/* Media Storage Health + Chunked Backfill */}
+              <div className="bg-white border border-[#E3E3DD] p-6 space-y-5 lg:col-span-2">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <Upload className="w-5 h-5 text-[#A97A1D]" />
+                    <h2 className="font-serif-en text-2xl text-[#141414]">
+                      Media Storage Health &amp; Database Backfill (media_blobs)
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={loadingMediaHealth || backfillingBlobs}
+                    onClick={() => void loadMediaHealth()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-[#E3E3DD] text-xs uppercase tracking-[0.14em] text-[#141414] hover:border-[#A97A1D] disabled:opacity-50 cursor-pointer self-start sm:self-auto"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${loadingMediaHealth ? 'animate-spin' : ''}`} />
+                    {loadingMediaHealth ? 'Checking...' : 'Refresh Health'}
+                  </button>
                 </div>
+
+                {/* Media Health Indicator Metrics */}
+                {mediaHealth && (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 tabular-nums">
+                    <div className="bg-[#F6F6F3] border border-[#E3E3DD] p-3.5">
+                      <p className="text-[11px] uppercase tracking-[0.14em] text-[#5F5F5A]">
+                        Stored in media_blobs
+                      </p>
+                      <p className="font-serif-en text-2xl text-[#141414] mt-1">
+                        {mediaHealth.mediaBlobsCount.toLocaleString()}
+                      </p>
+                      <p className="text-[11px] text-[#5F5F5A] mt-0.5">
+                        {mediaHealth.storedReferencedCount.toLocaleString()} referenced covered
+                      </p>
+                    </div>
+                    <div className="bg-[#F6F6F3] border border-[#E3E3DD] p-3.5">
+                      <p className="text-[11px] uppercase tracking-[0.14em] text-[#5F5F5A]">
+                        Expected Referenced
+                      </p>
+                      <p className="font-serif-en text-2xl text-[#141414] mt-1">
+                        {mediaHealth.expectedReferencedCount.toLocaleString()}
+                      </p>
+                      <p className="text-[11px] text-[#5F5F5A] mt-0.5">
+                        On disk now: {mediaHealth.diskUploadCount.toLocaleString()}
+                      </p>
+                    </div>
+                    <div
+                      className={`border p-3.5 ${
+                        mediaHealth.missingInDbCount === 0
+                          ? 'bg-emerald-50/60 border-emerald-200'
+                          : 'bg-amber-50/70 border-amber-300'
+                      }`}
+                    >
+                      <p className="text-[11px] uppercase tracking-[0.14em] text-[#5F5F5A]">
+                        Missing in DB
+                      </p>
+                      <p
+                        className={`font-serif-en text-2xl mt-1 ${
+                          mediaHealth.missingInDbCount === 0 ? 'text-emerald-800' : 'text-amber-900'
+                        }`}
+                      >
+                        {mediaHealth.missingInDbCount.toLocaleString()}
+                      </p>
+                      <p className="text-[11px] text-[#5F5F5A] mt-0.5">
+                        {mediaHealth.recoverableOnDiskCount.toLocaleString()} ready on disk ·{' '}
+                        {mediaHealth.missingOnDiskCount.toLocaleString()} not on disk
+                      </p>
+                    </div>
+                    <div className="bg-[#F6F6F3] border border-[#E3E3DD] p-3.5">
+                      <p className="text-[11px] uppercase tracking-[0.14em] text-[#5F5F5A]">
+                        Last Backfill
+                      </p>
+                      <p className="text-xs font-medium text-[#141414] mt-1.5">
+                        {mediaHealth.lastBackfillAt
+                          ? new Date(mediaHealth.lastBackfillAt).toLocaleString()
+                          : 'Not yet recorded'}
+                      </p>
+                      {mediaHealth.lastBackfillSummary && (
+                        <p className="text-[11px] text-[#5F5F5A] mt-1">
+                          +{mediaHealth.lastBackfillSummary.imported} imported ·{' '}
+                          {mediaHealth.lastBackfillSummary.missing} missing
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                )}
+
                 <p className="text-sm text-[#5F5F5A] leading-relaxed">
-                  Safely imports existing uploaded files from{' '}
-                  <code className="bg-[#F6F6F3] px-1.5 py-0.5 text-xs">uploads/</code> referenced by
-                  albums, hero slides, logos, team portraits, package covers, store products, and
-                  blog posts into the persistent{' '}
+                  Imports existing files from{' '}
+                  <code className="bg-[#F6F6F3] px-1.5 py-0.5 text-xs">uploads/</code> in safe
+                  batches of 40 files at a time into the persistent{' '}
                   <code className="bg-[#F6F6F3] px-1.5 py-0.5 text-xs">media_blobs</code> table so
-                  they survive redeployments. Idempotent and safe to run multiple times.
+                  large backup recoveries never time out. Strictly idempotent — re-running skips
+                  already-stored files.
                 </p>
 
-                <button
-                  type="button"
-                  disabled={backfillingBlobs}
-                  onClick={handleBackfillMediaBlobs}
-                  className="inline-flex items-center gap-2 px-5 py-3 bg-[#101010] text-white text-xs uppercase tracking-[0.18em] hover:bg-[#A97A1D] disabled:opacity-50 cursor-pointer"
-                >
-                  <Database className="w-4 h-4" />
-                  {backfillingBlobs ? 'Backfilling Media Blobs...' : 'Run Media Blob Backfill'}
-                </button>
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    disabled={backfillingBlobs}
+                    onClick={handleBackfillMediaBlobs}
+                    className="inline-flex items-center gap-2 px-5 py-3 bg-[#101010] text-white text-xs uppercase tracking-[0.18em] hover:bg-[#A97A1D] disabled:opacity-50 cursor-pointer"
+                  >
+                    <Database className="w-4 h-4" />
+                    {backfillingBlobs ? 'Running Chunked Backfill...' : 'Run Media Blob Backfill'}
+                  </button>
+
+                  {backfillingBlobs && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        backfillStopRef.current = true;
+                      }}
+                      className="px-4 py-3 border border-red-300 text-red-700 text-xs uppercase tracking-[0.16em] hover:bg-red-50 cursor-pointer"
+                    >
+                      Pause After Current Batch
+                    </button>
+                  )}
+                </div>
+
+                {backfillingBlobs && backfillProgress && (
+                  <div className="bg-[#F6F6F3] border border-[#E3E3DD] p-4 space-y-2 tabular-nums">
+                    <div className="flex items-center justify-between text-xs text-[#141414]">
+                      <span>
+                        Batch #{backfillProgress.batchNumber} · Processed{' '}
+                        <strong>{backfillProgress.processed.toLocaleString()}</strong>
+                        {backfillProgress.total > 0 && (
+                          <>
+                            {' '}
+                            of <strong>{backfillProgress.total.toLocaleString()}</strong> files
+                          </>
+                        )}
+                      </span>
+                      {backfillProgress.total > 0 && (
+                        <span>
+                          {Math.min(
+                            100,
+                            Math.round((backfillProgress.processed / backfillProgress.total) * 100)
+                          )}
+                          %
+                        </span>
+                      )}
+                    </div>
+                    <div className="w-full h-2 bg-[#E3E3DD] overflow-hidden">
+                      <div
+                        className="h-full bg-[#A97A1D] transition-all duration-300"
+                        style={{
+                          width: `${
+                            backfillProgress.total > 0
+                              ? Math.min(
+                                  100,
+                                  Math.round(
+                                    (backfillProgress.processed / backfillProgress.total) * 100
+                                  )
+                                )
+                              : 10
+                          }%`,
+                        }}
+                      />
+                    </div>
+                  </div>
+                )}
 
                 {backfillReport && (
                   <div className="bg-[#F6F6F3] border border-[#E3E3DD] p-4 text-xs space-y-2 tabular-nums">
                     <p>
-                      Checked: <strong>{backfillReport.totalChecked}</strong> · Imported:{' '}
-                      <strong>{backfillReport.imported}</strong> · Skipped (already stored):{' '}
-                      <strong>{backfillReport.skipped}</strong> · Missing on disk:{' '}
-                      <strong>{backfillReport.missing}</strong>
+                      Checked: <strong>{backfillReport.totalChecked}</strong>
+                      {backfillReport.totalCandidates > 0 && (
+                        <> / {backfillReport.totalCandidates}</>
+                      )}{' '}
+                      · Imported: <strong className="text-emerald-800">{backfillReport.imported}</strong>{' '}
+                      · Skipped (already stored): <strong>{backfillReport.skipped}</strong> ·
+                      Missing on disk: <strong>{backfillReport.missing}</strong>
                       {backfillReport.failed > 0 && (
                         <>
                           {' '}
-                          · Failed: <strong className="text-red-700">{backfillReport.failed}</strong>
+                          · Failed:{' '}
+                          <strong className="text-red-700">{backfillReport.failed}</strong>
                         </>
                       )}
+                      {backfillReport.stoppedEarly && (
+                        <span className="ml-2 text-amber-800">(Paused by admin)</span>
+                      )}
                     </p>
+                    {backfillReport.errors && backfillReport.errors.length > 0 && (
+                      <div className="border-t border-red-200 pt-2 space-y-1">
+                        <p className="font-semibold text-red-700">Failed Writes (file + error):</p>
+                        <ul className="max-h-32 overflow-y-auto space-y-1 font-mono text-[11px] text-red-800">
+                          {backfillReport.errors.map((errItem, idx) => (
+                            <li key={`${errItem.filePath}-${idx}`}>
+                              {errItem.filePath}: {errItem.error}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
                     {backfillReport.missingSamples && backfillReport.missingSamples.length > 0 && (
                       <ul className="max-h-32 overflow-y-auto space-y-1 font-mono text-[11px] text-[#5F5F5A]">
                         {backfillReport.missingSamples.map((m) => (

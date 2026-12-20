@@ -97,6 +97,7 @@ export function AdminPortfolioPage() {
   const [editingAlbum, setEditingAlbum] = useState<CmsAlbum | null>(null);
   const [savingAlbum, setSavingAlbum] = useState(false);
   const [albumFormError, setAlbumFormError] = useState('');
+  const [albumParentError, setAlbumParentError] = useState('');
   const [albumForm, setAlbumForm] = useState({
     title: '',
     titleBn: '',
@@ -290,6 +291,7 @@ export function AdminPortfolioPage() {
   const openCreateAlbumModal = (parentStory?: CmsAlbum | null) => {
     setEditingAlbum(null);
     setAlbumFormError('');
+    setAlbumParentError('');
     setAlbumForm({
       title: '',
       titleBn: '',
@@ -312,12 +314,22 @@ export function AdminPortfolioPage() {
   const openEditAlbumModal = (album: CmsAlbum) => {
     setEditingAlbum(album);
     setAlbumFormError('');
+    setAlbumParentError('');
+    const validParent =
+      album.parentAlbumId !== null &&
+      album.parentAlbumId !== undefined &&
+      Number.isInteger(Number(album.parentAlbumId)) &&
+      Number(album.parentAlbumId) > 0 &&
+      Number(album.parentAlbumId) !== album.id &&
+      topLevelStories.some((s) => s.id === Number(album.parentAlbumId))
+        ? String(album.parentAlbumId)
+        : '';
     setAlbumForm({
       title: album.title,
       titleBn: album.titleBn || '',
       slug: album.slug || '',
-      parentAlbumId: album.parentAlbumId ? String(album.parentAlbumId) : '',
-      categoryId: album.categoryId ? String(album.categoryId) : '',
+      parentAlbumId: validParent,
+      categoryId: album.categoryId && Number(album.categoryId) > 0 ? String(album.categoryId) : '',
       eventDate: album.eventDate || '',
       location: album.location || '',
       description: album.description || '',
@@ -339,18 +351,32 @@ export function AdminPortfolioPage() {
 
     setSavingAlbum(true);
     setAlbumFormError('');
+    setAlbumParentError('');
 
-    const isSub = Boolean(albumForm.parentAlbumId);
+    const rawParentStr = albumForm.parentAlbumId.trim();
+    const parsedParentNum = rawParentStr ? Number(rawParentStr) : null;
+    const normalizedParentId =
+      parsedParentNum !== null && Number.isInteger(parsedParentNum) && parsedParentNum > 0
+        ? parsedParentNum
+        : null;
+    const isSub = normalizedParentId !== null;
     const trimmedSlug = albumForm.slug.trim();
+    const rawCatStr = albumForm.categoryId.trim();
+    const parsedCatNum = rawCatStr ? Number(rawCatStr) : null;
+    const normalizedCategoryId =
+      parsedCatNum !== null && Number.isInteger(parsedCatNum) && parsedCatNum > 0
+        ? parsedCatNum
+        : null;
+
     const payload = {
       title: trimmedTitle,
       titleBn: albumForm.titleBn.trim(),
       title_bn: albumForm.titleBn.trim(),
       slug: trimmedSlug || undefined,
-      parentAlbumId: albumForm.parentAlbumId ? Number(albumForm.parentAlbumId) : null,
-      parent_album_id: albumForm.parentAlbumId ? Number(albumForm.parentAlbumId) : null,
-      categoryId: albumForm.categoryId ? Number(albumForm.categoryId) : null,
-      category_id: albumForm.categoryId ? Number(albumForm.categoryId) : null,
+      parentAlbumId: normalizedParentId,
+      parent_album_id: normalizedParentId,
+      categoryId: normalizedCategoryId,
+      category_id: normalizedCategoryId,
       eventDate: albumForm.eventDate.trim(),
       event_date: albumForm.eventDate.trim(),
       location: albumForm.location.trim(),
@@ -380,6 +406,9 @@ export function AdminPortfolioPage() {
           typeof data?.error === 'string' && data.error
             ? data.error
             : `Could not save changes (HTTP ${res.status}).`;
+        if (data?.field === 'parentAlbumId') {
+          setAlbumParentError(errMsg);
+        }
         setAlbumFormError(errMsg);
         showToast('error', errMsg);
         return;
@@ -393,6 +422,7 @@ export function AdminPortfolioPage() {
       setAlbumModalOpen(false);
       setEditingAlbum(null);
       setAlbumFormError('');
+      setAlbumParentError('');
       showToast(
         'ok',
         editingAlbum
@@ -2365,14 +2395,17 @@ export function AdminPortfolioPage() {
                   <select
                     value={albumForm.parentAlbumId}
                     disabled={hasChildren}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      setAlbumParentError('');
                       setAlbumForm((p) => ({
                         ...p,
                         parentAlbumId: e.target.value,
                         isFeatured: e.target.value ? false : p.isFeatured,
-                      }))
-                    }
-                    className="w-full px-3 py-2 border border-[#E3E3DD] text-sm bg-white disabled:bg-[#F6F6F3] disabled:text-[#5F5F5A]"
+                      }));
+                    }}
+                    className={`w-full px-3 py-2 border text-sm bg-white disabled:bg-[#F6F6F3] disabled:text-[#5F5F5A] ${
+                      albumParentError ? 'border-red-500' : 'border-[#E3E3DD]'
+                    }`}
                   >
                     <option value="">None — Top-Level Story</option>
                     {topLevelStories
@@ -2383,6 +2416,9 @@ export function AdminPortfolioPage() {
                         </option>
                       ))}
                   </select>
+                  {albumParentError && (
+                    <span className="text-xs text-red-700 block">{albumParentError}</span>
+                  )}
                   {hasChildren && (
                     <span className="text-[11px] text-[#5F5F5A]">
                       Stories with nested sub-albums must stay top-level.

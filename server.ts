@@ -252,10 +252,13 @@ async function startServer() {
       }
       if (role === 'editor') {
         const fullPath = `/api/admin${req.path}`;
-        // Explicitly keep media backfill super_admin-only
-        if (fullPath === '/api/admin/media/backfill-blobs') {
+        // Explicitly keep media backfill & media health super_admin-only
+        if (
+          fullPath === '/api/admin/media/backfill-blobs' ||
+          fullPath === '/api/admin/media/health'
+        ) {
           res.status(403).json({
-            error: 'Forbidden: Only Super Admin accounts can run media storage backfill.',
+            error: 'Forbidden: Only Super Admin accounts can access media storage recovery tools.',
           });
           return;
         }

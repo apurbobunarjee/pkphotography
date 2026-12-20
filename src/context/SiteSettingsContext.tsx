@@ -140,7 +140,7 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
 
   const refreshSettings = useCallback(async () => {
     try {
-      const res = await fetch('/api/public/site-settings');
+      const res = await fetch('/api/public/site-settings', { cache: 'no-store' });
       const data = await res.json();
       if (res.ok && data?.settings) {
         setSettings(data.settings);

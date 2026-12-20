@@ -9,6 +9,7 @@ import {
   isAllowedImageFilename,
   isAllowedImageMime,
   MAX_AV_UPLOAD_BYTES,
+  MediaBlobPersistenceError,
   processUploadedImage,
   processUploadedVideoOrAudio,
   safeDeleteUploadUrl,
@@ -21,6 +22,41 @@ import { uploadRateLimiter } from './security.ts';
 function sanitizeString(value: unknown, maxLen: number): string {
   if (typeof value !== 'string') return '';
   return value.trim().slice(0, maxLen);
+}
+
+/**
+ * Normalizes a stored database parent_album_id (treating NULL, undefined, 0, or invalid values as null).
+ */
+function normalizeDbParentId(raw: unknown): number | null {
+  if (raw === null || raw === undefined || raw === '') return null;
+  const n = Number(raw);
+  return Number.isInteger(n) && n > 0 ? n : null;
+}
+
+/**
+ * Parses an incoming optional parentAlbumId from request bodies.
+ * Empty markers (null, undefined, "", 0, "0", "null", "undefined", "none") clear the parent to top-level (null).
+ * Positive integers are returned as valid candidates; anything else is marked invalid.
+ */
+function parseOptionalParentId(raw: unknown): {
+  isEmpty: boolean;
+  value: number | null;
+  isInvalid: boolean;
+} {
+  if (raw === null || raw === undefined || raw === 0) {
+    return { isEmpty: true, value: null, isInvalid: false };
+  }
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim().toLowerCase();
+    if (!trimmed || trimmed === '0' || trimmed === 'null' || trimmed === 'undefined' || trimmed === 'none') {
+      return { isEmpty: true, value: null, isInvalid: false };
+    }
+  }
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n <= 0) {
+    return { isEmpty: false, value: null, isInvalid: true };
+  }
+  return { isEmpty: false, value: n, isInvalid: false };
 }
 
 function slugify(input: string): string {
@@ -321,12 +357,12 @@ async function fetchHydratedAlbums(
 
   for (const row of allAlbumRows) {
     const id = Number(row.id);
-    const parentAlbumId =
-      row.parent_album_id !== null && row.parent_album_id !== undefined
-        ? Number(row.parent_album_id)
-        : null;
+    const rawParentId = normalizeDbParentId(row.parent_album_id);
+    const parentAlbumId = rawParentId !== null && rawParentId !== id ? rawParentId : null;
     const categoryId =
-      row.category_id !== null && row.category_id !== undefined ? Number(row.category_id) : null;
+      row.category_id !== null && row.category_id !== undefined && Number(row.category_id) > 0
+        ? Number(row.category_id)
+        : null;
     const category = categoryId ? catById.get(categoryId) || null : null;
     const items = mediaByAlbum.get(id) || [];
     const coverImageId =
@@ -960,11 +996,11 @@ export function registerPortfolioRoutes(app: Express, db: DbClient): void {
           title: String(albumRow.title),
           titleBn: String(albumRow.title_bn || ''),
           slug: String(albumRow.slug),
-          parentAlbumId:
-            albumRow.parent_album_id !== null && albumRow.parent_album_id !== undefined
-              ? Number(albumRow.parent_album_id)
+          parentAlbumId: normalizeDbParentId(albumRow.parent_album_id),
+          categoryId:
+            albumRow.category_id && Number(albumRow.category_id) > 0
+              ? Number(albumRow.category_id)
               : null,
-          categoryId: albumRow.category_id ? Number(albumRow.category_id) : null,
           coverImageId: albumRow.cover_image_id ? Number(albumRow.cover_image_id) : null,
           eventDate: String(albumRow.event_date || ''),
           location: String(albumRow.location || ''),
@@ -992,11 +1028,17 @@ export function registerPortfolioRoutes(app: Express, db: DbClient): void {
         categoryRaw !== null && categoryRaw !== undefined && categoryRaw !== ''
           ? Number(categoryRaw)
           : null;
-      const parentRaw = req.body?.parentAlbumId ?? req.body?.parent_album_id;
-      const parentAlbumId =
-        parentRaw !== null && parentRaw !== undefined && parentRaw !== ''
-          ? Number(parentRaw)
-          : null;
+      const parentRaw =
+        req.body?.parentAlbumId !== undefined ? req.body.parentAlbumId : req.body?.parent_album_id;
+      const parsedParent = parseOptionalParentId(parentRaw);
+      if (parsedParent.isInvalid) {
+        res.status(400).json({
+          error: 'Please select a valid parent story or leave it empty for a top-level story.',
+          field: 'parentAlbumId',
+        });
+        return;
+      }
+      const parentAlbumId = parsedParent.value;
 
       let eventDate = sanitizeString(req.body?.eventDate ?? req.body?.event_date, 80);
       let location = sanitizeString(req.body?.location, 180);
@@ -1011,26 +1053,28 @@ export function registerPortfolioRoutes(app: Express, db: DbClient): void {
         req.body?.isPublished === false || req.body?.is_published === 0 ? 0 : 1;
 
       if (!title || title.length < 2) {
-        res.status(400).json({ error: 'Album title is required.' });
+        res.status(400).json({ error: 'Album title is required.', field: 'title' });
         return;
       }
 
       let parentRow: Record<string, unknown> | null = null;
       if (parentAlbumId !== null) {
-        if (!Number.isInteger(parentAlbumId) || parentAlbumId <= 0) {
-          res.status(400).json({ error: 'Invalid parent story ID.' });
-          return;
-        }
         parentRow = await db.queryOne<Record<string, unknown>>(
           'SELECT id, slug, parent_album_id, category_id, event_date, location FROM albums WHERE id = ? LIMIT 1',
           [parentAlbumId]
         );
         if (!parentRow) {
-          res.status(404).json({ error: 'Parent story not found.' });
+          res.status(400).json({
+            error: 'Selected parent story was not found.',
+            field: 'parentAlbumId',
+          });
           return;
         }
-        if (parentRow.parent_album_id !== null && parentRow.parent_album_id !== undefined) {
-          res.status(400).json({ error: 'Sub-albums can only be created under a top-level story.' });
+        if (normalizeDbParentId(parentRow.parent_album_id) !== null) {
+          res.status(400).json({
+            error: 'Sub-albums can only be created under a top-level story.',
+            field: 'parentAlbumId',
+          });
           return;
         }
         // Inherit parent category/date/location defaults if omitted
@@ -1165,51 +1209,75 @@ export function registerPortfolioRoutes(app: Express, db: DbClient): void {
           }
         }
 
-        const existingParentId: number | null =
-          existing.parent_album_id !== null && existing.parent_album_id !== undefined
-            ? Number(existing.parent_album_id)
-            : null;
-        let parentAlbumId: number | null = existingParentId;
+        const existingParentId: number | null = normalizeDbParentId(existing.parent_album_id);
+        let parentAlbumId: number | null =
+          existingParentId !== null && existingParentId !== id ? existingParentId : null;
 
-        if (req.body?.parentAlbumId !== undefined || req.body?.parent_album_id !== undefined) {
-          const rawParent =
-            req.body?.parentAlbumId !== undefined
-              ? req.body.parentAlbumId
-              : req.body?.parent_album_id;
-          if (rawParent === null || rawParent === undefined || rawParent === '') {
+        const hasParentField =
+          Object.prototype.hasOwnProperty.call(req.body ?? {}, 'parentAlbumId') ||
+          Object.prototype.hasOwnProperty.call(req.body ?? {}, 'parent_album_id');
+
+        if (hasParentField) {
+          const rawParent = Object.prototype.hasOwnProperty.call(req.body ?? {}, 'parentAlbumId')
+            ? req.body.parentAlbumId
+            : req.body.parent_album_id;
+          const parsedParent = parseOptionalParentId(rawParent);
+
+          if (parsedParent.isEmpty) {
+            // Explicitly clearing parent back to top-level story
             parentAlbumId = null;
+          } else if (parsedParent.isInvalid || parsedParent.value === null) {
+            res.status(400).json({
+              error: 'Please select a valid parent story or choose None for a top-level story.',
+              field: 'parentAlbumId',
+            });
+            return;
+          } else if (parsedParent.value === id) {
+            res.status(400).json({
+              error: 'An album cannot be assigned as its own parent story.',
+              field: 'parentAlbumId',
+            });
+            return;
           } else {
-            const parsedParent = Number(rawParent);
-            if (!Number.isInteger(parsedParent) || parsedParent <= 0 || parsedParent === id) {
-              res.status(400).json({ error: 'Invalid parent story selection.' });
-              return;
-            }
+            const candidateParentId = parsedParent.value;
+            const parentChanged = candidateParentId !== existingParentId;
             const parentCheck = await db.queryOne<{ id: number; parent_album_id: number | null }>(
               'SELECT id, parent_album_id FROM albums WHERE id = ? LIMIT 1',
-              [parsedParent]
+              [candidateParentId]
             );
-            if (
-              !parentCheck ||
-              (parentCheck.parent_album_id !== null && parentCheck.parent_album_id !== undefined)
-            ) {
-              res.status(400).json({ error: 'Parent must be an existing top-level story.' });
-              return;
-            }
-            // Ensure this album does not itself have child sub-albums if becoming a child
-            if (parsedParent !== existingParentId) {
-              const hasChildren = await db.queryOne<{ id: number }>(
-                'SELECT id FROM albums WHERE parent_album_id = ? LIMIT 1',
-                [id]
-              );
-              if (hasChildren) {
+            const parentIsValidTopLevel =
+              Boolean(parentCheck) && normalizeDbParentId(parentCheck?.parent_album_id) === null;
+
+            if (!parentIsValidTopLevel) {
+              if (parentChanged) {
                 res.status(400).json({
-                  error:
-                    'This story contains sub-albums and cannot be nested inside another story.',
+                  error: !parentCheck
+                    ? 'Selected parent story no longer exists. Choose another top-level story or None.'
+                    : 'Parent must be an existing top-level story (nested sub-albums cannot be parents).',
+                  field: 'parentAlbumId',
                 });
                 return;
               }
+              // Unrelated edit (e.g., renaming title) on a row whose legacy DB parent_album_id was stale:
+              // do not block the unrelated edit; preserve existing or clear self-reference safely.
+              parentAlbumId = parentCheck ? candidateParentId : null;
+            } else {
+              if (parentChanged) {
+                const hasChildren = await db.queryOne<{ id: number }>(
+                  'SELECT id FROM albums WHERE parent_album_id = ? LIMIT 1',
+                  [id]
+                );
+                if (hasChildren) {
+                  res.status(400).json({
+                    error:
+                      'This story contains sub-albums and cannot be nested inside another story.',
+                    field: 'parentAlbumId',
+                  });
+                  return;
+                }
+              }
+              parentAlbumId = candidateParentId;
             }
-            parentAlbumId = parsedParent;
           }
         }
 
@@ -1623,6 +1691,13 @@ export function registerPortfolioRoutes(app: Express, db: DbClient): void {
         });
       } catch (err) {
         console.error('POST /api/admin/albums/:id/upload error:', err);
+        if (err instanceof MediaBlobPersistenceError) {
+          res.status(500).json({
+            error: err.message,
+            filePath: `/uploads/${err.fileKey}`,
+          });
+          return;
+        }
         const msg = err instanceof Error ? err.message : 'Failed to process uploaded media.';
         const isClientErr =
           msg.includes('Unsupported') ||

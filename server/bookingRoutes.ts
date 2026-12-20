@@ -5,10 +5,12 @@ import type { DbClient } from './db.ts';
 import {
   isAllowedImageFilename,
   isAllowedImageMime,
+  MediaBlobPersistenceError,
   processPackageCoverImage,
   safeDeleteUploadUrl,
 } from './mediaProcessor.ts';
 import { createStudioNotification } from './notifications.ts';
+import { validateAndNormalizeBdPhone } from './phoneValidation.ts';
 import { bookingRateLimiter, uploadRateLimiter } from './security.ts';
 import {
   BILINGUAL_CONTRACT_TERMS,
@@ -187,6 +189,7 @@ function formatPackageRow(row: Record<string, unknown>) {
     isFeatured: Boolean(row.is_featured),
     isPopular: Boolean(row.is_featured),
     isActive: row.is_active === undefined ? true : Boolean(row.is_active),
+    coverImageUrl: String(row.cover_image_url || ''),
     sortOrder: Number(row.sort_order || 0),
   };
 }
@@ -591,21 +594,23 @@ export function registerBookingRoutes(app: Express, db: DbClient): void {
       const budgetBdtRaw = Number(body.budgetBdt ?? body.budget_bdt);
       const budgetBdt = Number.isFinite(budgetBdtRaw) && budgetBdtRaw > 0 ? Math.round(budgetBdtRaw) : null;
       const clientName = sanitizeString(body.clientName, 160);
-      const phone = sanitizeString(body.phone, 40);
+      const rawPhone = sanitizeString(body.phone, 40);
       const email = sanitizeString(body.email, 190);
       const venue = sanitizeString(body.venue, 240);
       const notes = sanitizeString(body.notes, 2000);
 
       if (!clientName || clientName.length < 2) {
-        res.status(400).json({ error: 'Please provide your full name.' });
+        res.status(400).json({ error: 'Please provide your full name.', field: 'clientName' });
         return;
       }
-      if (!phone || phone.length < 6) {
-        res.status(400).json({ error: 'Please provide a valid phone number.' });
+      const phoneCheck = validateAndNormalizeBdPhone(rawPhone);
+      if (!phoneCheck.valid) {
+        res.status(400).json({ error: phoneCheck.error, field: 'phone' });
         return;
       }
+      const phone = phoneCheck.normalized;
       if (email && !isValidEmail(email)) {
-        res.status(400).json({ error: 'Please enter a valid email address.' });
+        res.status(400).json({ error: 'Please enter a valid email address.', field: 'email' });
         return;
       }
       if (shootTypes.length === 0) {
@@ -710,6 +715,7 @@ export function registerBookingRoutes(app: Express, db: DbClient): void {
 
   app.get('/api/admin/packages', requireAuth, async (_req, res) => {
     try {
+      res.setHeader('Cache-Control', 'no-store');
       const [rows, categoryCovers] = await Promise.all([
         db.query<Record<string, unknown>>(
           'SELECT * FROM packages ORDER BY sort_order ASC, id ASC'
@@ -782,12 +788,70 @@ export function registerBookingRoutes(app: Express, db: DbClient): void {
         });
       } catch (err) {
         console.error('POST /api/admin/packages/category-cover/:key error:', err);
+        if (err instanceof MediaBlobPersistenceError) {
+          res.status(500).json({
+            error: err.message,
+            filePath: `/uploads/${err.fileKey}`,
+          });
+          return;
+        }
         const message =
           err instanceof Error &&
           (err.message.includes('Unsupported') || err.message.includes('Could not decode'))
             ? err.message
             : 'Failed to upload category cover photo.';
         res.status(err instanceof Error && message !== 'Failed to upload category cover photo.' ? 400 : 500).json({
+          error: message,
+        });
+      }
+    }
+  );
+
+  // Admin Individual Package Cover Image Upload (persisted to disk + media_blobs)
+  app.post(
+    '/api/admin/packages/upload-cover',
+    uploadRateLimiter,
+    requireAuth,
+    requireRole('super_admin', 'editor'),
+    (req: Request, res: Response, next: NextFunction) => {
+      packageCoverUpload.single('file')(req, res, (err: unknown) => {
+        if (err) {
+          const message = err instanceof Error ? err.message : 'Invalid file upload.';
+          res.status(400).json({ error: message });
+          return;
+        }
+        next();
+      });
+    },
+    async (req: Request, res: Response) => {
+      try {
+        const file = req.file;
+        if (!file || !file.buffer || file.buffer.length === 0) {
+          res.status(400).json({ error: 'Please select an image file to upload.' });
+          return;
+        }
+        const url = await processPackageCoverImage(
+          file.buffer,
+          file.mimetype,
+          'item',
+          file.originalname
+        );
+        res.status(201).json({ ok: true, url });
+      } catch (err) {
+        console.error('POST /api/admin/packages/upload-cover error:', err);
+        if (err instanceof MediaBlobPersistenceError) {
+          res.status(500).json({
+            error: err.message,
+            filePath: `/uploads/${err.fileKey}`,
+          });
+          return;
+        }
+        const message =
+          err instanceof Error &&
+          (err.message.includes('Unsupported') || err.message.includes('Could not decode'))
+            ? err.message
+            : 'Failed to upload package cover photo.';
+        res.status(err instanceof Error && message !== 'Failed to upload package cover photo.' ? 400 : 500).json({
           error: message,
         });
       }
@@ -861,6 +925,14 @@ export function registerBookingRoutes(app: Express, db: DbClient): void {
       const isFeatured = body.isPopular || body.isFeatured ? 1 : 0;
       const isActive = body.isActive === false ? 0 : 1;
       const sortOrder = Number(body.sortOrder) || 0;
+      const rawCoverUrl = sanitizeString(body.coverImageUrl ?? body.cover_image_url, 400);
+      const coverImageUrl =
+        !rawCoverUrl ||
+        rawCoverUrl.startsWith('/uploads/') ||
+        rawCoverUrl.startsWith('/src/assets/') ||
+        /^https?:\/\//i.test(rawCoverUrl)
+          ? rawCoverUrl
+          : '';
 
       if (!title || title.length < 2) {
         res.status(400).json({ error: 'Package title is required.' });
@@ -876,8 +948,8 @@ export function registerBookingRoutes(app: Express, db: DbClient): void {
 
       const ins = await db.execute(
         `INSERT INTO packages
-          (slug, category, sub_category, title, title_bn, subtitle, tier, price_display, price_numeric, currency, team_summary, duration, coverage_hours, highlights_json, deliverables_json, is_featured, is_active, sort_order)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'BDT', ?, ?, ?, ?, ?, ?, ?, ?)`,
+          (slug, category, sub_category, title, title_bn, subtitle, tier, price_display, price_numeric, currency, team_summary, duration, coverage_hours, highlights_json, deliverables_json, is_featured, is_active, cover_image_url, sort_order)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'BDT', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           slug,
           category,
@@ -895,6 +967,7 @@ export function registerBookingRoutes(app: Express, db: DbClient): void {
           JSON.stringify(deliverables),
           isFeatured,
           isActive,
+          coverImageUrl,
           sortOrder,
         ]
       );
@@ -930,15 +1003,17 @@ export function registerBookingRoutes(app: Express, db: DbClient): void {
       const title =
         body.title !== undefined ? sanitizeString(body.title, 200) || String(existing.title) : String(existing.title);
       const titleBn =
-        body.titleBn !== undefined ? sanitizeString(body.titleBn, 220) : String(existing.title_bn || '');
+        body.titleBn !== undefined || body.title_bn !== undefined
+          ? sanitizeString(body.titleBn ?? body.title_bn, 220)
+          : String(existing.title_bn || '');
       const subtitle =
         body.subtitle !== undefined ? sanitizeString(body.subtitle, 220) : String(existing.subtitle || '');
       const category = ['wedding', 'outdoor', 'custom'].includes(String(body.category))
         ? String(body.category)
         : String(existing.category);
       const subCategory =
-        body.subCategory !== undefined
-          ? sanitizeString(body.subCategory, 120) || String(existing.sub_category)
+        body.subCategory !== undefined || body.sub_category !== undefined
+          ? sanitizeString(body.subCategory ?? body.sub_category, 120) || String(existing.sub_category)
           : String(existing.sub_category);
       const tier =
         body.tier !== undefined ? sanitizeString(body.tier, 40) || String(existing.tier) : String(existing.tier || 'Custom');
@@ -946,19 +1021,20 @@ export function registerBookingRoutes(app: Express, db: DbClient): void {
         body.priceBdt !== undefined || body.priceNumeric !== undefined
           ? Math.max(0, Math.round(Number(body.priceBdt ?? body.priceNumeric)))
           : Number(existing.price_numeric || 0);
+      const rawPriceDisplay = body.priceDisplay ?? body.price_display;
       const priceDisplay =
-        body.priceDisplay !== undefined && sanitizeString(body.priceDisplay, 80)
-          ? sanitizeString(body.priceDisplay, 80)
+        rawPriceDisplay !== undefined && sanitizeString(rawPriceDisplay, 80)
+          ? sanitizeString(rawPriceDisplay, 80)
           : body.priceBdt !== undefined || body.priceNumeric !== undefined
           ? formatBdtDisplay(priceNumeric)
           : String(existing.price_display);
       const teamSummary =
-        body.teamSummary !== undefined
-          ? sanitizeString(body.teamSummary, 200)
+        body.teamSummary !== undefined || body.team_summary !== undefined
+          ? sanitizeString(body.teamSummary ?? body.team_summary, 200)
           : String(existing.team_summary || '');
       const coverageHours =
-        body.coverageHours !== undefined || body.duration !== undefined
-          ? sanitizeString(body.coverageHours ?? body.duration, 140)
+        body.coverageHours !== undefined || body.coverage_hours !== undefined || body.duration !== undefined
+          ? sanitizeString(body.coverageHours ?? body.coverage_hours ?? body.duration, 140)
           : String(existing.coverage_hours || existing.duration || '');
       const highlights =
         Array.isArray(body.highlights) || Array.isArray(body.features)
@@ -978,11 +1054,25 @@ export function registerBookingRoutes(app: Express, db: DbClient): void {
       const sortOrder =
         body.sortOrder !== undefined ? Number(body.sortOrder) || 0 : Number(existing.sort_order || 0);
 
+      const previousCover = String(existing.cover_image_url || '');
+      let coverImageUrl = previousCover;
+      if (body.coverImageUrl !== undefined || body.cover_image_url !== undefined) {
+        const candidate = sanitizeString(body.coverImageUrl ?? body.cover_image_url, 400);
+        if (
+          !candidate ||
+          candidate.startsWith('/uploads/') ||
+          candidate.startsWith('/src/assets/') ||
+          /^https?:\/\//i.test(candidate)
+        ) {
+          coverImageUrl = candidate;
+        }
+      }
+
       await db.execute(
         `UPDATE packages
          SET category = ?, sub_category = ?, title = ?, title_bn = ?, subtitle = ?, tier = ?,
              price_display = ?, price_numeric = ?, team_summary = ?, duration = ?, coverage_hours = ?,
-             highlights_json = ?, deliverables_json = ?, is_featured = ?, is_active = ?, sort_order = ?
+             highlights_json = ?, deliverables_json = ?, is_featured = ?, is_active = ?, cover_image_url = ?, sort_order = ?
          WHERE id = ?`,
         [
           category,
@@ -1000,10 +1090,15 @@ export function registerBookingRoutes(app: Express, db: DbClient): void {
           JSON.stringify(deliverables),
           isFeatured,
           isActive,
+          coverImageUrl,
           sortOrder,
           id,
         ]
       );
+
+      if (previousCover && previousCover !== coverImageUrl && previousCover.startsWith('/uploads/')) {
+        safeDeleteUploadUrl(previousCover);
+      }
 
       const updated = await db.queryOne<Record<string, unknown>>(
         'SELECT * FROM packages WHERE id = ? LIMIT 1',
@@ -1023,7 +1118,14 @@ export function registerBookingRoutes(app: Express, db: DbClient): void {
         res.status(400).json({ error: 'Invalid package ID.' });
         return;
       }
+      const existing = await db.queryOne<{ cover_image_url: string | null }>(
+        'SELECT cover_image_url FROM packages WHERE id = ? LIMIT 1',
+        [id]
+      );
       await db.execute('DELETE FROM packages WHERE id = ?', [id]);
+      if (existing?.cover_image_url && String(existing.cover_image_url).startsWith('/uploads/')) {
+        safeDeleteUploadUrl(String(existing.cover_image_url));
+      }
       res.json({ ok: true, id });
     } catch (err) {
       console.error('DELETE /api/admin/packages/:id error:', err);
@@ -1313,10 +1415,6 @@ export function registerBookingRoutes(app: Express, db: DbClient): void {
           rawReassign !== undefined && rawReassign !== null && rawReassign !== ''
             ? Number(rawReassign)
             : null;
-        const forceDelete =
-          req.query.force === 'true' ||
-          req.query.force === '1' ||
-          req.body?.forceDelete === true;
 
         let reassignedCount = 0;
         if (packageCount > 0) {
@@ -1338,9 +1436,11 @@ export function registerBookingRoutes(app: Express, db: DbClient): void {
               [String(targetTab.name), category, tabName]
             );
             reassignedCount = Number(moveRes.affectedRows || 0);
-          } else if (!forceDelete) {
+          } else {
             res.status(409).json({
-              error: `This tab still has ${packageCount} package(s) assigned. Move them to another tab or confirm deletion.`,
+              error: `Cannot delete "${tabName}" while ${packageCount} package${
+                packageCount === 1 ? ' is' : 's are'
+              } assigned to it. Move those packages to another tab or delete them first.`,
               packageCount,
               requiresAction: true,
             });
@@ -1360,6 +1460,7 @@ export function registerBookingRoutes(app: Express, db: DbClient): void {
   // Admin Add-Ons CRUD
   app.get('/api/admin/package-addons', requireAuth, async (_req, res) => {
     try {
+      res.setHeader('Cache-Control', 'no-store');
       const rows = await db.query<Record<string, unknown>>(
         'SELECT * FROM package_addons ORDER BY sort_order ASC, id ASC'
       );

@@ -27,6 +27,7 @@ import type {
   StoreProduct,
   StoreProductType,
 } from '../types/cms';
+import { validateAndNormalizeBdPhone } from '../utils/phoneValidation';
 
 const PRODUCT_TYPE_FILTERS: Array<{ key: 'all' | StoreProductType; label: string }> = [
   { key: 'all', label: 'All Editions' },
@@ -438,6 +439,7 @@ export function CheckoutPage() {
 
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
+  const [phoneError, setPhoneError] = useState('');
 
   useEffect(() => {
     let cancelled = false;
@@ -507,9 +509,17 @@ export function CheckoutPage() {
   async function handlePlaceOrder(e: FormEvent) {
     e.preventDefault();
     setSubmitError('');
+    setPhoneError('');
 
     if (items.length === 0) {
       setSubmitError('Your cart is empty.');
+      return;
+    }
+    const phoneCheck = validateAndNormalizeBdPhone(customerPhone);
+    if (!phoneCheck.valid) {
+      const msg = phoneCheck.error || 'Please enter a valid Bangladeshi mobile number.';
+      setPhoneError(msg);
+      setSubmitError(msg);
       return;
     }
     if (!selectedGateway) {
@@ -524,7 +534,7 @@ export function CheckoutPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           customerName,
-          customerPhone,
+          customerPhone: phoneCheck.normalized,
           customerEmail,
           shippingAddress: hasPhysicalItems ? shippingAddress : '',
           currency,
@@ -539,7 +549,11 @@ export function CheckoutPage() {
       });
       const data = await res.json();
       if (!res.ok) {
-        setSubmitError(data.error || 'Could not place your order. Please check your details.');
+        const msg = data.error || 'Could not place your order. Please check your details.';
+        if (data.field === 'customerPhone') {
+          setPhoneError(msg);
+        }
+        setSubmitError(msg);
         return;
       }
 
@@ -668,10 +682,37 @@ export function CheckoutPage() {
                   type="tel"
                   required
                   value={customerPhone}
-                  onChange={(e) => setCustomerPhone(e.target.value)}
-                  placeholder="+880 17XX-XXXXXX"
-                  className="w-full border border-[#E3E3DD] px-4 py-3 text-sm focus:outline-none focus:border-[#A97A1D]"
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setCustomerPhone(next);
+                    if (phoneError) {
+                      const check = validateAndNormalizeBdPhone(next);
+                      if (check.valid || !next.trim()) setPhoneError('');
+                    }
+                  }}
+                  onBlur={() => {
+                    if (customerPhone.trim()) {
+                      const check = validateAndNormalizeBdPhone(customerPhone);
+                      setPhoneError(check.valid ? '' : check.error || '');
+                    }
+                  }}
+                  placeholder="017XX-XXXXXX or +880 17XX-XXXXXX"
+                  aria-invalid={Boolean(phoneError)}
+                  className={`w-full border px-4 py-3 text-sm focus:outline-none ${
+                    phoneError
+                      ? 'border-red-500 focus:border-red-600'
+                      : 'border-[#E3E3DD] focus:border-[#A97A1D]'
+                  }`}
                 />
+                {phoneError ? (
+                  <p role="alert" className="text-xs text-red-700 mt-1">
+                    {phoneError}
+                  </p>
+                ) : (
+                  <p className="text-[11px] text-[#5F5F5A] mt-1">
+                    Bangladeshi mobile: 01XXXXXXXXX or +8801XXXXXXXXX
+                  </p>
+                )}
               </div>
 
               <div>

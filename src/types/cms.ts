@@ -226,6 +226,7 @@ export interface CmsPackage {
   isFeatured: boolean;
   isPopular: boolean;
   isActive: boolean;
+  coverImageUrl?: string;
   sortOrder: number;
 }
 

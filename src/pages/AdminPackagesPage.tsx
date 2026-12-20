@@ -40,6 +40,7 @@ interface PackageFormState {
   deliverables: string[];
   isPopular: boolean;
   isActive: boolean;
+  coverImageUrl: string;
   sortOrder: string;
 }
 
@@ -67,6 +68,7 @@ const DEFAULT_PKG_FORM: PackageFormState = {
   deliverables: [''],
   isPopular: false,
   isActive: true,
+  coverImageUrl: '',
   sortOrder: '0',
 };
 
@@ -120,6 +122,7 @@ export function AdminPackagesPage() {
   const [editingPkg, setEditingPkg] = useState<CmsPackage | null>(null);
   const [pkgForm, setPkgForm] = useState<PackageFormState>(DEFAULT_PKG_FORM);
   const [savingPkg, setSavingPkg] = useState(false);
+  const [uploadingPkgCover, setUploadingPkgCover] = useState(false);
 
   // Addon modal
   const [addonModalOpen, setAddonModalOpen] = useState(false);
@@ -313,7 +316,7 @@ export function AdminPackagesPage() {
 
   const handleConfirmDeleteTab = async (
     tabItem: CmsPackageTab,
-    options?: { reassignToTabId?: number; forceDelete?: boolean }
+    options?: { reassignToTabId?: number }
   ) => {
     setDeletingTab(true);
     setError('');
@@ -321,7 +324,6 @@ export function AdminPackagesPage() {
     try {
       const params = new URLSearchParams();
       if (options?.reassignToTabId) params.set('reassignTo', String(options.reassignToTabId));
-      if (options?.forceDelete) params.set('force', 'true');
       const qs = params.toString() ? `?${params.toString()}` : '';
       const res = await authFetch(`/api/admin/package-tabs/${tabItem.id}${qs}`, {
         method: 'DELETE',
@@ -443,9 +445,35 @@ export function AdminPackagesPage() {
       deliverables: pkg.deliverables.length > 0 ? [...pkg.deliverables] : [''],
       isPopular: pkg.isPopular || pkg.isFeatured,
       isActive: pkg.isActive,
+      coverImageUrl: pkg.coverImageUrl || '',
       sortOrder: String(pkg.sortOrder || 0),
     });
     setPkgModalOpen(true);
+  };
+
+  const handleUploadPackageCover = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setUploadingPkgCover(true);
+    setError('');
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const res = await authFetch('/api/admin/packages/upload-cover', {
+        method: 'POST',
+        body: fd,
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || 'Failed to upload package cover image.');
+      if (data.url) {
+        setPkgForm((p) => ({ ...p, coverImageUrl: String(data.url) }));
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to upload package cover image.');
+    } finally {
+      setUploadingPkgCover(false);
+    }
   };
 
   const handleSavePkg = async (e: React.FormEvent) => {
@@ -469,6 +497,7 @@ export function AdminPackagesPage() {
         deliverables: pkgForm.deliverables.map((s) => s.trim()).filter(Boolean),
         isPopular: pkgForm.isPopular,
         isActive: pkgForm.isActive,
+        coverImageUrl: pkgForm.coverImageUrl.trim(),
         sortOrder: Number(pkgForm.sortOrder) || 0,
       };
 
@@ -1030,6 +1059,16 @@ export function AdminPackagesPage() {
                 }`}
               >
                 <div className="space-y-3">
+                  {pkg.coverImageUrl && (
+                    <div className="aspect-[16/9] bg-[#F6F6F3] border border-[#E3E3DD] overflow-hidden">
+                      <ResilientImage
+                        src={pkg.coverImageUrl}
+                        alt={pkg.title}
+                        className="w-full h-full object-cover"
+                        loading="lazy"
+                      />
+                    </div>
+                  )}
                   <div className="flex items-start justify-between gap-3">
                     <div>
                       <p className="text-[11px] uppercase tracking-[0.16em] text-[#A97A1D] font-semibold">
@@ -1392,7 +1431,27 @@ export function AdminPackagesPage() {
                     min={0}
                     required
                     value={pkgForm.priceBdt}
-                    onChange={(e) => setPkgForm((p) => ({ ...p, priceBdt: e.target.value }))}
+                    onChange={(e) => {
+                      const nextRaw = e.target.value;
+                      setPkgForm((p) => {
+                        const prevAuto = formatBdt(Number(p.priceBdt) || 0);
+                        const prevDisplayTrim = p.priceDisplay.trim();
+                        const shouldAutoSync =
+                          !prevDisplayTrim ||
+                          prevDisplayTrim === prevAuto ||
+                          prevDisplayTrim.replace(/[^0-9]/g, '') ===
+                            String(Math.max(0, Math.round(Number(p.priceBdt) || 0)));
+                        return {
+                          ...p,
+                          priceBdt: nextRaw,
+                          priceDisplay: shouldAutoSync
+                            ? nextRaw
+                              ? formatBdt(Number(nextRaw) || 0)
+                              : ''
+                            : p.priceDisplay,
+                        };
+                      });
+                    }}
                     className="w-full border border-[#E3E3DD] px-3 py-2 text-sm tabular-nums"
                   />
                 </div>
@@ -1419,6 +1478,55 @@ export function AdminPackagesPage() {
                     className="w-full border border-[#E3E3DD] px-3 py-2 text-sm tabular-nums"
                   />
                 </div>
+              </div>
+
+              {/* Optional Package Cover Photo */}
+              <div className="bg-[#F6F6F3] border border-[#E3E3DD] p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-[11px] uppercase tracking-[0.14em] text-[#5F5F5A]">
+                      Package Cover Image (Optional)
+                    </p>
+                    <p className="text-[11px] text-[#5F5F5A] mt-0.5">
+                      Uploaded image is saved to persistent DB storage and appears on the package card.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#101010] text-white text-[11px] uppercase tracking-[0.14em] hover:bg-[#A97A1D] cursor-pointer">
+                      <Upload className="w-3.5 h-3.5" />
+                      {uploadingPkgCover
+                        ? 'Uploading...'
+                        : pkgForm.coverImageUrl
+                        ? 'Change Photo'
+                        : 'Upload Photo'}
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp,image/avif"
+                        disabled={uploadingPkgCover}
+                        onChange={handleUploadPackageCover}
+                        className="hidden"
+                      />
+                    </label>
+                    {pkgForm.coverImageUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setPkgForm((p) => ({ ...p, coverImageUrl: '' }))}
+                        className="px-2.5 py-1.5 border border-[#E3E3DD] bg-white text-[11px] text-red-700 hover:border-red-300 cursor-pointer"
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {pkgForm.coverImageUrl && (
+                  <div className="aspect-[16/9] max-h-40 overflow-hidden border border-[#E3E3DD] bg-white">
+                    <ResilientImage
+                      src={pkgForm.coverImageUrl}
+                      alt="Package cover preview"
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                )}
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -1729,23 +1837,14 @@ export function AdminPackagesPage() {
                     </button>
                   </div>
                 ) : (
-                  <p className="text-xs text-[#5F5F5A] bg-[#F6F6F3] border border-[#E3E3DD] p-3">
-                    There are no other tabs in this category to move packages into. You can add a new
-                    tab first, or delete this tab anyway.
+                  <p className="text-xs text-red-800 bg-red-50 border border-red-200 p-3">
+                    Cannot delete this tab while packages are still assigned to it and no other tab
+                    exists in this category. Add another tab first or delete/move its packages
+                    before deleting this tab.
                   </p>
                 )}
 
-                <div className="flex items-center justify-between gap-3 pt-2 border-t border-[#E3E3DD]">
-                  <button
-                    type="button"
-                    disabled={deletingTab}
-                    onClick={() =>
-                      handleConfirmDeleteTab(deleteTabModal, { forceDelete: true })
-                    }
-                    className="px-3.5 py-2 border border-red-300 text-red-700 text-xs font-medium hover:bg-red-50 disabled:opacity-50 cursor-pointer"
-                  >
-                    Delete Tab Anyway
-                  </button>
+                <div className="flex items-center justify-end gap-3 pt-2 border-t border-[#E3E3DD]">
                   <button
                     type="button"
                     disabled={deletingTab}

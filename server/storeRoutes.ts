@@ -18,6 +18,7 @@ import {
 } from './payments/gateways.ts';
 import type { GatewayKey } from './payments/types.ts';
 import { createStudioNotification } from './notifications.ts';
+import { validateAndNormalizeBdPhone } from './phoneValidation.ts';
 import { orderRateLimiter, uploadRateLimiter } from './security.ts';
 
 const ALLOWED_PRODUCT_TYPES = [
@@ -480,7 +481,7 @@ export function registerStoreRoutes(app: Express, db: DbClient): void {
       const body = req.body ?? {};
       const customerName = sanitizeString(body.customerName, 160);
       const customerEmail = sanitizeString(body.customerEmail, 190);
-      const customerPhone = sanitizeString(body.customerPhone, 40);
+      const rawCustomerPhone = sanitizeString(body.customerPhone, 40);
       const shippingAddress = sanitizeString(body.shippingAddress, 600);
       const currency = body.currency === 'USD' ? 'USD' : 'BDT';
       const couponCodeRaw = sanitizeString(body.couponCode, 60);
@@ -488,15 +489,17 @@ export function registerStoreRoutes(app: Express, db: DbClient): void {
       const rawItems = Array.isArray(body.items) ? body.items : [];
 
       if (!customerName || customerName.length < 2) {
-        res.status(400).json({ error: 'Please provide your full name.' });
+        res.status(400).json({ error: 'Please provide your full name.', field: 'customerName' });
         return;
       }
-      if (!customerPhone || customerPhone.length < 6) {
-        res.status(400).json({ error: 'Please provide a valid phone number.' });
+      const phoneCheck = validateAndNormalizeBdPhone(rawCustomerPhone);
+      if (!phoneCheck.valid) {
+        res.status(400).json({ error: phoneCheck.error, field: 'customerPhone' });
         return;
       }
+      const customerPhone = phoneCheck.normalized;
       if (customerEmail && !isValidEmail(customerEmail)) {
-        res.status(400).json({ error: 'Please enter a valid email address.' });
+        res.status(400).json({ error: 'Please enter a valid email address.', field: 'customerEmail' });
         return;
       }
       if (rawItems.length === 0) {

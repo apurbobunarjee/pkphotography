@@ -87,13 +87,15 @@ function PackageDetailsModal({
 
   const officialMeta = OFFICIAL_PACKAGE_MODAL_META[pkg.slug];
   const photoService =
-    officialMeta?.photo ||
-    (pkg.highlights.length > 0 ? pkg.highlights : ['Full event photography coverage']);
+    pkg.highlights.length > 0
+      ? pkg.highlights
+      : officialMeta?.photo || ['Full event photography coverage'];
   const videoService =
     officialMeta?.video || ['Professional cinematography coverage — contact us for details'];
   const deliveryService =
-    officialMeta?.delivery ||
-    (pkg.deliverables.length > 0 ? pkg.deliverables : PACKAGE_DEFAULT_DELIVERY);
+    pkg.deliverables.length > 0
+      ? pkg.deliverables
+      : officialMeta?.delivery || PACKAGE_DEFAULT_DELIVERY;
 
   const cleanedPrice = cleanPkgPrice(pkg.priceDisplay) || pkg.priceDisplay;
   const categoryLabel = categoryKey === 'outdoor' ? 'Outdoor' : 'Wedding Packages';
@@ -128,7 +130,20 @@ function PackageDetailsModal({
           ✕
         </button>
 
+        {pkg.coverImageUrl && (
+          <div className="mb-4 overflow-hidden border border-[#E3E3DD] aspect-[16/9]">
+            <ResilientImage
+              src={pkg.coverImageUrl}
+              alt={`${pkg.title} — PK Photography`}
+              className="w-full h-full object-cover"
+              loading="lazy"
+            />
+          </div>
+        )}
         <h3 className={isBnTitle ? 'is-bn' : ''}>{pkg.title}</h3>
+        {pkg.titleBn && pkg.titleBn.trim() && pkg.titleBn.trim() !== pkg.title.trim() && (
+          <p className="font-bn text-sm text-[#5F5F5A] -mt-2 mb-2">{pkg.titleBn}</p>
+        )}
         <p className="m-price">{pkg.priceDisplay}</p>
 
         <h4>Photo Service</h4>
@@ -183,7 +198,20 @@ function PlanCard({
   const isBnTitle = containsBengali(pkg.title);
   return (
     <div className="plan">
+      {pkg.coverImageUrl && (
+        <div className="mb-4 overflow-hidden aspect-[4/3] bg-[#F6F6F3]">
+          <ResilientImage
+            src={pkg.coverImageUrl}
+            alt={`${pkg.title} — PK Photography`}
+            className="w-full h-full object-cover"
+            loading="lazy"
+          />
+        </div>
+      )}
       <h3 className={isBnTitle ? 'is-bn' : ''}>{pkg.title}</h3>
+      {pkg.titleBn && pkg.titleBn.trim() && pkg.titleBn.trim() !== pkg.title.trim() && (
+        <p className="font-bn text-xs text-[#5F5F5A] -mt-2 mb-2">{pkg.titleBn}</p>
+      )}
       <p className="price">{pkg.priceDisplay}</p>
       <ul>
         {pkg.highlights.map((spec, idx) => (
@@ -203,8 +231,31 @@ function PlanCard({
 
 export function PackagesPage() {
   const { settings } = useSiteSettings();
-  const weddingCover = settings.pkg_cover_wedding?.trim() || MEDIA.outdoorForest;
-  const outdoorCover = settings.pkg_cover_outdoor?.trim() || MEDIA.sreemangalTea;
+  const [liveCovers, setLiveCovers] = useState<{ wedding?: string; outdoor?: string } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/packages', { cache: 'no-store' })
+      .then((res) => res.json())
+      .then((data) => {
+        if (!active || !data?.categoryCovers) return;
+        setLiveCovers({
+          wedding: String(data.categoryCovers.wedding || '').trim(),
+          outdoor: String(data.categoryCovers.outdoor || '').trim(),
+        });
+      })
+      .catch(() => {
+        /* fall back gracefully to settings context */
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const weddingCover =
+    (liveCovers ? liveCovers.wedding : settings.pkg_cover_wedding?.trim()) || MEDIA.outdoorForest;
+  const outdoorCover =
+    (liveCovers ? liveCovers.outdoor : settings.pkg_cover_outdoor?.trim()) || MEDIA.sreemangalTea;
 
   return (
     <div className="pk-page-animate">

@@ -30,6 +30,11 @@ export interface ProcessedAudioVideoResult {
   persistedToDb: boolean;
 }
 
+export interface BackfillBatchError {
+  filePath: string;
+  error: string;
+}
+
 export interface BackfillMediaBlobsReport {
   totalChecked: number;
   imported: number;
@@ -38,6 +43,49 @@ export interface BackfillMediaBlobsReport {
   failed: number;
   missingSamples: string[];
   errorSamples: string[];
+  errors?: BackfillBatchError[];
+}
+
+export interface BackfillMediaBlobsBatchReport extends BackfillMediaBlobsReport {
+  cursor: number;
+  limit: number;
+  totalCandidates: number;
+  processedInBatch: number;
+  processedSoFar: number;
+  nextCursor: number | null;
+  done: boolean;
+  errors: BackfillBatchError[];
+}
+
+export interface MediaHealthReport {
+  mediaBlobsCount: number;
+  expectedReferencedCount: number;
+  storedReferencedCount: number;
+  missingInDbCount: number;
+  recoverableOnDiskCount: number;
+  missingOnDiskCount: number;
+  diskUploadCount: number;
+  missingSamples: string[];
+  lastBackfillAt: string | null;
+  lastBackfillSummary: {
+    totalCandidates: number;
+    imported: number;
+    skipped: number;
+    missing: number;
+    failed: number;
+  } | null;
+}
+
+export class MediaBlobPersistenceError extends Error {
+  fileKey: string;
+  causeMessage: string;
+
+  constructor(fileKey: string, causeMessage: string) {
+    super(`Failed to persist /uploads/${fileKey} to media_blobs: ${causeMessage}`);
+    this.name = 'MediaBlobPersistenceError';
+    this.fileKey = fileKey;
+    this.causeMessage = causeMessage;
+  }
 }
 
 export const UPLOADS_ROOT = path.resolve(process.cwd(), 'uploads');
@@ -262,11 +310,12 @@ export async function saveMediaBlob(
       );
     }
   } catch (err) {
+    const causeMessage = err instanceof Error ? err.message : String(err);
     console.error(
       `[MediaProcessor] Failed to persist media_blob (${fileKey}, ${sizeBytes} bytes, mode=${mediaBlobDb.mode}):`,
       err
     );
-    throw err;
+    throw new MediaBlobPersistenceError(fileKey, causeMessage);
   }
 }
 
@@ -344,57 +393,61 @@ function collectLocalUploadKeys(): Set<string> {
   return keys;
 }
 
-/**
- * Idempotent backfill: imports ALL existing `/uploads/...` files referenced in the database
- * (across media_items, hero_slides, watermark_settings, blog_posts, store_products, site_settings,
- * team_members, stories) PLUS any local files under `uploads/` into `media_blobs`.
- * Safe to run repeatedly; returns detailed imported/skipped/missing/failed counts.
- */
-export async function backfillReferencedUploadsToMediaBlobs(
-  dbClient?: DbClient
-): Promise<BackfillMediaBlobsReport> {
-  const db = dbClient || mediaBlobDb;
-  if (!db) {
-    throw new Error('Database client is not attached for media_blobs backfill.');
-  }
-  if (!mediaBlobDb) {
-    mediaBlobDb = db;
-  }
+export const DEFAULT_BACKFILL_BATCH_LIMIT = 40;
+export const MAX_BACKFILL_BATCH_LIMIT = 50;
 
-  const candidateKeys = new Set<string>();
+/**
+ * Collects all unique `/uploads/...` file keys referenced across database tables,
+ * returned in deterministic sorted order.
+ */
+export async function collectReferencedUploadKeys(db: DbClient): Promise<string[]> {
+  const referencedKeys = new Set<string>();
   const addUploadRef = (raw: unknown) => {
     if (typeof raw !== 'string') return;
-    const trimmed = raw.trim();
+    const trimmed = raw.trim().split('?')[0];
     if (!trimmed) return;
     if (trimmed.startsWith('/uploads/')) {
       const key = normalizeUploadFileKey(trimmed);
-      if (key) candidateKeys.add(key);
+      if (key) referencedKeys.add(key);
     }
   };
 
-  // 1. Gather all `/uploads/...` references from all database tables
-  const [mediaRows, slideRows, wmRows, postRows, productRows, settingRows, teamRows, storyRows] =
-    await Promise.all([
-      db.query<{
-        thumb_url: string;
-        medium_url: string;
-        large_url: string;
-        video_embed_url: string | null;
-      }>('SELECT thumb_url, medium_url, large_url, video_embed_url FROM media_items'),
-      db.query<{ image_url: string }>('SELECT image_url FROM hero_slides'),
-      db.query<{ logo_url: string }>('SELECT logo_url FROM watermark_settings'),
-      db.query<{ cover_image_url: string; og_image_url: string; content_html: string }>(
-        'SELECT cover_image_url, og_image_url, content_html FROM blog_posts'
-      ),
-      db.query<{ image_url: string }>('SELECT image_url FROM store_products'),
-      db.query<{ setting_value: string }>('SELECT setting_value FROM site_settings'),
-      db.query<{ photo_url: string | null }>(
-        'SELECT photo_url FROM team_members WHERE photo_url IS NOT NULL'
-      ),
-      db.query<{ cover_image: string; gallery_json: string }>(
-        'SELECT cover_image, gallery_json FROM stories'
-      ),
-    ]);
+  const [
+    mediaRows,
+    slideRows,
+    wmRows,
+    postRows,
+    productRows,
+    settingRows,
+    teamRows,
+    storyRows,
+    packageCoverRows,
+  ] = await Promise.all([
+    db.query<{
+      thumb_url: string;
+      medium_url: string;
+      large_url: string;
+      video_embed_url: string | null;
+    }>('SELECT thumb_url, medium_url, large_url, video_embed_url FROM media_items'),
+    db.query<{ image_url: string }>('SELECT image_url FROM hero_slides'),
+    db.query<{ logo_url: string }>('SELECT logo_url FROM watermark_settings'),
+    db.query<{ cover_image_url: string; og_image_url: string; content_html: string }>(
+      'SELECT cover_image_url, og_image_url, content_html FROM blog_posts'
+    ),
+    db.query<{ image_url: string }>('SELECT image_url FROM store_products'),
+    db.query<{ setting_value: string }>('SELECT setting_value FROM site_settings'),
+    db.query<{ photo_url: string | null }>(
+      'SELECT photo_url FROM team_members WHERE photo_url IS NOT NULL'
+    ),
+    db.query<{ cover_image: string; gallery_json: string }>(
+      'SELECT cover_image, gallery_json FROM stories'
+    ),
+    db
+      .query<{ cover_image_url: string | null }>(
+        'SELECT cover_image_url FROM packages WHERE cover_image_url IS NOT NULL'
+      )
+      .catch(() => [] as Array<{ cover_image_url: string | null }>),
+  ]);
 
   for (const m of mediaRows) {
     addUploadRef(m.thumb_url);
@@ -422,24 +475,65 @@ export async function backfillReferencedUploadsToMediaBlobs(
       /* ignore non-JSON gallery */
     }
   }
+  for (const pkg of packageCoverRows) addUploadRef(pkg.cover_image_url);
 
-  // 2. Also include any files currently present on local disk under uploads/
-  for (const diskKey of collectLocalUploadKeys()) {
-    candidateKeys.add(diskKey);
+  return Array.from(referencedKeys).sort();
+}
+
+/**
+ * Chunked, idempotent backfill: processes at most `limit` (default 40, max 50) candidate
+ * upload keys per call starting from `cursor`, reading and persisting one file at a time
+ * so large recoveries never time out or exhaust memory.
+ */
+export async function backfillMediaBlobsBatch(
+  dbClient?: DbClient,
+  options: { cursor?: number; limit?: number } = {}
+): Promise<BackfillMediaBlobsBatchReport> {
+  const db = dbClient || mediaBlobDb;
+  if (!db) {
+    throw new Error('Database client is not attached for media_blobs backfill.');
+  }
+  if (!mediaBlobDb) {
+    mediaBlobDb = db;
   }
 
-  // 3. Load existing media_blobs keys so backfill is strictly idempotent
-  const existingRows = await db.query<{ file_key: string }>('SELECT file_key FROM media_blobs');
-  const existingKeys = new Set(existingRows.map((r) => String(r.file_key || '')));
+  const rawLimit = Number(options.limit);
+  const limit = Number.isFinite(rawLimit)
+    ? Math.max(1, Math.min(MAX_BACKFILL_BATCH_LIMIT, Math.floor(rawLimit)))
+    : DEFAULT_BACKFILL_BATCH_LIMIT;
+  const rawCursor = Number(options.cursor);
+  const cursor = Number.isFinite(rawCursor) && rawCursor >= 0 ? Math.floor(rawCursor) : 0;
+
+  const candidateSet = new Set<string>(await collectReferencedUploadKeys(db));
+  for (const diskKey of collectLocalUploadKeys()) {
+    candidateSet.add(diskKey);
+  }
+  const allCandidateKeys = Array.from(candidateSet).sort();
+  const totalCandidates = allCandidateKeys.length;
+  const batchKeys = allCandidateKeys.slice(cursor, cursor + limit);
+
+  // Check only this batch's keys against media_blobs for low memory overhead
+  const existingKeys = new Set<string>();
+  if (batchKeys.length > 0) {
+    const placeholders = batchKeys.map(() => '?').join(', ');
+    const existingRows = await db.query<{ file_key: string }>(
+      `SELECT file_key FROM media_blobs WHERE file_key IN (${placeholders})`,
+      batchKeys
+    );
+    for (const r of existingRows) {
+      if (r.file_key) existingKeys.add(String(r.file_key));
+    }
+  }
 
   let imported = 0;
   let skipped = 0;
   let missing = 0;
   let failed = 0;
   const missingSamples: string[] = [];
+  const errors: BackfillBatchError[] = [];
   const errorSamples: string[] = [];
 
-  for (const key of candidateKeys) {
+  for (const key of batchKeys) {
     if (existingKeys.has(key)) {
       skipped += 1;
       continue;
@@ -452,7 +546,7 @@ export async function backfillReferencedUploadsToMediaBlobs(
       !fs.statSync(diskPath).isFile()
     ) {
       missing += 1;
-      if (missingSamples.length < 100) missingSamples.push(`/uploads/${key}`);
+      if (missingSamples.length < 50) missingSamples.push(`/uploads/${key}`);
       continue;
     }
 
@@ -460,7 +554,7 @@ export async function backfillReferencedUploadsToMediaBlobs(
       const stat = fs.statSync(diskPath);
       if (stat.size <= 0) {
         missing += 1;
-        if (missingSamples.length < 100) missingSamples.push(`/uploads/${key}`);
+        if (missingSamples.length < 50) missingSamples.push(`/uploads/${key}`);
         continue;
       }
       if (stat.size > MAX_DB_BLOB_BYTES) {
@@ -475,19 +569,197 @@ export async function backfillReferencedUploadsToMediaBlobs(
     } catch (err) {
       failed += 1;
       const msg = err instanceof Error ? err.message : String(err);
-      console.error(`[MediaBackfill] Failed to import ${key}:`, err);
-      if (errorSamples.length < 25) errorSamples.push(`${key}: ${msg}`);
+      const filePath = `/uploads/${key}`;
+      console.error(`[MediaBackfill] Failed to import ${filePath}:`, err);
+      if (errors.length < 25) errors.push({ filePath, error: msg });
+      if (errorSamples.length < 25) errorSamples.push(`${filePath}: ${msg}`);
     }
   }
 
+  const processedInBatch = batchKeys.length;
+  const processedSoFar = Math.min(totalCandidates, cursor + processedInBatch);
+  const done = processedSoFar >= totalCandidates || processedInBatch === 0;
+  const nextCursor = done ? null : processedSoFar;
+
   return {
-    totalChecked: candidateKeys.size,
+    cursor,
+    limit,
+    totalCandidates,
+    totalChecked: processedInBatch,
+    processedInBatch,
+    processedSoFar,
+    nextCursor,
+    done,
     imported,
     skipped,
     missing,
     failed,
     missingSamples,
     errorSamples,
+    errors,
+  };
+}
+
+/**
+ * Persists the last backfill timestamp & summary in site_settings (no destructive migrations).
+ */
+export async function recordLastBackfillSummary(
+  db: DbClient,
+  summary: {
+    totalCandidates: number;
+    imported: number;
+    skipped: number;
+    missing: number;
+    failed: number;
+  }
+): Promise<string> {
+  const nowIso = new Date().toISOString();
+  const entries: Array<[string, string]> = [
+    ['media_last_backfill_at', nowIso],
+    ['media_last_backfill_summary', JSON.stringify(summary)],
+  ];
+  for (const [k, v] of entries) {
+    if (db.mode === 'mysql') {
+      await db.execute(
+        'INSERT INTO site_settings (setting_key, setting_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)',
+        [k, v]
+      );
+    } else {
+      await db.execute(
+        'INSERT INTO site_settings (setting_key, setting_value) VALUES (?, ?) ON CONFLICT(setting_key) DO UPDATE SET setting_value = excluded.setting_value',
+        [k, v]
+      );
+    }
+  }
+  return nowIso;
+}
+
+/**
+ * Returns live Media Health metrics for Admin Settings -> Backups:
+ * total blobs stored in DB, expected referenced uploads, how many are missing from DB,
+ * how many missing items can be recovered from local uploads/ right now, and last backfill info.
+ */
+export async function getMediaHealthStats(dbClient?: DbClient): Promise<MediaHealthReport> {
+  const db = dbClient || mediaBlobDb;
+  if (!db) {
+    throw new Error('Database client is not attached for media health check.');
+  }
+
+  const [referencedKeys, blobKeyRows, metaRows] = await Promise.all([
+    collectReferencedUploadKeys(db),
+    db.query<{ file_key: string }>('SELECT file_key FROM media_blobs'),
+    db.query<{ setting_key: string; setting_value: string }>(
+      "SELECT setting_key, setting_value FROM site_settings WHERE setting_key IN ('media_last_backfill_at', 'media_last_backfill_summary')"
+    ),
+  ]);
+
+  const diskKeys = collectLocalUploadKeys();
+  const storedKeySet = new Set<string>(blobKeyRows.map((r) => String(r.file_key || '')));
+
+  let storedReferencedCount = 0;
+  let missingInDbCount = 0;
+  let recoverableOnDiskCount = 0;
+  let missingOnDiskCount = 0;
+  const missingSamples: string[] = [];
+
+  for (const key of referencedKeys) {
+    if (storedKeySet.has(key)) {
+      storedReferencedCount += 1;
+    } else {
+      missingInDbCount += 1;
+      if (diskKeys.has(key)) {
+        recoverableOnDiskCount += 1;
+      } else {
+        missingOnDiskCount += 1;
+      }
+      if (missingSamples.length < 25) {
+        missingSamples.push(`/uploads/${key}`);
+      }
+    }
+  }
+
+  const metaMap = new Map(metaRows.map((r) => [String(r.setting_key), String(r.setting_value || '')]));
+  const lastBackfillAt = metaMap.get('media_last_backfill_at') || null;
+  let lastBackfillSummary: MediaHealthReport['lastBackfillSummary'] = null;
+  const rawSummary = metaMap.get('media_last_backfill_summary');
+  if (rawSummary) {
+    try {
+      const parsed = JSON.parse(rawSummary) as Record<string, unknown>;
+      lastBackfillSummary = {
+        totalCandidates: Number(parsed.totalCandidates || 0),
+        imported: Number(parsed.imported || 0),
+        skipped: Number(parsed.skipped || 0),
+        missing: Number(parsed.missing || 0),
+        failed: Number(parsed.failed || 0),
+      };
+    } catch {
+      lastBackfillSummary = null;
+    }
+  }
+
+  return {
+    mediaBlobsCount: storedKeySet.size,
+    expectedReferencedCount: referencedKeys.length,
+    storedReferencedCount,
+    missingInDbCount,
+    recoverableOnDiskCount,
+    missingOnDiskCount,
+    diskUploadCount: diskKeys.size,
+    missingSamples,
+    lastBackfillAt,
+    lastBackfillSummary,
+  };
+}
+
+/**
+ * Full backfill helper that delegates to sequential 50-file batches so memory stays flat.
+ */
+export async function backfillReferencedUploadsToMediaBlobs(
+  dbClient?: DbClient
+): Promise<BackfillMediaBlobsReport> {
+  const db = dbClient || mediaBlobDb;
+  if (!db) {
+    throw new Error('Database client is not attached for media_blobs backfill.');
+  }
+  let cursor = 0;
+  let totalChecked = 0;
+  let imported = 0;
+  let skipped = 0;
+  let missing = 0;
+  let failed = 0;
+  const missingSamples: string[] = [];
+  const errorSamples: string[] = [];
+  const errors: BackfillBatchError[] = [];
+
+  for (;;) {
+    const batch = await backfillMediaBlobsBatch(db, { cursor, limit: MAX_BACKFILL_BATCH_LIMIT });
+    totalChecked += batch.processedInBatch;
+    imported += batch.imported;
+    skipped += batch.skipped;
+    missing += batch.missing;
+    failed += batch.failed;
+    for (const s of batch.missingSamples) {
+      if (missingSamples.length < 100) missingSamples.push(s);
+    }
+    for (const e of batch.errorSamples) {
+      if (errorSamples.length < 25) errorSamples.push(e);
+    }
+    for (const errObj of batch.errors) {
+      if (errors.length < 25) errors.push(errObj);
+    }
+    if (batch.done || batch.nextCursor === null) break;
+    cursor = batch.nextCursor;
+  }
+
+  return {
+    totalChecked,
+    imported,
+    skipped,
+    missing,
+    failed,
+    missingSamples,
+    errorSamples,
+    errors,
   };
 }
 
@@ -1039,12 +1311,13 @@ export async function processTeamPortrait(
 export async function processPackageCoverImage(
   buffer: Buffer,
   mimeType: string,
-  coverKey: 'wedding' | 'outdoor',
+  coverKey: 'wedding' | 'outdoor' | 'item',
   originalFilename?: string
 ): Promise<string> {
   assertValidImageFile(buffer, mimeType, originalFilename);
   ensureUploadDirs();
-  const safePrefix = coverKey === 'outdoor' ? 'outdoor' : 'wedding';
+  const safePrefix =
+    coverKey === 'outdoor' ? 'outdoor' : coverKey === 'item' ? 'item' : 'wedding';
   const fileId = `pkg-${safePrefix}-${Date.now()}-${crypto.randomBytes(6).toString('hex')}`;
 
   let outputBuf: Buffer;

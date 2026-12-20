@@ -452,6 +452,7 @@ async function runMigrations(db: DbClient): Promise<void> {
   await ensureColumn(db, 'packages', 'currency', "TEXT NOT NULL DEFAULT 'BDT'", "VARCHAR(16) NOT NULL DEFAULT 'BDT'");
   await ensureColumn(db, 'packages', 'coverage_hours', "TEXT NOT NULL DEFAULT ''", "VARCHAR(140) NOT NULL DEFAULT ''");
   await ensureColumn(db, 'packages', 'is_active', 'INTEGER NOT NULL DEFAULT 1', 'INT NOT NULL DEFAULT 1');
+  await ensureColumn(db, 'packages', 'cover_image_url', "TEXT NOT NULL DEFAULT ''", "VARCHAR(400) NOT NULL DEFAULT ''");
 
   await db.execute(`
     CREATE TABLE IF NOT EXISTS package_addons (

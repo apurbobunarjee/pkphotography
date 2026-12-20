@@ -354,6 +354,7 @@ export interface PackageItem {
   category: string;
   subCategory: string;
   title: string;
+  titleBn?: string;
   subtitle: string;
   priceDisplay: string;
   priceNumeric: number;
@@ -362,6 +363,7 @@ export interface PackageItem {
   highlights: string[];
   deliverables: string[];
   isFeatured: boolean;
+  coverImageUrl?: string;
 }
 
 export const PACKAGE_DEFAULT_DELIVERY = [

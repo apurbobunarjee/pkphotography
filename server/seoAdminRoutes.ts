@@ -11,12 +11,16 @@ import {
 } from './auth.ts';
 import type { DbClient } from './db.ts';
 import {
-  backfillReferencedUploadsToMediaBlobs,
+  backfillMediaBlobsBatch,
+  DEFAULT_BACKFILL_BATCH_LIMIT,
   deleteMediaBlob,
+  getMediaHealthStats,
   isAllowedImageFilename,
   isAllowedImageMime,
+  MediaBlobPersistenceError,
   normalizeUploadFileKey,
   processUploadedImage,
+  recordLastBackfillSummary,
   safeDeleteUploadUrl,
   UPLOADS_ROOT,
 } from './mediaProcessor.ts';
@@ -518,6 +522,7 @@ export function registerSeoAndAdminRoutes(app: Express, db: DbClient): void {
 
   app.get('/api/public/site-settings', async (_req, res) => {
     try {
+      res.setHeader('Cache-Control', 'no-store');
       const all = await getSettingsMap(db);
       const safe: Record<string, string> = {};
       for (const key of PUBLIC_SETTING_KEYS) {
@@ -644,6 +649,13 @@ export function registerSeoAndAdminRoutes(app: Express, db: DbClient): void {
         res.status(201).json({ imageUrl: processed.largeUrl, thumbUrl: processed.thumbUrl });
       } catch (err) {
         console.error('POST /api/admin/blog/upload-image error:', err);
+        if (err instanceof MediaBlobPersistenceError) {
+          res.status(500).json({
+            error: err.message,
+            filePath: `/uploads/${err.fileKey}`,
+          });
+          return;
+        }
         const msg = err instanceof Error ? err.message : 'Failed to upload image.';
         const status = msg.includes('Unsupported') || msg.includes('signature') ? 400 : 500;
         res.status(status).json({ error: status === 400 ? msg : 'Failed to upload image.' });
@@ -1373,6 +1385,13 @@ export function registerSeoAndAdminRoutes(app: Express, db: DbClient): void {
         res.status(201).json({ url: processed.mediumUrl, thumbUrl: processed.thumbUrl });
       } catch (err) {
         console.error('POST /api/admin/settings/upload-asset error:', err);
+        if (err instanceof MediaBlobPersistenceError) {
+          res.status(500).json({
+            error: err.message,
+            filePath: `/uploads/${err.fileKey}`,
+          });
+          return;
+        }
         const msg = err instanceof Error ? err.message : 'Failed to upload brand asset.';
         const status = msg.includes('Unsupported') || msg.includes('signature') ? 400 : 500;
         res.status(status).json({ error: status === 400 ? msg : 'Failed to upload brand asset.' });
@@ -1380,14 +1399,61 @@ export function registerSeoAndAdminRoutes(app: Express, db: DbClient): void {
     }
   );
 
-  // Admin-only, idempotent backfill of existing disk files referenced by media_items & other tables into media_blobs
-  app.post('/api/admin/media/backfill-blobs', ...allowSuperAdminOnly, async (_req, res) => {
+  // Super-admin Media Health indicator (media_blobs count vs expected referenced files & last backfill)
+  app.get('/api/admin/media/health', ...allowSuperAdminOnly, async (_req, res) => {
     try {
-      const report = await backfillReferencedUploadsToMediaBlobs(db);
-      res.json({ ok: true, ...report });
+      res.setHeader('Cache-Control', 'no-store');
+      const health = await getMediaHealthStats(db);
+      res.json({ ok: true, health });
+    } catch (err) {
+      console.error('GET /api/admin/media/health error:', err);
+      res.status(500).json({ error: 'Failed to inspect media storage health.' });
+    }
+  });
+
+  // Super-admin chunked, idempotent backfill of existing disk files into media_blobs (default <= 40, max 50 per request)
+  app.post('/api/admin/media/backfill-blobs', ...allowSuperAdminOnly, async (req, res) => {
+    try {
+      const rawCursor = req.body?.cursor ?? req.body?.offset ?? req.query?.cursor ?? req.query?.offset ?? 0;
+      const rawLimit = req.body?.limit ?? req.query?.limit ?? DEFAULT_BACKFILL_BATCH_LIMIT;
+      const cursor = Number.isFinite(Number(rawCursor)) ? Math.max(0, Math.floor(Number(rawCursor))) : 0;
+      const limit = Number.isFinite(Number(rawLimit))
+        ? Math.max(1, Math.min(50, Math.floor(Number(rawLimit))))
+        : DEFAULT_BACKFILL_BATCH_LIMIT;
+
+      const report = await backfillMediaBlobsBatch(db, { cursor, limit });
+
+      let lastBackfillAt: string | null = null;
+      if (report.done) {
+        const cumulative = req.body?.cumulativeSummary;
+        const summaryToStore =
+          cumulative && typeof cumulative === 'object'
+            ? {
+                totalCandidates: report.totalCandidates,
+                imported: Number(cumulative.imported || 0) + report.imported,
+                skipped: Number(cumulative.skipped || 0) + report.skipped,
+                missing: Number(cumulative.missing || 0) + report.missing,
+                failed: Number(cumulative.failed || 0) + report.failed,
+              }
+            : {
+                totalCandidates: report.totalCandidates,
+                imported: report.imported,
+                skipped: report.skipped,
+                missing: report.missing,
+                failed: report.failed,
+              };
+        try {
+          lastBackfillAt = await recordLastBackfillSummary(db, summaryToStore);
+        } catch (metaErr) {
+          console.error('[MediaBackfill] Failed to persist backfill summary timestamp:', metaErr);
+        }
+      }
+
+      res.json({ ok: true, ...report, lastBackfillAt });
     } catch (err) {
       console.error('POST /api/admin/media/backfill-blobs error:', err);
-      res.status(500).json({ error: 'Failed to backfill media blobs into database.' });
+      const msg = err instanceof Error ? err.message : 'Failed to backfill media blobs into database.';
+      res.status(500).json({ error: msg });
     }
   });
 
@@ -1481,23 +1547,29 @@ export function registerSeoAndAdminRoutes(app: Express, db: DbClient): void {
         }
       };
 
-      const [media, slides, wm, posts, products, settings, teamPhotos] = await Promise.all([
-        db.query<{ thumb_url: string; medium_url: string; large_url: string }>(
-          'SELECT thumb_url, medium_url, large_url FROM media_items'
-        ),
-        db.query<{ image_url: string }>('SELECT image_url FROM hero_slides'),
-        db.query<{ logo_url: string }>('SELECT logo_url FROM watermark_settings'),
-        db.query<{ cover_image_url: string; og_image_url: string; content_html: string }>(
-          'SELECT cover_image_url, og_image_url, content_html FROM blog_posts'
-        ),
-        db.query<{ image_url: string }>('SELECT image_url FROM store_products'),
-        db.query<{ setting_value: string }>(
-          "SELECT setting_value FROM site_settings WHERE setting_key IN ('logo_url', 'favicon_url', 'pkg_cover_wedding', 'pkg_cover_outdoor')"
-        ),
-        db.query<{ photo_url: string | null }>(
-          'SELECT photo_url FROM team_members WHERE photo_url IS NOT NULL'
-        ),
-      ]);
+      const [media, slides, wm, posts, products, settings, teamPhotos, packageCovers] =
+        await Promise.all([
+          db.query<{ thumb_url: string; medium_url: string; large_url: string }>(
+            'SELECT thumb_url, medium_url, large_url FROM media_items'
+          ),
+          db.query<{ image_url: string }>('SELECT image_url FROM hero_slides'),
+          db.query<{ logo_url: string }>('SELECT logo_url FROM watermark_settings'),
+          db.query<{ cover_image_url: string; og_image_url: string; content_html: string }>(
+            'SELECT cover_image_url, og_image_url, content_html FROM blog_posts'
+          ),
+          db.query<{ image_url: string }>('SELECT image_url FROM store_products'),
+          db.query<{ setting_value: string }>(
+            "SELECT setting_value FROM site_settings WHERE setting_key IN ('logo_url', 'favicon_url', 'pkg_cover_wedding', 'pkg_cover_outdoor')"
+          ),
+          db.query<{ photo_url: string | null }>(
+            'SELECT photo_url FROM team_members WHERE photo_url IS NOT NULL'
+          ),
+          db
+            .query<{ cover_image_url: string | null }>(
+              'SELECT cover_image_url FROM packages WHERE cover_image_url IS NOT NULL'
+            )
+            .catch(() => [] as Array<{ cover_image_url: string | null }>),
+        ]);
 
       for (const m of media) {
         addRef(m.thumb_url);
@@ -1515,6 +1587,7 @@ export function registerSeoAndAdminRoutes(app: Express, db: DbClient): void {
       for (const sp of products) addRef(sp.image_url);
       for (const st of settings) addRef(st.setting_value);
       for (const tm of teamPhotos) addRef(tm.photo_url);
+      for (const pc of packageCovers) addRef(pc.cover_image_url);
 
       const allFiles = walkUploadsFiles(UPLOADS_ROOT);
       const orphans: Array<{ relativePath: string; sizeBytes: number }> = [];

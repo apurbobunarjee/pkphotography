@@ -10,6 +10,7 @@ import {
 import { useSiteSettings } from '../context/SiteSettingsContext';
 import { BRAND, type PackageItem } from '../data/brand';
 import type { CmsPackageTab } from '../types/cms';
+import { validateAndNormalizeBdPhone } from '../utils/phoneValidation';
 
 const SHOOT_TYPES = [
   'Wedding',
@@ -224,11 +225,15 @@ export function BookPage() {
         key: 'phone',
         label: 'Phone number',
         q: 'What is your phone number?',
-        hint: 'Please include the country code.',
+        hint: 'Bangladeshi mobile format: 01XXXXXXXXX or +8801XXXXXXXXX.',
         type: 'tel',
-        ph: '+880 1XXX-XXXXXX',
+        ph: '017XX-XXXXXX or +880 17XX-XXXXXX',
         required: true,
         autocomplete: 'tel',
+        customValidate: (v) => {
+          const check = validateAndNormalizeBdPhone(typeof v === 'string' ? v : '');
+          return check.valid ? null : check.error || 'Please enter a valid Bangladeshi mobile number.';
+        },
       },
       {
         key: 'package',
@@ -325,11 +330,15 @@ export function BookPage() {
         key: 'phone',
         label: 'Phone number',
         q: 'What is your phone number?',
-        hint: 'Please include the country code.',
+        hint: 'Bangladeshi mobile format: 01XXXXXXXXX or +8801XXXXXXXXX.',
         type: 'tel',
-        ph: '+880 1XXX-XXXXXX',
+        ph: '017XX-XXXXXX or +880 17XX-XXXXXX',
         required: true,
         autocomplete: 'tel',
+        customValidate: (v) => {
+          const check = validateAndNormalizeBdPhone(typeof v === 'string' ? v : '');
+          return check.valid ? null : check.error || 'Please enter a valid Bangladeshi mobile number.';
+        },
       },
       {
         key: 'source',
@@ -359,6 +368,11 @@ export function BookPage() {
     const packageInterest =
       String(answers.packageChoice || answers.package || 'Custom / To be discussed');
 
+    const phoneCheck = validateAndNormalizeBdPhone(String(answers.phone || ''));
+    if (!phoneCheck.valid) {
+      throw new Error(phoneCheck.error || 'Please enter a valid Bangladeshi mobile number.');
+    }
+
     const res = await fetch('/api/bookings', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -369,7 +383,7 @@ export function BookPage() {
         venue: String(answers.venue || ''),
         clientName: String(answers.name || ''),
         email: String(answers.email || ''),
-        phone: String(answers.phone || ''),
+        phone: phoneCheck.normalized,
         packageId: pkgIdNum > 0 ? pkgIdNum : undefined,
         packageInterest,
         budgetRange: String(answers.packageChoice_price || 'As per package'),
@@ -398,6 +412,11 @@ export function BookPage() {
     if (answers.planned) notesParts.push(`Planned: ${String(answers.planned)}`);
     if (answers.source) notesParts.push(`Discovered via: ${String(answers.source)}`);
 
+    const phoneCheck = validateAndNormalizeBdPhone(String(answers.phone || ''));
+    if (!phoneCheck.valid) {
+      throw new Error(phoneCheck.error || 'Please enter a valid Bangladeshi mobile number.');
+    }
+
     const res = await fetch('/api/bookings', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -408,7 +427,7 @@ export function BookPage() {
         venue: 'Inquiry — To be decided',
         clientName: String(answers.name || ''),
         email: String(answers.email || ''),
-        phone: String(answers.phone || ''),
+        phone: phoneCheck.normalized,
         packageInterest: 'General Inquiry',
         budgetRange: 'Flexible',
         notes: notesParts.join('\n'),
