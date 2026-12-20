@@ -1,4 +1,5 @@
 import {
+  AlertTriangle,
   Calendar as CalendarIcon,
   CheckCircle2,
   ChevronLeft,
@@ -9,6 +10,7 @@ import {
   Lock,
   Mail,
   Search,
+  Trash2,
   Unlock,
   X,
 } from 'lucide-react';
@@ -79,6 +81,10 @@ export function AdminBookingsPage() {
   const [savingDrawer, setSavingDrawer] = useState(false);
   const [invoiceBusy, setInvoiceBusy] = useState(false);
 
+  // Per-lead permanent delete confirmation state
+  const [pendingDelete, setPendingDelete] = useState<AdminBookingRecord | null>(null);
+  const [deletingBooking, setDeletingBooking] = useState(false);
+
   const monthKey = useMemo(() => getMonthKey(calYear, calMonth), [calYear, calMonth]);
 
   const loadBookingsAndDates = useCallback(async () => {
@@ -104,6 +110,17 @@ export function AdminBookingsPage() {
   useEffect(() => {
     loadBookingsAndDates();
   }, [loadBookingsAndDates]);
+
+  useEffect(() => {
+    if (!pendingDelete) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !deletingBooking) {
+        setPendingDelete(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [pendingDelete, deletingBooking]);
 
   const activeBooking = useMemo(
     () => bookings.find((b) => b.id === activeBookingId) || null,
@@ -248,6 +265,46 @@ export function AdminBookingsPage() {
       setError(err instanceof Error ? err.message : 'PDF download failed.');
     } finally {
       setInvoiceBusy(false);
+    }
+  };
+
+  const handleConfirmDeleteBooking = async () => {
+    if (!pendingDelete) return;
+    const target = pendingDelete;
+    setDeletingBooking(true);
+    setError('');
+    setNotice('');
+    try {
+      const res = await authFetch(`/api/admin/bookings/${target.id}`, {
+        method: 'DELETE',
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data?.error || 'Could not delete booking. Please try again.');
+        setPendingDelete(null);
+        return;
+      }
+
+      setBookings((prev) => prev.filter((item) => item.id !== target.id));
+      setBlockedDates((prev) => prev.filter((d) => d.bookingId !== target.id));
+      if (activeBookingId === target.id) {
+        setActiveBookingId(null);
+      }
+      setPendingDelete(null);
+
+      const extras: string[] = [];
+      if (Number(data?.deletedInvoices || 0) > 0) extras.push('linked invoice removed');
+      if (Number(data?.releasedBlockedDates || 0) > 0) extras.push('blocked calendar date released');
+      setNotice(
+        `Permanently deleted booking ${target.bookingCode} (${target.clientName})${
+          extras.length > 0 ? ` — ${extras.join(', ')}.` : '.'
+        }`
+      );
+    } catch {
+      setError('Network error while deleting booking. No changes were saved.');
+      setPendingDelete(null);
+    } finally {
+      setDeletingBooking(false);
     }
   };
 
@@ -531,9 +588,20 @@ export function AdminBookingsPage() {
                             </button>
                             <button
                               type="button"
+                              onClick={() => setPendingDelete(b)}
+                              aria-label={`Delete booking ${b.bookingCode} for ${b.clientName}`}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 border border-red-200 text-red-700 hover:bg-red-600 hover:text-white hover:border-red-600 text-[11px] uppercase tracking-[0.12em] transition-colors cursor-pointer"
+                              title="Delete booking permanently"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                              Delete
+                            </button>
+                            <button
+                              type="button"
                               onClick={() => handleDownloadPdf(b)}
                               className="p-1.5 border border-[#E3E3DD] text-[#141414] hover:border-[#A97A1D] hover:text-[#A97A1D] cursor-pointer"
                               title="Download PDF Invoice"
+                              aria-label={`Download PDF invoice for ${b.bookingCode}`}
                             >
                               <Download className="w-3.5 h-3.5" />
                             </button>
@@ -945,6 +1013,100 @@ export function AdminBookingsPage() {
                     </button>
                   </div>
                 </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* PERMANENT BOOKING DELETE CONFIRMATION POPUP */}
+      {pendingDelete && (
+        <div
+          className="fixed inset-0 z-[60] bg-black/70 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-booking-modal-title"
+          onClick={() => {
+            if (!deletingBooking) setPendingDelete(null);
+          }}
+        >
+          <div
+            className="bg-white border border-[#E3E3DD] w-full max-w-md shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="bg-[#101010] text-white px-6 py-4 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <AlertTriangle className="w-5 h-5 text-red-400 shrink-0" aria-hidden="true" />
+                <h3
+                  id="delete-booking-modal-title"
+                  className="font-serif-en text-xl m-0 text-white"
+                >
+                  Delete Booking Lead?
+                </h3>
+              </div>
+              <button
+                type="button"
+                disabled={deletingBooking}
+                onClick={() => setPendingDelete(null)}
+                aria-label="Close confirmation dialog"
+                className="text-white/70 hover:text-white cursor-pointer disabled:opacity-40"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-4">
+              <div className="bg-[#F6F6F3] border border-[#E3E3DD] p-4 space-y-1.5 text-sm">
+                <p className="m-0">
+                  <span className="text-[11px] uppercase tracking-[0.14em] text-[#5F5F5A] block">
+                    Client Name
+                  </span>
+                  <span className="font-semibold text-[#141414]">{pendingDelete.clientName}</span>
+                </p>
+                <div className="grid grid-cols-2 gap-3 pt-1">
+                  <p className="m-0">
+                    <span className="text-[11px] uppercase tracking-[0.14em] text-[#5F5F5A] block">
+                      Booking Code
+                    </span>
+                    <span className="font-mono text-xs font-semibold text-[#A97A1D]">
+                      {pendingDelete.bookingCode}
+                    </span>
+                  </p>
+                  <p className="m-0">
+                    <span className="text-[11px] uppercase tracking-[0.14em] text-[#5F5F5A] block">
+                      Event Date
+                    </span>
+                    <span className="font-semibold text-[#141414] tabular-nums">
+                      {pendingDelete.eventDate || 'TBD'}
+                    </span>
+                  </p>
+                </div>
+              </div>
+
+              <p className="text-sm text-red-800 bg-red-50 border border-red-200 p-3.5 leading-relaxed m-0">
+                This will <strong>permanently delete</strong> this booking lead and its linked
+                invoice (and release its blocked calendar date if it reserved one). This cannot be
+                undone. To keep a record instead, change its status to <strong>Cancelled</strong>.
+              </p>
+
+              <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-[#E3E3DD]">
+                <button
+                  type="button"
+                  disabled={deletingBooking}
+                  onClick={() => setPendingDelete(null)}
+                  className="px-4 py-2 min-h-[44px] text-xs uppercase tracking-[0.14em] border border-[#E3E3DD] text-[#141414] hover:border-[#141414] cursor-pointer disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={deletingBooking}
+                  onClick={handleConfirmDeleteBooking}
+                  className="inline-flex items-center gap-1.5 px-5 py-2 min-h-[44px] text-xs uppercase tracking-[0.14em] font-semibold bg-red-600 hover:bg-red-700 text-white cursor-pointer disabled:opacity-60"
+                >
+                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  {deletingBooking ? 'Deleting...' : 'Delete'}
+                </button>
               </div>
             </div>
           </div>

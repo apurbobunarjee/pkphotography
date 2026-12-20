@@ -272,22 +272,8 @@ export function HomePage() {
 
   // CMS content blocks (100% live from Phase 3A)
   const customLogoUrl = settings.logo_url?.trim() || '';
-  const heroEyebrow = getBlock(
-    'home.hero.eyebrow',
-    'Wedding Photography & Cinematography · Bangladesh'
-  );
-  const heroHeadline = getBlock(
-    'home.hero.headline',
-    'Others Capture Images, We Capture Emotions'
-  );
-  const heroSubtext = getBlock(
-    'home.hero.subtext',
-    'Timeless wedding photography and 4K cinematography from Sreemangal to venues across Bangladesh.'
-  );
   const heroCtaLabel = getBlock('home.hero.cta_label', 'Book Your Date');
-  const heroCtaUrl = getBlock('home.hero.cta_url', '/book') || '/book';
 
-  const introEyebrow = getBlock('home.intro.eyebrow', 'PK Photography · পিকে ফটোগ্রাফি');
   const introTitleEn = getBlock('home.intro.title', 'PK Photography', 'en');
   const introTitleBn = getBlock('home.intro.title', 'পিকে ফটোগ্রাফি', 'bn');
   const introTagline = getBlock('home.intro.tagline', 'Others Capture Images, We Capture Emotions');
@@ -413,76 +399,41 @@ export function HomePage() {
         </div>
       </section>
 
-      {/* ================= 2. HERO CTA BLOCK (Below Carousel, Never Overlaid) ================= */}
+      {/* ================= 2. BRAND INTRO (Reference order: logo -> heading -> welcome -> tagline) ================= */}
       <section
-        className="bg-white border-b border-[#E3E3DD] py-10 sm:py-14 px-5"
-        aria-label="Studio introduction and booking"
+        className="intro bg-white border-b border-[#E3E3DD] pt-4 pb-14 sm:pt-6 sm:pb-16 px-5"
+        aria-label="About PK Photography"
       >
-        <div className="max-w-[880px] mx-auto text-center space-y-4">
-          <p className="text-xs sm:text-sm font-semibold tracking-[0.16em] text-[#A97A1D] m-0">
-            {heroEyebrow}
-          </p>
-          <h1 className="font-serif-en font-extrabold text-[clamp(2rem,4.8vw,3.35rem)] leading-[1.13] tracking-[-0.015em] text-[#141414] m-0 [text-wrap:balance]">
-            {heroHeadline}
-          </h1>
-          {heroSubtext && (
-            <p className="text-base sm:text-lg text-[#5F5F5A] max-w-[60ch] mx-auto leading-relaxed m-0">
-              {heroSubtext}
-            </p>
-          )}
-          <div className="pt-3 flex flex-col sm:flex-row items-center justify-center gap-3.5">
-            {heroCtaUrl.startsWith('/') ? (
-              <Link to={heroCtaUrl} className="btn-solid w-full sm:w-auto">
-                {heroCtaLabel}
-                <ArrowRight className="w-4 h-4" aria-hidden="true" />
-              </Link>
-            ) : (
-              <a
-                href={heroCtaUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="btn-solid w-full sm:w-auto"
-              >
-                {heroCtaLabel}
-                <ArrowRight className="w-4 h-4" aria-hidden="true" />
-              </a>
-            )}
-            <Link to="/packages" className="btn-outline w-full sm:w-auto">
-              View Packages
-            </Link>
-          </div>
-        </div>
-      </section>
-
-      {/* ================= 3. BRAND STORY / INTRO (CMS) ================= */}
-      <Reveal as="section" className="bg-[#F6F6F3] border-b border-[#E3E3DD] py-16 sm:py-20 px-5">
         <div className="max-w-[820px] mx-auto text-center">
-          <div className="flex justify-center mb-5">
+          <div className="intro-logo">
             <BrandLogo
               src={customLogoUrl}
               alt={`${settings.brand_name?.trim() || 'PK Photography'} logo`}
-              imgClassName="max-h-[78px] w-auto object-contain"
+              imgClassName="max-h-[82px] sm:max-h-[92px] w-auto object-contain"
               fallbackVariant="light"
               fallbackSize="lg"
             />
           </div>
-          <p className="text-xs sm:text-sm font-semibold tracking-[0.14em] text-[#5F5F5A] mb-2">
-            {introEyebrow}
-          </p>
-          <h2 className="font-serif-en font-extrabold text-[clamp(1.75rem,3.6vw,2.5rem)] leading-tight text-[#141414] m-0 [text-wrap:balance]">
-            {introTitleEn}{' '}
+
+          <h1 className="font-serif-en font-extrabold text-[clamp(1.85rem,4.2vw,2.95rem)] leading-[1.18] tracking-[-0.015em] text-[#141414] mt-1 mb-0 [text-wrap:balance]">
+            {introTitleEn}
             {introTitleBn && introTitleBn !== introTitleEn && (
-              <span className="bn font-bold text-[#3c3b36]">· {introTitleBn}</span>
+              <>
+                {' '}
+                <span className="bn font-bold">{introTitleBn}</span>
+              </>
             )}
-          </h2>
-          {introTagline && introTagline !== heroHeadline && (
-            <p className="font-serif-en italic text-lg sm:text-xl text-[#A97A1D] mt-2 mb-0">
+          </h1>
+
+          <p className="body mt-5 text-[1.02rem] sm:text-[1.06rem] text-[#33322e] leading-[1.82] max-w-[66ch] mx-auto">
+            {introBody}
+          </p>
+
+          {introTagline && (
+            <p className="tagline font-serif-en italic text-[clamp(1.1rem,2.4vw,1.42rem)] text-[#A97A1D] mt-5 mb-0">
               {introTagline}
             </p>
           )}
-          <p className="mt-5 text-[1.03rem] sm:text-[1.07rem] text-[#33322e] leading-[1.8] max-w-[66ch] mx-auto">
-            {introBody}
-          </p>
 
           {(promoImageUrl || showreelVideoUrl || ambientAudioUrl) && (
             <div className="mt-8 space-y-5">
@@ -508,18 +459,8 @@ export function HomePage() {
               )}
             </div>
           )}
-
-          <div className="mt-7">
-            <Link
-              to="/about"
-              className="inline-flex items-center gap-2 text-sm font-semibold text-[#141414] hover:text-[#A97A1D] border-b border-[#A97A1D] pb-1 min-h-[44px] no-underline transition-colors"
-            >
-              Read Our Story
-              <ArrowRight className="w-4 h-4" aria-hidden="true" />
-            </Link>
-          </div>
         </div>
-      </Reveal>
+      </section>
 
       {/* ================= 4. FEATURED ALBUMS / STORIES GRID ================= */}
       <Reveal as="section" id="featured" className="bg-white py-16 sm:py-24 px-5">
@@ -864,9 +805,15 @@ export function HomePage() {
               {heroCtaLabel}
               <ArrowRight className="w-4 h-4" aria-hidden="true" />
             </Link>
+            <Link
+              to="/packages"
+              className="inline-flex items-center justify-center gap-2 min-h-[48px] px-7 border border-white/35 rounded-[3px] text-white hover:border-[#E9B949] hover:text-[#E9B949] font-semibold text-[0.96rem] no-underline whitespace-nowrap transition-colors w-full sm:w-auto"
+            >
+              View Packages
+            </Link>
             <a
               href={phoneHref}
-              className="inline-flex items-center justify-center gap-2 min-h-[48px] px-7 border border-white/35 rounded-[3px] text-white hover:border-[#E9B949] hover:text-[#E9B949] font-semibold text-[0.96rem] no-underline whitespace-nowrap transition-colors w-full sm:w-auto"
+              className="inline-flex items-center justify-center gap-2 min-h-[48px] px-7 border border-white/25 rounded-[3px] text-white/90 hover:border-[#E9B949] hover:text-[#E9B949] font-semibold text-[0.96rem] no-underline whitespace-nowrap transition-colors w-full sm:w-auto"
             >
               <Phone className="w-4 h-4" aria-hidden="true" />
               <span className="tabular-nums">{phoneDisplay}</span>

@@ -13,11 +13,15 @@ export interface QueryResult {
   affectedRows?: number;
 }
 
-export interface DbClient {
+export interface DbTx {
   mode: DbMode;
   query<T = Record<string, unknown>>(sql: string, params?: SqlParam[]): Promise<T[]>;
   queryOne<T = Record<string, unknown>>(sql: string, params?: SqlParam[]): Promise<T | null>;
   execute(sql: string, params?: SqlParam[]): Promise<QueryResult>;
+}
+
+export interface DbClient extends DbTx {
+  transaction<T>(fn: (tx: DbTx) => Promise<T>): Promise<T>;
 }
 
 let activeDb: DbClient | null = null;
@@ -150,6 +154,59 @@ async function createMysqlClient(config: MysqlConnectionConfig): Promise<DbClien
         affectedRows: info.affectedRows,
       };
     },
+    async transaction<T>(fn: (tx: DbTx) => Promise<T>): Promise<T> {
+      const txConn = await pool.getConnection();
+      try {
+        await txConn.beginTransaction();
+        const txClient: DbTx = {
+          mode: 'mysql',
+          async query<R>(sql: string, params: SqlParam[] = []): Promise<R[]> {
+            const [rows] =
+              params.length === 0
+                ? await txConn.query(sql)
+                : hasBinaryParam(params)
+                ? await txConn.query(sql, params)
+                : await txConn.execute(sql, params);
+            return rows as R[];
+          },
+          async queryOne<R>(sql: string, params: SqlParam[] = []): Promise<R | null> {
+            const [rows] =
+              params.length === 0
+                ? await txConn.query(sql)
+                : hasBinaryParam(params)
+                ? await txConn.query(sql, params)
+                : await txConn.execute(sql, params);
+            const list = rows as R[];
+            return list.length > 0 ? list[0] : null;
+          },
+          async execute(sql: string, params: SqlParam[] = []): Promise<QueryResult> {
+            const [result] =
+              params.length === 0
+                ? await txConn.query(sql)
+                : hasBinaryParam(params)
+                ? await txConn.query(sql, params)
+                : await txConn.execute(sql, params);
+            const info = result as mysql.ResultSetHeader;
+            return {
+              insertId: info.insertId,
+              affectedRows: info.affectedRows,
+            };
+          },
+        };
+        const out = await fn(txClient);
+        await txConn.commit();
+        return out;
+      } catch (err) {
+        try {
+          await txConn.rollback();
+        } catch {
+          // ignore rollback error on broken connection
+        }
+        throw err;
+      } finally {
+        txConn.release();
+      }
+    },
   };
 }
 
@@ -181,6 +238,41 @@ function createSqliteClient(): DbClient {
         insertId: Number(info.lastInsertRowid),
         affectedRows: info.changes,
       };
+    },
+    async transaction<T>(fn: (tx: DbTx) => Promise<T>): Promise<T> {
+      const txClient: DbTx = {
+        mode: 'sqlite',
+        async query<R>(sql: string, params: SqlParam[] = []): Promise<R[]> {
+          const stmt = sqlite.prepare(sql);
+          return stmt.all(...params) as R[];
+        },
+        async queryOne<R>(sql: string, params: SqlParam[] = []): Promise<R | null> {
+          const stmt = sqlite.prepare(sql);
+          const row = stmt.get(...params) as R | undefined;
+          return row ?? null;
+        },
+        async execute(sql: string, params: SqlParam[] = []): Promise<QueryResult> {
+          const stmt = sqlite.prepare(sql);
+          const info = stmt.run(...params);
+          return {
+            insertId: Number(info.lastInsertRowid),
+            affectedRows: info.changes,
+          };
+        },
+      };
+      sqlite.exec('BEGIN IMMEDIATE');
+      try {
+        const out = await fn(txClient);
+        sqlite.exec('COMMIT');
+        return out;
+      } catch (err) {
+        try {
+          sqlite.exec('ROLLBACK');
+        } catch {
+          // ignore rollback error
+        }
+        throw err;
+      }
     },
   };
 }

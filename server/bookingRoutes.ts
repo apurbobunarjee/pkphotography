@@ -1908,6 +1908,79 @@ export function registerBookingRoutes(app: Express, db: DbClient): void {
     }
   });
 
+  // Admin: Permanently delete a single booking lead + linked invoice + any blocked date it created (super_admin only)
+  app.delete(
+    '/api/admin/bookings/:id',
+    requireAuth,
+    requireRole('super_admin'),
+    async (req, res) => {
+      try {
+        const id = Number(req.params.id);
+        if (!Number.isInteger(id) || id <= 0) {
+          res.status(400).json({ error: 'Invalid booking ID.' });
+          return;
+        }
+
+        const result = await db.transaction(async (tx) => {
+          const existing = await tx.queryOne<{
+            id: number;
+            booking_code: string | null;
+            client_name: string | null;
+            event_date: string | null;
+          }>(
+            'SELECT id, booking_code, client_name, event_date FROM bookings WHERE id = ? LIMIT 1',
+            [id]
+          );
+
+          if (!existing) {
+            return null;
+          }
+
+          const blockedDel = await tx.execute(
+            'DELETE FROM blocked_dates WHERE booking_id = ?',
+            [id]
+          );
+          const invoiceDel = await tx.execute(
+            'DELETE FROM invoices WHERE booking_id = ?',
+            [id]
+          );
+          const bookingDel = await tx.execute(
+            'DELETE FROM bookings WHERE id = ?',
+            [id]
+          );
+
+          return {
+            id,
+            bookingCode: String(existing.booking_code || ''),
+            clientName: String(existing.client_name || ''),
+            eventDate: String(existing.event_date || ''),
+            releasedBlockedDates: Number(blockedDel.affectedRows || 0),
+            deletedInvoices: Number(invoiceDel.affectedRows || 0),
+            deletedBookings: Number(bookingDel.affectedRows || 0),
+          };
+        });
+
+        if (!result || result.deletedBookings === 0) {
+          res.status(404).json({ error: 'Booking not found.' });
+          return;
+        }
+
+        res.json({
+          ok: true,
+          id: result.id,
+          bookingCode: result.bookingCode,
+          clientName: result.clientName,
+          eventDate: result.eventDate,
+          deletedInvoices: result.deletedInvoices,
+          releasedBlockedDates: result.releasedBlockedDates,
+        });
+      } catch (err) {
+        console.error('DELETE /api/admin/bookings/:id error:', err);
+        res.status(500).json({ error: 'Failed to delete booking.' });
+      }
+    }
+  );
+
   // Admin: Generate / Regenerate & Email Invoice
   app.post('/api/admin/bookings/:id/invoice', requireAuth, async (req, res) => {
     try {

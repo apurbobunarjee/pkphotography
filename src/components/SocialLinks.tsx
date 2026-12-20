@@ -167,13 +167,20 @@ export function SocialLinks({
   brandName,
   className,
   bare = false,
+  platforms,
 }: {
   settings: SiteSettingsMap;
   brandName?: string;
   className?: string;
   bare?: boolean;
+  platforms?: SocialPlatformKey[];
 }) {
-  const items = getActiveSocialLinks(settings, brandName);
+  const allItems = getActiveSocialLinks(settings, brandName);
+  const items = platforms
+    ? platforms
+        .map((key) => allItems.find((item) => item.key === key))
+        .filter((item): item is ActiveSocialLink => Boolean(item))
+    : allItems;
   if (items.length === 0) return null;
 
   const anchors = items.map((item) => (

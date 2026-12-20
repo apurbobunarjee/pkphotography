@@ -1,4 +1,4 @@
-import { Mail, MapPin, Phone, Clock, ShoppingBag } from 'lucide-react';
+import { Mail, MapPin, Phone, Clock } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useCart } from '../context/CartContext';
@@ -134,29 +134,21 @@ export function OfficeBlock({
   );
 }
 
-const DESKTOP_NAV_LINKS = [
+const HEADER_SOCIAL_PLATFORMS = ['facebook', 'instagram', 'youtube'] as const;
+
+const MENU_PRIMARY_LINKS = [
   { label: 'Home', to: '/' },
+  { label: 'About', to: '/about' },
   { label: 'Portfolio', to: '/portfolio' },
   { label: 'Packages', to: '/packages' },
-  { label: 'About', to: '/about' },
   { label: 'Why Us', to: '/why-us' },
+  { label: 'Book Your Date', to: '/book' },
 ];
 
-const PRIMARY_DRAWER_LINKS = [
-  { label: 'Home', to: '/' },
-  { label: 'Portfolio', to: '/portfolio' },
-  { label: 'Packages', to: '/packages' },
-  { label: 'About', to: '/about' },
-  { label: 'Why Us', to: '/why-us' },
-  { label: 'Book Us', to: '/book' },
-];
-
-const SECONDARY_DRAWER_LINKS = [
-  { label: 'Stories', to: '/stories' },
+const MENU_SECONDARY_LINKS = [
   { label: 'Journal', to: '/journal' },
   { label: 'Store', to: '/store' },
   { label: 'Career', to: '/career' },
-  { label: 'Owners', to: '/about#ownersBlock' },
 ];
 
 const FOOTER_LINKS = [
@@ -188,7 +180,6 @@ export function PublicLayout() {
   );
   const hoursDisplay = getBlock('contact.hours', '');
   const officeHeading = getBlock('contact.office.heading', 'PK Photography Office');
-  const headerCtaLabel = getBlock('home.hero.cta_label', 'Book Your Date');
   const customLogoUrl = settings.logo_url?.trim() || '';
   const announcementText = getBlock('announcement.text', '').trim();
   const announcementUrl = getBlock('announcement.url', '').trim();
@@ -248,14 +239,14 @@ export function PublicLayout() {
     location.pathname.startsWith('/portfolio') ||
     location.pathname.startsWith('/stories') ||
     location.pathname.startsWith('/story');
-  const isBookRoute = location.pathname.startsWith('/book');
+  const isJournalRoute = location.pathname.startsWith('/journal');
 
   return (
     <div className="pk-public-shell">
-      {/* ================= STICKY HEADER ================= */}
+      {/* ================= STICKY HEADER (Reference-exact black bar) ================= */}
       <header className={`topbar${isScrolled ? ' scrolled' : ''}`}>
         <div className="topbar-in">
-          {/* Zone 1: Brand Logo */}
+          {/* Extreme top-left: compact PK logo */}
           <Link className="brand" to="/" aria-label={`${brandName} — home`}>
             <BrandLogo
               src={customLogoUrl}
@@ -266,55 +257,21 @@ export function PublicLayout() {
             />
           </Link>
 
-          {/* Zone 2: Clean Desktop Navigation Links */}
-          <nav className="top-nav" aria-label="Main navigation">
-            {DESKTOP_NAV_LINKS.map((item) => {
-              const activeOverride =
-                (item.to === '/packages' && isPackagesRoute) ||
-                (item.to === '/portfolio' && isPortfolioRoute);
-              return (
-                <NavLink
-                  key={item.to}
-                  to={item.to}
-                  end={item.to === '/'}
-                  className={({ isActive }) => (isActive || activeOverride ? 'active' : '')}
-                >
-                  {item.label}
-                </NavLink>
-              );
-            })}
-          </nav>
-
-          {/* Zone 3: Distinct Always-Visible Book CTA + Cart + Drawer Trigger */}
+          {/* Right side ONLY: Facebook, Instagram, YouTube + plain borderless hamburger */}
           <div className="top-actions">
-            <Link
-              to="/book"
-              className={`top-cta${isBookRoute ? ' active' : ''}`}
-              aria-current={isBookRoute ? 'page' : undefined}
-            >
-              <span className="hidden sm:inline">{headerCtaLabel}</span>
-              <span className="sm:hidden">Book Us</span>
-            </Link>
-
-            {itemCount > 0 && (
-              <button
-                type="button"
-                className="top-icon-btn"
-                onClick={openCartDrawer}
-                aria-label={`Open shopping cart (${itemCount} items)`}
-              >
-                <ShoppingBag className="w-[19px] h-[19px]" strokeWidth={1.9} />
-                <span className="absolute top-0.5 right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#e9b949] text-black text-[10px] font-bold flex items-center justify-center tabular-nums">
-                  {itemCount}
-                </span>
-              </button>
-            )}
+            <SocialLinks
+              settings={settings}
+              brandName={brandName}
+              platforms={[...HEADER_SOCIAL_PLATFORMS]}
+              className="top-socials"
+            />
 
             <button
               className="burger"
               type="button"
-              onClick={() => setDrawerOpen(true)}
-              aria-label="Open menu"
+              onClick={() => setDrawerOpen((prev) => !prev)}
+              aria-label={drawerOpen ? 'Close navigation menu' : 'Open navigation menu'}
+              aria-controls="site-menu-panel"
               aria-haspopup="true"
               aria-expanded={drawerOpen}
             >
@@ -326,17 +283,18 @@ export function PublicLayout() {
         </div>
       </header>
 
-      {/* ================= SLIDE-IN MOBILE & FULL MENU ================= */}
+      {/* ================= SLIDE-IN MENU PANEL ================= */}
       <div
         className={`menu-overlay${drawerOpen ? ' open' : ''}`}
         onClick={() => setDrawerOpen(false)}
         aria-hidden={!drawerOpen}
       />
       <aside
+        id="site-menu-panel"
         className={`menu-panel${drawerOpen ? ' open' : ''}`}
         role="dialog"
         aria-modal="true"
-        aria-label="Site menu"
+        aria-label="Site navigation menu"
         aria-hidden={!drawerOpen}
       >
         <div className="flex items-center justify-between gap-3">
@@ -349,7 +307,7 @@ export function PublicLayout() {
             <BrandLogo
               src={customLogoUrl}
               alt={`${brandName} logo`}
-              imgClassName="max-h-[42px] w-auto object-contain"
+              imgClassName="max-h-[40px] w-auto object-contain"
               fallbackVariant="dark"
               fallbackSize="sm"
             />
@@ -358,25 +316,14 @@ export function PublicLayout() {
             className="menu-x"
             type="button"
             onClick={() => setDrawerOpen(false)}
-            aria-label="Close menu"
+            aria-label="Close navigation menu"
           >
             ✕
           </button>
         </div>
 
-        {/* Distinct Mobile Menu CTA */}
-        <div className="mt-6">
-          <Link
-            to="/book"
-            onClick={() => setDrawerOpen(false)}
-            className="btn-gold w-full"
-          >
-            {headerCtaLabel}
-          </Link>
-        </div>
-
-        <nav aria-label="Drawer navigation">
-          {PRIMARY_DRAWER_LINKS.map((item) => {
+        <nav aria-label="Main navigation">
+          {MENU_PRIMARY_LINKS.map((item) => {
             const activeOverride =
               (item.to === '/packages' && isPackagesRoute) ||
               (item.to === '/portfolio' && isPortfolioRoute);
@@ -395,16 +342,21 @@ export function PublicLayout() {
 
           <hr className="menu-divider" />
 
-          {SECONDARY_DRAWER_LINKS.map((item) => (
-            <Link
-              key={item.to}
-              to={item.to}
-              className="small"
-              onClick={() => setDrawerOpen(false)}
-            >
-              {item.label}
-            </Link>
-          ))}
+          {MENU_SECONDARY_LINKS.map((item) => {
+            const activeOverride = item.to === '/journal' && isJournalRoute;
+            return (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                onClick={() => setDrawerOpen(false)}
+                className={({ isActive }) =>
+                  `small${isActive || activeOverride ? ' active' : ''}`
+                }
+              >
+                {item.label}
+              </NavLink>
+            );
+          })}
         </nav>
 
         <div className="menu-foot">
