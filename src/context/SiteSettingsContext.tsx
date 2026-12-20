@@ -58,16 +58,25 @@ function upsertLink(rel: string, href: string): void {
   el.setAttribute('href', href);
 }
 
+const CANONICAL_SITE_ORIGIN = 'https://pkphotographybd.com';
+
 function toAbsoluteUrl(urlOrPath: string): string {
   const trimmed = (urlOrPath || '').trim();
   if (!trimmed) return '';
   if (/^https?:\/\//i.test(trimmed)) return trimmed;
-  if (trimmed.startsWith('/')) return `${window.location.origin}${trimmed}`;
-  return `${window.location.origin}/${trimmed}`;
+  if (trimmed.startsWith('/')) return `${CANONICAL_SITE_ORIGIN}${trimmed}`;
+  return `${CANONICAL_SITE_ORIGIN}/${trimmed}`;
 }
 
 function buildBreadcrumbSchema(pathname: string): Record<string, unknown> | null {
-  if (pathname === '/' || pathname.startsWith('/admin') || pathname.startsWith('/client')) {
+  if (
+    pathname === '/' ||
+    pathname.startsWith('/admin') ||
+    pathname.startsWith('/client') ||
+    pathname.startsWith('/gallery') ||
+    pathname.startsWith('/order') ||
+    pathname === '/checkout'
+  ) {
     return null;
   }
   const segments = pathname.split('/').filter(Boolean);
@@ -77,7 +86,7 @@ function buildBreadcrumbSchema(pathname: string): Record<string, unknown> | null
       '@type': 'ListItem',
       position: 1,
       name: 'Home',
-      item: `${window.location.origin}/`,
+      item: `${CANONICAL_SITE_ORIGIN}/`,
     },
   ];
   let acc = '';
@@ -91,7 +100,7 @@ function buildBreadcrumbSchema(pathname: string): Record<string, unknown> | null
       '@type': 'ListItem',
       position: idx + 2,
       name: pretty,
-      item: `${window.location.origin}${acc}`,
+      item: `${CANONICAL_SITE_ORIGIN}${acc}`,
     });
   });
 
@@ -99,39 +108,6 @@ function buildBreadcrumbSchema(pathname: string): Record<string, unknown> | null
     '@context': 'https://schema.org',
     '@type': 'BreadcrumbList',
     itemListElement: items,
-  };
-}
-
-function buildFaqSchema(): Record<string, unknown> {
-  return {
-    '@context': 'https://schema.org',
-    '@type': 'FAQPage',
-    mainEntity: [
-      {
-        '@type': 'Question',
-        name: 'Where is PK Photography based and do you travel across Bangladesh?',
-        acceptedAnswer: {
-          '@type': 'Answer',
-          text: 'PK Photography is based in Sreemangal, Moulvibazar (Sylhet Division) and documents weddings, receptions, and pre/post-wedding shoots across Sylhet, Dhaka, Chattogram, and nationwide.',
-        },
-      },
-      {
-        '@type': 'Question',
-        name: 'How early should we book our wedding date?',
-        acceptedAnswer: {
-          '@type': 'Answer',
-          text: 'Peak winter wedding dates (November through February) typically reserve 4 to 8 months in advance. Couples can check live availability directly on our Book Us calendar.',
-        },
-      },
-      {
-        '@type': 'Question',
-        name: 'Do you provide both wedding photography and 4K cinematography?',
-        acceptedAnswer: {
-          '@type': 'Answer',
-          text: 'Yes. Every flagship package includes senior candid & editorial photographers alongside 4K gimbal cinematographers, color-graded photo galleries, and heirloom photobooks.',
-        },
-      },
-    ],
   };
 }
 
@@ -246,7 +222,20 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
     const ogDesc = overrideSeo?.ogDescription || routeMeta?.ogDescription || description;
     const ogImg = toAbsoluteUrl(overrideSeo?.ogImageUrl || routeMeta?.ogImageUrl || '');
     const twitterCard = overrideSeo?.twitterCard || routeMeta?.twitterCardType || 'summary_large_image';
-    const canonicalUrl = `${window.location.origin}${location.pathname}`;
+    const normalizedPath =
+      location.pathname.length > 1 ? location.pathname.replace(/\/+$/, '') : '/';
+    const isPrivatePath =
+      normalizedPath === '/admin' ||
+      normalizedPath.startsWith('/admin/') ||
+      normalizedPath === '/client' ||
+      normalizedPath.startsWith('/client/') ||
+      normalizedPath === '/gallery' ||
+      normalizedPath.startsWith('/gallery/') ||
+      normalizedPath === '/order' ||
+      normalizedPath.startsWith('/order/') ||
+      normalizedPath === '/checkout' ||
+      normalizedPath === '/order-success';
+    const canonicalUrl = `${CANONICAL_SITE_ORIGIN}${normalizedPath}`;
 
     document.title = title;
     upsertMeta('name', 'description', description);
@@ -254,13 +243,15 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
     upsertMeta('property', 'og:site_name', brandName);
     upsertMeta('property', 'og:title', ogTitle);
     upsertMeta('property', 'og:description', ogDesc);
-    upsertMeta('property', 'og:url', canonicalUrl);
+    if (!isPrivatePath) {
+      upsertMeta('property', 'og:url', canonicalUrl);
+      upsertLink('canonical', canonicalUrl);
+    }
     if (ogImg) upsertMeta('property', 'og:image', ogImg);
     upsertMeta('name', 'twitter:card', twitterCard);
     upsertMeta('name', 'twitter:title', ogTitle);
     upsertMeta('name', 'twitter:description', ogDesc);
     if (ogImg) upsertMeta('name', 'twitter:image', ogImg);
-    upsertLink('canonical', canonicalUrl);
 
     if (settings.favicon_url) {
       upsertLink('icon', settings.favicon_url);
@@ -269,18 +260,23 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
       upsertMeta('name', 'google-site-verification', settings.gsc_verification_code);
     }
 
-    // Build JSON-LD Graph
-    const schemas: Array<Record<string, unknown>> = [
-      {
+    // Preserve server-side DB-driven JSON-LD (<script data-pk-jsonld="ssr">) to avoid duplicates.
+    // Only inject client-side JSON-LD fallback if no SSR structured data is present.
+    const hasSsrJsonLd = Boolean(document.head.querySelector('script[data-pk-jsonld="ssr"]'));
+    if (hasSsrJsonLd || isPrivatePath) return;
+
+    const schemas: Array<Record<string, unknown>> = [];
+    if (normalizedPath === '/') {
+      schemas.push({
         '@context': 'https://schema.org',
-        '@type': 'LocalBusiness',
-        '@id': `${window.location.origin}/#localbusiness`,
+        '@type': ['LocalBusiness', 'ProfessionalService'],
+        '@id': `${CANONICAL_SITE_ORIGIN}/#organization`,
         name: brandName,
         alternateName: settings.brand_name_bn || BRAND.nameBn,
         description: defaultDesc,
-        url: window.location.origin,
+        url: `${CANONICAL_SITE_ORIGIN}/`,
         telephone: settings.phone || BRAND.phoneDisplay,
-        email: settings.email || 'hello@pkphotography.com',
+        email: settings.email || 'contact@pkphotographybd.com',
         address: {
           '@type': 'PostalAddress',
           addressLocality: 'Sreemangal',
@@ -289,27 +285,28 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
           streetAddress: settings.address || 'Sreemangal, Moulvibazar, Bangladesh',
         },
         sameAs: getActiveSocialLinks(settings, brandName).map((item) => item.url),
-      },
-    ];
+      });
+    }
 
-    const breadcrumb = buildBreadcrumbSchema(location.pathname);
+    const breadcrumb = buildBreadcrumbSchema(normalizedPath);
     if (breadcrumb) schemas.push(breadcrumb);
-    if (location.pathname === '/why-us') schemas.push(buildFaqSchema());
     if (overrideSeo?.jsonLd) {
       if (Array.isArray(overrideSeo.jsonLd)) schemas.push(...overrideSeo.jsonLd);
       else schemas.push(overrideSeo.jsonLd);
     }
 
-    let ldScript = document.head.querySelector(
-      'script[data-pk-jsonld="true"]'
-    ) as HTMLScriptElement | null;
-    if (!ldScript) {
-      ldScript = document.createElement('script');
-      ldScript.type = 'application/ld+json';
-      ldScript.setAttribute('data-pk-jsonld', 'true');
-      document.head.appendChild(ldScript);
+    if (schemas.length > 0) {
+      let ldScript = document.head.querySelector(
+        'script[data-pk-jsonld="true"]'
+      ) as HTMLScriptElement | null;
+      if (!ldScript) {
+        ldScript = document.createElement('script');
+        ldScript.type = 'application/ld+json';
+        ldScript.setAttribute('data-pk-jsonld', 'true');
+        document.head.appendChild(ldScript);
+      }
+      ldScript.textContent = JSON.stringify(schemas.length === 1 ? schemas[0] : schemas);
     }
-    ldScript.textContent = JSON.stringify(schemas.length === 1 ? schemas[0] : schemas);
   }, [settings, routeMeta, overrideSeo, location.pathname]);
 
   // Safe GA4 & Meta Pixel injection when configured in Site Settings (public routes)

@@ -71,6 +71,7 @@ export function BrandLogo({
     <img
       src={trimmed}
       alt={alt}
+      decoding="async"
       className={imgClassName}
       referrerPolicy="no-referrer"
       onError={() => setFailed(true)}

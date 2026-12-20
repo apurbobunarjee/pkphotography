@@ -2,6 +2,7 @@ import 'dotenv/config';
 import fs from 'node:fs';
 import path from 'node:path';
 import bcrypt from 'bcryptjs';
+import compression from 'compression';
 import express from 'express';
 import {
   clearAdminSessionCookie,
@@ -37,6 +38,7 @@ import { createStudioNotification } from './server/notifications.ts';
 import { registerPortfolioRoutes } from './server/portfolioRoutes.ts';
 import { registerProofingRoutes } from './server/proofingRoutes.ts';
 import { createRedirectMiddleware, registerSeoAndAdminRoutes } from './server/seoAdminRoutes.ts';
+import { injectSeoIntoHtml, resolvePageSeoForRequest } from './server/seoRenderer.ts';
 import { registerStoreRoutes } from './server/storeRoutes.ts';
 import { registerTeamRoutes } from './server/teamRoutes.ts';
 
@@ -94,15 +96,6 @@ function parseByteRange(
 
   if (start < 0 || end < start || start >= totalSize) return null;
   return { start, end };
-}
-
-function escapeHtmlAttr(str: string): string {
-  return String(str || '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
 }
 
 const KNOWN_STATIC_FRONTEND_PATHS = new Set<string>([
@@ -163,7 +156,20 @@ async function isKnownFrontendRoute(rawPathname: string, db: DbClient): Promise<
   const storySubMatch = normalized.match(/^\/story\/([^/]+)(?:\/([^/]+))?$/);
   if (storySubMatch) {
     const slug = safeDecodeSegment(storySubMatch[1]);
+    const subSlug = storySubMatch[2] ? safeDecodeSegment(storySubMatch[2]) : null;
     if (!slug) return false;
+    if (subSlug) {
+      const parent = await db.queryOne<{ id: number }>(
+        'SELECT id FROM albums WHERE slug = ? LIMIT 1',
+        [slug]
+      );
+      if (!parent) return false;
+      const child = await db.queryOne<{ id: number }>(
+        'SELECT id FROM albums WHERE slug = ? AND parent_album_id = ? LIMIT 1',
+        [subSlug, Number(parent.id)]
+      );
+      return Boolean(child);
+    }
     const [album, story] = await Promise.all([
       db.queryOne<{ id: number }>('SELECT id FROM albums WHERE slug = ? LIMIT 1', [slug]),
       db.queryOne<{ id: number }>('SELECT id FROM stories WHERE slug = ? LIMIT 1', [slug]),
@@ -218,152 +224,6 @@ async function isKnownFrontendRoute(rawPathname: string, db: DbClient): Promise<
   return false;
 }
 
-interface ResolvedPageSeo {
-  title: string;
-  description: string;
-  ogTitle: string;
-  ogDescription: string;
-  ogImageUrl: string;
-  twitterCardType: string;
-}
-
-async function resolvePageSeoForRequest(
-  rawPathname: string,
-  db: DbClient,
-  isNotFound: boolean
-): Promise<ResolvedPageSeo> {
-  if (isNotFound) {
-    return {
-      title: 'Page Not Found (404) — PK Photography',
-      description: 'The requested page could not be found on PK Photography.',
-      ogTitle: 'Page Not Found — PK Photography',
-      ogDescription: 'Explore PK Photography wedding stories, packages, and booking.',
-      ogImageUrl: '',
-      twitterCardType: 'summary',
-    };
-  }
-
-  const normalized = rawPathname.length > 1 ? rawPathname.replace(/\/+$/, '') : '/';
-
-  // Dynamic journal post meta
-  const journalMatch = normalized.match(/^\/journal\/([^/]+)$/);
-  if (journalMatch) {
-    const slug = safeDecodeSegment(journalMatch[1]);
-    const post = slug
-      ? await db.queryOne<Record<string, unknown>>(
-          'SELECT title, excerpt, meta_title, meta_description, og_image_url, cover_image_url FROM blog_posts WHERE slug = ? AND is_published = 1 LIMIT 1',
-          [slug]
-        )
-      : null;
-    if (post) {
-      const title = String(post.meta_title || post.title || 'Journal — PK Photography');
-      const desc = String(post.meta_description || post.excerpt || '');
-      return {
-        title,
-        description: desc,
-        ogTitle: title,
-        ogDescription: desc,
-        ogImageUrl: String(post.og_image_url || post.cover_image_url || ''),
-        twitterCardType: 'summary_large_image',
-      };
-    }
-  }
-
-  const row =
-    (await db.queryOne<Record<string, unknown>>(
-      'SELECT * FROM seo_meta WHERE page_path = ? LIMIT 1',
-      [normalized]
-    )) ||
-    (normalized.startsWith('/packages/')
-      ? await db.queryOne<Record<string, unknown>>(
-          'SELECT * FROM seo_meta WHERE page_path = ? LIMIT 1',
-          ['/packages']
-        )
-      : null) ||
-    (await db.queryOne<Record<string, unknown>>(
-      'SELECT * FROM seo_meta WHERE page_path = ? LIMIT 1',
-      ['/']
-    ));
-
-  if (row) {
-    const title = String(row.meta_title || 'PK Photography — Wedding Photography & Cinematography');
-    const description = String(row.meta_description || '');
-    return {
-      title,
-      description,
-      ogTitle: String(row.og_title || title),
-      ogDescription: String(row.og_description || description),
-      ogImageUrl: String(row.og_image_url || ''),
-      twitterCardType: String(row.twitter_card_type || 'summary_large_image'),
-    };
-  }
-
-  return {
-    title: 'PK Photography (পিকে ফটোগ্রাফি) — Wedding Photography & Cinematography',
-    description:
-      'PK Photography (পিকে ফটোগ্রাফি) — Premier wedding photography & cinematography studio based in Sreemangal, Bangladesh.',
-    ogTitle: 'PK Photography (পিকে ফটোগ্রাফি)',
-    ogDescription: 'Others Capture Images, We Capture Emotions.',
-    ogImageUrl: '',
-    twitterCardType: 'summary_large_image',
-  };
-}
-
-function injectSeoIntoHtml(
-  html: string,
-  seo: ResolvedPageSeo,
-  req: express.Request,
-  isNotFound: boolean
-): string {
-  const proto = (req.headers['x-forwarded-proto'] as string)?.split(',')[0]?.trim() || req.protocol || 'http';
-  const host = req.get('host') || `localhost:${PORT}`;
-  const origin = `${proto}://${host}`;
-  const canonicalUrl = `${origin}${req.path === '/' ? '/' : req.path.replace(/\/+$/, '')}`;
-  const ogImageAbs = seo.ogImageUrl
-    ? /^https?:\/\//i.test(seo.ogImageUrl)
-      ? seo.ogImageUrl
-      : `${origin}${seo.ogImageUrl.startsWith('/') ? seo.ogImageUrl : `/${seo.ogImageUrl}`}`
-    : '';
-
-  const safeTitle = escapeHtmlAttr(seo.title);
-  const safeDesc = escapeHtmlAttr(seo.description);
-  const safeOgTitle = escapeHtmlAttr(seo.ogTitle || seo.title);
-  const safeOgDesc = escapeHtmlAttr(seo.ogDescription || seo.description);
-  const safeOgImg = escapeHtmlAttr(ogImageAbs);
-  const safeCard = escapeHtmlAttr(seo.twitterCardType || 'summary_large_image');
-  const safeCanonical = escapeHtmlAttr(canonicalUrl);
-
-  let out = html;
-  out = out.replace(/<title>[\s\S]*?<\/title>/i, `<title>${safeTitle}</title>`);
-  out = out.replace(/<meta\s+name="description"[^>]*>/i, '');
-  out = out.replace(/<meta\s+property="og:title"[^>]*>/gi, '');
-  out = out.replace(/<meta\s+property="og:description"[^>]*>/gi, '');
-  out = out.replace(/<meta\s+property="og:image"[^>]*>/gi, '');
-  out = out.replace(/<meta\s+property="og:url"[^>]*>/gi, '');
-  out = out.replace(/<meta\s+name="twitter:card"[^>]*>/gi, '');
-  out = out.replace(/<meta\s+name="twitter:title"[^>]*>/gi, '');
-  out = out.replace(/<meta\s+name="twitter:description"[^>]*>/gi, '');
-  out = out.replace(/<meta\s+name="twitter:image"[^>]*>/gi, '');
-
-  const tags = [
-    `<meta name="description" content="${safeDesc}" />`,
-    isNotFound ? `<meta name="robots" content="noindex, nofollow" />` : '',
-    `<meta property="og:title" content="${safeOgTitle}" />`,
-    `<meta property="og:description" content="${safeOgDesc}" />`,
-    `<meta property="og:url" content="${safeCanonical}" />`,
-    safeOgImg ? `<meta property="og:image" content="${safeOgImg}" />` : '',
-    `<meta name="twitter:card" content="${safeCard}" />`,
-    `<meta name="twitter:title" content="${safeOgTitle}" />`,
-    `<meta name="twitter:description" content="${safeOgDesc}" />`,
-    safeOgImg ? `<meta name="twitter:image" content="${safeOgImg}" />` : '',
-  ]
-    .filter(Boolean)
-    .join('\n    ');
-
-  out = out.replace(/<\/head>/i, `    ${tags}\n  </head>`);
-  return out;
-}
-
 async function startServer() {
   const db = await getDb();
   const app = express();
@@ -377,6 +237,15 @@ async function startServer() {
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
   app.use(securityHeadersMiddleware);
+  app.use(
+    compression({
+      threshold: 512,
+      filter: (req, res) => {
+        if (req.path.startsWith('/uploads/')) return false;
+        return compression.filter(req, res);
+      },
+    })
+  );
   app.use(express.json({ limit: '2mb' }));
 
   // Serve processed WebP uploads, watermarks, and validated video/audio resiliently:
@@ -896,8 +765,11 @@ async function startServer() {
         const seo = await resolvePageSeoForRequest(req.path, db, !known);
         const rawHtml = fs.readFileSync(indexPath, 'utf-8');
         const transformed = await vite.transformIndexHtml(req.originalUrl, rawHtml);
-        const finalHtml = injectSeoIntoHtml(transformed, seo, req, !known);
-        res.setHeader('Cache-Control', 'no-store');
+        const finalHtml = injectSeoIntoHtml(transformed, seo);
+        res.setHeader(
+          'Cache-Control',
+          seo.noindex || !known ? 'no-store' : 'public, max-age=0, must-revalidate'
+        );
         res.status(known ? 200 : 404).type('text/html; charset=utf-8').send(finalHtml);
       } catch (err) {
         vite.ssrFixStacktrace(err as Error);
@@ -906,7 +778,19 @@ async function startServer() {
     });
   } else {
     const distPath = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distPath, { index: false }));
+    app.use(
+      '/assets',
+      express.static(path.join(distPath, 'assets'), {
+        maxAge: '1y',
+        immutable: true,
+      })
+    );
+    app.use(
+      express.static(distPath, {
+        index: false,
+        maxAge: '7d',
+      })
+    );
     app.get('*', async (req, res) => {
       const indexFile = path.join(distPath, 'index.html');
       if (!fs.existsSync(indexFile)) {
@@ -917,8 +801,11 @@ async function startServer() {
         const known = await isKnownFrontendRoute(req.path, db);
         const seo = await resolvePageSeoForRequest(req.path, db, !known);
         const rawHtml = fs.readFileSync(indexFile, 'utf-8');
-        const finalHtml = injectSeoIntoHtml(rawHtml, seo, req, !known);
-        res.setHeader('Cache-Control', 'no-store');
+        const finalHtml = injectSeoIntoHtml(rawHtml, seo);
+        res.setHeader(
+          'Cache-Control',
+          seo.noindex || !known ? 'no-store' : 'public, max-age=0, must-revalidate'
+        );
         res.status(known ? 200 : 404).type('text/html; charset=utf-8').send(finalHtml);
       } catch (err) {
         console.error('Production HTML serve error:', err);

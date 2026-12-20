@@ -25,6 +25,7 @@ import {
   UPLOADS_ROOT,
 } from './mediaProcessor.ts';
 import { uploadRateLimiter } from './security.ts';
+import { getCanonicalSiteUrl } from './seoRenderer.ts';
 
 const ALLOWED_ROLES: UserRole[] = ['super_admin', 'editor', 'client'];
 
@@ -106,14 +107,18 @@ function escapeXml(str: string): string {
     .replace(/'/g, '&apos;');
 }
 
-function getBaseUrl(req: Request): string {
-  const envUrl = process.env.APP_URL?.trim();
-  if (envUrl && /^https?:\/\//i.test(envUrl) && !envUrl.includes('MY_APP_URL')) {
-    return envUrl.replace(/\/$/, '');
-  }
-  const proto = req.protocol || 'http';
-  const host = req.get('host') || `localhost:${process.env.PORT || 3000}`;
-  return `${proto}://${host}`.replace(/\/$/, '');
+function getBaseUrl(_req?: Request): string {
+  return getCanonicalSiteUrl();
+}
+
+function formatIsoDateOnly(raw: unknown, fallback: string): string {
+  if (!raw) return fallback;
+  const s = String(raw).trim();
+  const match = s.match(/^(\d{4}-\d{2}-\d{2})/);
+  if (match) return match[1];
+  const parsed = new Date(s);
+  if (Number.isNaN(parsed.getTime())) return fallback;
+  return parsed.toISOString().slice(0, 10);
 }
 
 function resolveAbsoluteUrl(baseUrl: string, rawPath: string): string {
@@ -376,25 +381,70 @@ export function registerSeoAndAdminRoutes(app: Express, db: DbClient): void {
      ========================================================= */
 
   app.get('/robots.txt', async (req, res) => {
+    const baseUrl = getBaseUrl(req);
+    const requiredDisallows = [
+      '/admin',
+      '/admin/',
+      '/api/',
+      '/client/',
+      '/gallery/',
+      '/order/',
+      '/checkout',
+      '/order-success',
+    ];
+
+    const buildDefaultRobots = () =>
+      [
+        'User-agent: *',
+        'Allow: /',
+        ...requiredDisallows.map((p) => `Disallow: ${p}`),
+        '',
+        `Sitemap: ${baseUrl}/sitemap.xml`,
+        `Sitemap: ${baseUrl}/image-sitemap.xml`,
+        '',
+      ].join('\n');
+
     try {
       const settings = await getSettingsMap(db);
-      const baseUrl = getBaseUrl(req);
-      let body =
-        settings.robots_txt?.trim() ||
-        'User-agent: *\nAllow: /\nDisallow: /admin/\nDisallow: /api/\n';
-      if (!/Sitemap:/i.test(body)) {
-        body += `\nSitemap: ${baseUrl}/sitemap.xml\nSitemap: ${baseUrl}/image-sitemap.xml\n`;
+      const rawCustom = settings.robots_txt?.trim() || '';
+
+      let lines: string[];
+      if (!rawCustom) {
+        lines = buildDefaultRobots().split('\n');
       } else {
-        body = body
-          .replace(/Sitemap:\s*\/sitemap\.xml/gi, `Sitemap: ${baseUrl}/sitemap.xml`)
-          .replace(/Sitemap:\s*\/image-sitemap\.xml/gi, `Sitemap: ${baseUrl}/image-sitemap.xml`);
+        // Normalize existing custom directives while ensuring all private/admin routes are disallowed
+        // and Sitemap points to the canonical production URL.
+        const rawLines = rawCustom
+          .split(/\r?\n/)
+          .map((l) => l.trim())
+          .filter((l) => !/^Sitemap:/i.test(l));
+
+        const existingDisallows = new Set(
+          rawLines
+            .filter((l) => /^Disallow:/i.test(l))
+            .map((l) => l.replace(/^Disallow:\s*/i, '').trim())
+        );
+
+        lines = [...rawLines];
+        if (!lines.some((l) => /^User-agent:/i.test(l))) {
+          lines.unshift('User-agent: *', 'Allow: /');
+        }
+        for (const pathRule of requiredDisallows) {
+          if (!existingDisallows.has(pathRule)) {
+            lines.push(`Disallow: ${pathRule}`);
+          }
+        }
+        lines.push('', `Sitemap: ${baseUrl}/sitemap.xml`, `Sitemap: ${baseUrl}/image-sitemap.xml`, '');
       }
+
       res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-      res.send(body);
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      res.send(lines.join('\n'));
     } catch (err) {
       console.error('GET /robots.txt error:', err);
       res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-      res.send('User-agent: *\nAllow: /\nDisallow: /admin/\n');
+      res.setHeader('Cache-Control', 'public, max-age=300');
+      res.send(buildDefaultRobots());
     }
   });
 
@@ -405,62 +455,118 @@ export function registerSeoAndAdminRoutes(app: Express, db: DbClient): void {
 
       const staticPages = [
         { loc: '/', priority: '1.0', freq: 'weekly' },
-        { loc: '/about', priority: '0.8', freq: 'monthly' },
         { loc: '/packages', priority: '0.9', freq: 'weekly' },
         { loc: '/packages/wedding', priority: '0.9', freq: 'weekly' },
-        { loc: '/packages/outdoor', priority: '0.8', freq: 'weekly' },
+        { loc: '/packages/outdoor', priority: '0.85', freq: 'weekly' },
         { loc: '/portfolio', priority: '0.9', freq: 'weekly' },
         { loc: '/stories', priority: '0.9', freq: 'weekly' },
-        { loc: '/store', priority: '0.9', freq: 'weekly' },
         { loc: '/journal', priority: '0.9', freq: 'weekly' },
-        { loc: '/why-us', priority: '0.7', freq: 'monthly' },
+        { loc: '/about', priority: '0.8', freq: 'monthly' },
+        { loc: '/why-us', priority: '0.75', freq: 'monthly' },
         { loc: '/book', priority: '0.9', freq: 'weekly' },
+        { loc: '/store', priority: '0.85', freq: 'weekly' },
         { loc: '/career', priority: '0.6', freq: 'monthly' },
       ];
 
-      const [albums, products, posts] = await Promise.all([
-        db.query<{ slug: string; created_at: string }>(
-          'SELECT slug, created_at FROM albums WHERE is_published = 1 ORDER BY sort_order ASC, id DESC'
+      const [albums, mediaLatestRows, posts, seoRows] = await Promise.all([
+        db.query<{
+          id: number;
+          slug: string;
+          parent_album_id: number | null;
+          created_at: string;
+        }>(
+          'SELECT id, slug, parent_album_id, created_at FROM albums WHERE is_published = 1 ORDER BY sort_order ASC, id DESC'
         ),
-        db.query<{ slug: string; created_at: string }>(
-          'SELECT slug, created_at FROM store_products WHERE is_active = 1 ORDER BY sort_order ASC, id DESC'
+        db.query<{ album_id: number; latest_at: string }>(
+          'SELECT album_id, MAX(created_at) AS latest_at FROM media_items WHERE album_id IS NOT NULL GROUP BY album_id'
         ),
-        db.query<{ slug: string; updated_at: string; published_at: string | null }>(
-          'SELECT slug, updated_at, published_at FROM blog_posts WHERE is_published = 1 ORDER BY published_at DESC, id DESC'
+        db.query<{
+          slug: string;
+          updated_at: string | null;
+          published_at: string | null;
+          created_at: string | null;
+        }>(
+          'SELECT slug, updated_at, published_at, created_at FROM blog_posts WHERE is_published = 1 ORDER BY published_at DESC, id DESC'
+        ),
+        db.query<{ page_path: string; updated_at: string | null }>(
+          'SELECT page_path, updated_at FROM seo_meta'
         ),
       ]);
 
+      const seoUpdatedMap = new Map<string, string>();
+      for (const row of seoRows) {
+        if (row.page_path && row.updated_at) {
+          seoUpdatedMap.set(String(row.page_path), formatIsoDateOnly(row.updated_at, today));
+        }
+      }
+
+      const mediaLatestByAlbum = new Map<number, string>();
+      for (const row of mediaLatestRows) {
+        if (row.album_id && row.latest_at) {
+          mediaLatestByAlbum.set(Number(row.album_id), formatIsoDateOnly(row.latest_at, today));
+        }
+      }
+
+      const publishedAlbumById = new Map<
+        number,
+        { id: number; slug: string; parent_album_id: number | null; created_at: string }
+      >();
+      for (const a of albums) {
+        publishedAlbumById.set(Number(a.id), a);
+      }
+
+      const seenLocs = new Set<string>();
       const urlEntries: string[] = [];
 
-      for (const page of staticPages) {
+      const pushUrl = (locPath: string, lastmod: string, freq: string, priority: string) => {
+        const fullLoc = locPath === '/' ? `${baseUrl}/` : `${baseUrl}${locPath}`;
+        if (seenLocs.has(fullLoc)) return;
+        seenLocs.add(fullLoc);
         urlEntries.push(
-          `  <url>\n    <loc>${escapeXml(`${baseUrl}${page.loc}`)}</loc>\n    <lastmod>${today}</lastmod>\n    <changefreq>${page.freq}</changefreq>\n    <priority>${page.priority}</priority>\n  </url>`
+          `  <url>\n    <loc>${escapeXml(fullLoc)}</loc>\n    <lastmod>${escapeXml(lastmod)}</lastmod>\n    <changefreq>${freq}</changefreq>\n    <priority>${priority}</priority>\n  </url>`
         );
+      };
+
+      for (const page of staticPages) {
+        const lastmod = seoUpdatedMap.get(page.loc) || today;
+        pushUrl(page.loc, lastmod, page.freq, page.priority);
       }
 
       for (const album of albums) {
-        const lastmod = String(album.created_at || today).slice(0, 10);
-        urlEntries.push(
-          `  <url>\n    <loc>${escapeXml(`${baseUrl}/stories?album=${encodeURIComponent(album.slug)}`)}</loc>\n    <lastmod>${escapeXml(lastmod)}</lastmod>\n    <changefreq>monthly</changefreq>\n    <priority>0.8</priority>\n  </url>`
-        );
-      }
+        const albumSlug = String(album.slug || '').trim();
+        if (!albumSlug) continue;
+        const albumDate = formatIsoDateOnly(album.created_at, today);
+        const mediaDate = mediaLatestByAlbum.get(Number(album.id));
+        const lastmod = mediaDate && mediaDate > albumDate ? mediaDate : albumDate;
 
-      for (const product of products) {
-        const lastmod = String(product.created_at || today).slice(0, 10);
-        urlEntries.push(
-          `  <url>\n    <loc>${escapeXml(`${baseUrl}/store?product=${encodeURIComponent(product.slug)}`)}</loc>\n    <lastmod>${escapeXml(lastmod)}</lastmod>\n    <changefreq>weekly</changefreq>\n    <priority>0.8</priority>\n  </url>`
-        );
+        if (album.parent_album_id === null || album.parent_album_id === undefined) {
+          pushUrl(`/story/${encodeURIComponent(albumSlug)}`, lastmod, 'monthly', '0.8');
+        } else {
+          const parent = publishedAlbumById.get(Number(album.parent_album_id));
+          if (parent && parent.slug) {
+            pushUrl(
+              `/story/${encodeURIComponent(String(parent.slug))}/${encodeURIComponent(albumSlug)}`,
+              lastmod,
+              'monthly',
+              '0.75'
+            );
+          }
+        }
       }
 
       for (const post of posts) {
-        const lastmod = String(post.updated_at || post.published_at || today).slice(0, 10);
-        urlEntries.push(
-          `  <url>\n    <loc>${escapeXml(`${baseUrl}/journal/${encodeURIComponent(post.slug)}`)}</loc>\n    <lastmod>${escapeXml(lastmod)}</lastmod>\n    <changefreq>monthly</changefreq>\n    <priority>0.85</priority>\n  </url>`
+        const postSlug = String(post.slug || '').trim();
+        if (!postSlug) continue;
+        const lastmod = formatIsoDateOnly(
+          post.updated_at || post.published_at || post.created_at,
+          today
         );
+        pushUrl(`/journal/${encodeURIComponent(postSlug)}`, lastmod, 'monthly', '0.85');
       }
 
       const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urlEntries.join('\n')}\n</urlset>\n`;
       res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+      res.setHeader('Cache-Control', 'public, max-age=1800');
       res.send(xml);
     } catch (err) {
       console.error('GET /sitemap.xml error:', err);
@@ -471,8 +577,13 @@ export function registerSeoAndAdminRoutes(app: Express, db: DbClient): void {
   app.get('/image-sitemap.xml', async (req, res) => {
     try {
       const baseUrl = getBaseUrl(req);
-      const albums = await db.query<{ id: number; slug: string; title: string }>(
-        'SELECT id, slug, title FROM albums WHERE is_published = 1 ORDER BY sort_order ASC, id DESC'
+      const albums = await db.query<{
+        id: number;
+        slug: string;
+        title: string;
+        parent_album_id: number | null;
+      }>(
+        'SELECT id, slug, title, parent_album_id FROM albums WHERE is_published = 1 ORDER BY sort_order ASC, id DESC'
       );
       const mediaRows = await db.query<{
         album_id: number;
@@ -483,6 +594,7 @@ export function registerSeoAndAdminRoutes(app: Express, db: DbClient): void {
         "SELECT album_id, large_url, title, alt_text FROM media_items WHERE type = 'image' ORDER BY sort_order ASC, id ASC"
       );
 
+      const albumById = new Map(albums.map((a) => [Number(a.id), a]));
       const mediaByAlbum = new Map<number, typeof mediaRows>();
       for (const m of mediaRows) {
         const list = mediaByAlbum.get(Number(m.album_id)) || [];
@@ -494,7 +606,14 @@ export function registerSeoAndAdminRoutes(app: Express, db: DbClient): void {
       for (const album of albums) {
         const images = mediaByAlbum.get(Number(album.id)) || [];
         if (images.length === 0) continue;
-        const pageLoc = `${baseUrl}/stories?album=${encodeURIComponent(album.slug)}`;
+
+        let pageLoc = `${baseUrl}/story/${encodeURIComponent(album.slug)}`;
+        if (album.parent_album_id !== null && album.parent_album_id !== undefined) {
+          const parent = albumById.get(Number(album.parent_album_id));
+          if (!parent) continue;
+          pageLoc = `${baseUrl}/story/${encodeURIComponent(parent.slug)}/${encodeURIComponent(album.slug)}`;
+        }
+
         const imageTags = images
           .map((img) => {
             const imgLoc = resolveAbsoluteUrl(baseUrl, String(img.large_url || ''));
@@ -510,6 +629,7 @@ export function registerSeoAndAdminRoutes(app: Express, db: DbClient): void {
 
       const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">\n${entries.join('\n')}\n</urlset>\n`;
       res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+      res.setHeader('Cache-Control', 'public, max-age=1800');
       res.send(xml);
     } catch (err) {
       console.error('GET /image-sitemap.xml error:', err);

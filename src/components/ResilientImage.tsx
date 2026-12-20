@@ -8,6 +8,7 @@ interface ResilientImageProps {
   style?: React.CSSProperties;
   fallbackTitle?: string;
   loading?: 'lazy' | 'eager';
+  decoding?: 'async' | 'sync' | 'auto';
 }
 
 export function ResilientImage({
@@ -17,6 +18,7 @@ export function ResilientImage({
   style,
   fallbackTitle,
   loading = 'lazy',
+  decoding = 'async',
 }: ResilientImageProps) {
   const [failed, setFailed] = useState(false);
 
@@ -45,6 +47,7 @@ export function ResilientImage({
       src={src}
       alt={alt}
       loading={loading}
+      decoding={decoding}
       referrerPolicy="no-referrer"
       onError={() => setFailed(true)}
       className={className}
