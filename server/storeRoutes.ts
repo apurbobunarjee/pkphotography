@@ -6,6 +6,8 @@ import { requireAuth } from './auth.ts';
 import type { DbClient } from './db.ts';
 import {
   ensureLocalUploadFromBlob,
+  isAllowedImageFilename,
+  isAllowedImageMime,
   processUploadedImage,
   resolveReadableMediaPath,
 } from './mediaProcessor.ts';
@@ -16,6 +18,7 @@ import {
 } from './payments/gateways.ts';
 import type { GatewayKey } from './payments/types.ts';
 import { createStudioNotification } from './notifications.ts';
+import { orderRateLimiter, uploadRateLimiter } from './security.ts';
 
 const ALLOWED_PRODUCT_TYPES = [
   'framed_print',
@@ -42,9 +45,11 @@ const productImageUpload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 12 * 1024 * 1024, files: 1 },
   fileFilter: (_req, file, cb) => {
-    const allowed = ['image/jpeg', 'image/png', 'image/webp'];
-    if (allowed.includes(file.mimetype)) cb(null, true);
-    else cb(new Error('Only JPEG, PNG, and WebP images are supported.'));
+    if (isAllowedImageMime(file.mimetype) && isAllowedImageFilename(file.originalname)) {
+      cb(null, true);
+    } else {
+      cb(new Error('Only JPEG, PNG, and WebP images are supported.'));
+    }
   },
 });
 
@@ -184,6 +189,27 @@ function verifyDigitalDownloadSig(
   return crypto.timingSafeEqual(a, b);
 }
 
+function verifyOrderAccessToken(storedToken: unknown, providedToken: unknown): boolean {
+  const stored = typeof storedToken === 'string' ? storedToken.trim() : '';
+  const provided = typeof providedToken === 'string' ? providedToken.trim() : '';
+  if (!stored || !provided || stored.length < 16) return false;
+  const a = Buffer.from(stored, 'utf8');
+  const b = Buffer.from(provided, 'utf8');
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+function extractOrderTokenFromRequest(req: {
+  query?: Record<string, unknown>;
+  headers?: Record<string, unknown>;
+  body?: Record<string, unknown>;
+}): string {
+  const q = typeof req.query?.token === 'string' ? req.query.token : '';
+  const h = typeof req.headers?.['x-order-token'] === 'string' ? req.headers['x-order-token'] : '';
+  const b = typeof req.body?.token === 'string' ? req.body.token : '';
+  return sanitizeString(q || h || b, 160);
+}
+
 async function validateCouponServerSide(
   db: DbClient,
   rawCode: string,
@@ -273,7 +299,11 @@ async function getNextOrderCode(db: DbClient): Promise<string> {
   return `${prefix}${String(maxSeq + 1).padStart(4, '0')}`;
 }
 
-async function buildSafeOrderResponse(db: DbClient, orderRow: Record<string, unknown>) {
+async function buildSafeOrderResponse(
+  db: DbClient,
+  orderRow: Record<string, unknown>,
+  options?: { includeAccessToken?: boolean }
+) {
   const orderId = Number(orderRow.id);
   const orderCode = String(orderRow.order_code);
   const paymentStatus = String(orderRow.payment_status);
@@ -341,6 +371,9 @@ async function buildSafeOrderResponse(db: DbClient, orderRow: Record<string, unk
     paymentStatus,
     orderStatus: String(orderRow.order_status || 'New'),
     gatewayTxId: orderRow.gateway_tx_id ? String(orderRow.gateway_tx_id) : null,
+    ...(options?.includeAccessToken
+      ? { accessToken: orderRow.access_token ? String(orderRow.access_token) : '' }
+      : {}),
     canSandboxPay: !isPaid && isSandboxMode,
     createdAt: String(orderRow.created_at || ''),
     items,
@@ -393,7 +426,7 @@ export function registerStoreRoutes(app: Express, db: DbClient): void {
     }
   });
 
-  app.post('/api/store/coupons/validate', async (req, res) => {
+  app.post('/api/store/coupons/validate', orderRateLimiter, async (req, res) => {
     try {
       const code = sanitizeString(req.body?.code, 60);
       const subtotalBdt = Math.max(0, Math.round(Number(req.body?.subtotalBdt ?? 0)));
@@ -442,7 +475,7 @@ export function registerStoreRoutes(app: Express, db: DbClient): void {
   });
 
   // Create Order (Strict Server-Side Totals + Atomic Coupon Usage Increment)
-  app.post('/api/orders', async (req, res) => {
+  app.post('/api/orders', orderRateLimiter, async (req, res) => {
     try {
       const body = req.body ?? {};
       const customerName = sanitizeString(body.customerName, 160);
@@ -592,12 +625,14 @@ export function registerStoreRoutes(app: Express, db: DbClient): void {
       const totalBdt = afterDiscount + shippingBdt;
 
       const orderCode = await getNextOrderCode(db);
+      const accessToken = crypto.randomBytes(32).toString('hex');
       const nowStr = new Date().toISOString().slice(0, 19).replace('T', ' ');
 
       const adapter = PAYMENT_GATEWAYS[paymentMethodRaw];
       const appUrl = (process.env.APP_URL || 'http://localhost:3000').replace(/\/$/, '');
       const paymentSession = await adapter.createSession({
         orderCode,
+        accessToken,
         amountBdt: totalBdt,
         currency,
         customerName,
@@ -609,10 +644,11 @@ export function registerStoreRoutes(app: Express, db: DbClient): void {
 
       const ins = await db.execute(
         `INSERT INTO orders
-          (order_code, customer_name, customer_email, customer_phone, shipping_address, subtotal_bdt, discount_bdt, shipping_bdt, total_bdt, coupon_code, currency, payment_method, payment_status, order_status, gateway_tx_id, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 'New', ?, ?)`,
+          (order_code, access_token, customer_name, customer_email, customer_phone, shipping_address, subtotal_bdt, discount_bdt, shipping_bdt, total_bdt, coupon_code, currency, payment_method, payment_status, order_status, gateway_tx_id, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 'New', ?, ?)`,
         [
           orderCode,
+          accessToken,
           customerName,
           customerEmail,
           customerPhone,
@@ -658,7 +694,9 @@ export function registerStoreRoutes(app: Express, db: DbClient): void {
         'SELECT * FROM orders WHERE id = ? LIMIT 1',
         [orderId]
       );
-      const order = orderRow ? await buildSafeOrderResponse(db, orderRow) : { orderCode };
+      const order = orderRow
+        ? await buildSafeOrderResponse(db, orderRow, { includeAccessToken: true })
+        : { orderCode, accessToken };
 
       res.status(201).json({ order, paymentSession });
     } catch (err) {
@@ -667,15 +705,20 @@ export function registerStoreRoutes(app: Express, db: DbClient): void {
     }
   });
 
-  // Safe Sandbox Payment Confirmation (Strictly blocked when gateway is in Live mode!)
-  app.post('/api/orders/:orderCode/sandbox-pay', async (req, res) => {
+  // Safe Sandbox Payment Confirmation (Requires matching order access token + Sandbox mode)
+  app.post('/api/orders/:orderCode/sandbox-pay', orderRateLimiter, async (req, res) => {
     try {
       const orderCode = sanitizeString(req.params.orderCode, 60);
+      const providedToken = extractOrderTokenFromRequest(req);
+      if (!orderCode || !providedToken) {
+        res.status(404).json({ error: 'Order not found.' });
+        return;
+      }
       const orderRow = await db.queryOne<Record<string, unknown>>(
         'SELECT * FROM orders WHERE order_code = ? LIMIT 1',
         [orderCode]
       );
-      if (!orderRow) {
+      if (!orderRow || !verifyOrderAccessToken(orderRow.access_token, providedToken)) {
         res.status(404).json({ error: 'Order not found.' });
         return;
       }
@@ -735,15 +778,20 @@ export function registerStoreRoutes(app: Express, db: DbClient): void {
     }
   });
 
-  // Safe Public Order Confirmation Summary (Signed digital links ONLY when payment_status === 'paid')
+  // Token-Protected Public Order Confirmation Summary (NEVER exposes PII without valid access_token)
   app.get('/api/orders/:orderCode', async (req, res) => {
     try {
       const orderCode = sanitizeString(req.params.orderCode, 60);
+      const providedToken = extractOrderTokenFromRequest(req);
+      if (!orderCode || !providedToken) {
+        res.status(404).json({ error: 'Order not found.' });
+        return;
+      }
       const orderRow = await db.queryOne<Record<string, unknown>>(
         'SELECT * FROM orders WHERE order_code = ? LIMIT 1',
         [orderCode]
       );
-      if (!orderRow) {
+      if (!orderRow || !verifyOrderAccessToken(orderRow.access_token, providedToken)) {
         res.status(404).json({ error: 'Order not found.' });
         return;
       }
@@ -829,7 +877,18 @@ export function registerStoreRoutes(app: Express, db: DbClient): void {
   app.post(
     '/api/admin/store/upload-image',
     requireAuth,
-    productImageUpload.single('file'),
+    uploadRateLimiter,
+    (req, res, next) => {
+      productImageUpload.single('file')(req, res, (err) => {
+        if (err) {
+          res.status(400).json({
+            error: err instanceof Error ? err.message : 'Invalid product image upload.',
+          });
+          return;
+        }
+        next();
+      });
+    },
     async (req, res) => {
       try {
         const file = req.file;
@@ -839,6 +898,7 @@ export function registerStoreRoutes(app: Express, db: DbClient): void {
         }
         const processed = await processUploadedImage(file.buffer, file.mimetype, {
           applyWatermark: false,
+          originalFilename: file.originalname,
           watermark: {
             enabled: false,
             mode: 'text',
@@ -853,8 +913,11 @@ export function registerStoreRoutes(app: Express, db: DbClient): void {
           thumbUrl: processed.thumbUrl,
         });
       } catch (err) {
+        const message =
+          err instanceof Error && err.message ? err.message : 'Failed to process product image.';
+        const status = /valid|supported|exceeds|signature|empty|corrupt/i.test(message) ? 400 : 500;
         console.error('POST /api/admin/store/upload-image error:', err);
-        res.status(500).json({ error: 'Failed to process product image.' });
+        res.status(status).json({ error: message });
       }
     }
   );
@@ -1221,7 +1284,9 @@ export function registerStoreRoutes(app: Express, db: DbClient): void {
       const rows = await db.query<Record<string, unknown>>(
         'SELECT * FROM orders ORDER BY id DESC'
       );
-      const orders = await Promise.all(rows.map((r) => buildSafeOrderResponse(db, r)));
+      const orders = await Promise.all(
+        rows.map((r) => buildSafeOrderResponse(db, r, { includeAccessToken: true }))
+      );
       res.json({ orders });
     } catch (err) {
       console.error('GET /api/admin/store/orders error:', err);
@@ -1262,7 +1327,11 @@ export function registerStoreRoutes(app: Express, db: DbClient): void {
         'SELECT * FROM orders WHERE id = ? LIMIT 1',
         [id]
       );
-      res.json({ order: updated ? await buildSafeOrderResponse(db, updated) : { id } });
+      res.json({
+        order: updated
+          ? await buildSafeOrderResponse(db, updated, { includeAccessToken: true })
+          : { id },
+      });
     } catch (err) {
       console.error('PUT /api/admin/store/orders/:id error:', err);
       res.status(500).json({ error: 'Failed to update order.' });

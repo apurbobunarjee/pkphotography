@@ -43,6 +43,7 @@ import {
   type WatermarkConfig,
   type WatermarkPosition,
 } from './mediaProcessor.ts';
+import { loginRateLimiter } from './security.ts';
 
 type DownloadPermission = 'none' | 'low_res_watermarked' | 'full_res_zip';
 type SelectionStatus = 'open' | 'submitted' | 'locked';
@@ -803,7 +804,7 @@ export function registerProofingRoutes(app: Express, db: DbClient): void {
   });
 
   // Password Unlock -> Issues short-lived gallery-scoped JWT
-  app.post('/api/client-gallery/:slug/unlock', async (req, res) => {
+  app.post('/api/client-gallery/:slug/unlock', loginRateLimiter, async (req, res) => {
     try {
       const slug = sanitizeString(req.params.slug, 160);
       const password = typeof req.body?.password === 'string' ? req.body.password.trim() : '';

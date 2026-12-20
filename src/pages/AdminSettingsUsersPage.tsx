@@ -46,10 +46,19 @@ export function AdminSettingsUsersPage() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [changingPw, setChangingPw] = useState(false);
 
-  // Backups & Orphan cleanup
+  // Backups, Media Blob Backfill & Orphan cleanup
   const [exportingBackup, setExportingBackup] = useState(false);
   const [scanningOrphans, setScanningOrphans] = useState(false);
   const [orphanReport, setOrphanReport] = useState<OrphanScanResult | null>(null);
+  const [backfillingBlobs, setBackfillingBlobs] = useState(false);
+  const [backfillReport, setBackfillReport] = useState<{
+    totalChecked: number;
+    imported: number;
+    skipped: number;
+    missing: number;
+    failed: number;
+    missingSamples?: string[];
+  } | null>(null);
 
   const flash = useCallback((type: 'ok' | 'error', text: string) => {
     setBanner({ type, text });
@@ -320,6 +329,36 @@ export function AdminSettingsUsersPage() {
       flash('error', 'Network error scanning uploads.');
     } finally {
       setScanningOrphans(false);
+    }
+  }
+
+  async function handleBackfillMediaBlobs() {
+    setBackfillingBlobs(true);
+    try {
+      const res = await authFetch('/api/admin/media/backfill-blobs', {
+        method: 'POST',
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        flash('error', data.error || 'Media blob backfill failed.');
+        return;
+      }
+      setBackfillReport({
+        totalChecked: Number(data.totalChecked || 0),
+        imported: Number(data.imported || 0),
+        skipped: Number(data.skipped || 0),
+        missing: Number(data.missing || 0),
+        failed: Number(data.failed || 0),
+        missingSamples: Array.isArray(data.missingSamples) ? data.missingSamples : [],
+      });
+      flash(
+        'ok',
+        `Media backfill complete: ${data.imported ?? 0} imported, ${data.skipped ?? 0} skipped, ${data.missing ?? 0} missing.`
+      );
+    } catch {
+      flash('error', 'Network error running media blob backfill.');
+    } finally {
+      setBackfillingBlobs(false);
     }
   }
 
@@ -1137,6 +1176,58 @@ export function AdminSettingsUsersPage() {
                           <li key={o.relativePath}>
                             {o.relativePath} ({(o.sizeBytes / 1024).toFixed(1)} KB)
                           </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Media Blobs Database Backfill */}
+              <div className="bg-white border border-[#E3E3DD] p-6 space-y-4 lg:col-span-2">
+                <div className="flex items-center gap-2.5">
+                  <Upload className="w-5 h-5 text-[#A97A1D]" />
+                  <h2 className="font-serif-en text-2xl text-[#141414]">
+                    Backfill Uploaded Media to Database (media_blobs)
+                  </h2>
+                </div>
+                <p className="text-sm text-[#5F5F5A] leading-relaxed">
+                  Safely imports existing uploaded files from{' '}
+                  <code className="bg-[#F6F6F3] px-1.5 py-0.5 text-xs">uploads/</code> referenced by
+                  albums, hero slides, logos, team portraits, package covers, store products, and
+                  blog posts into the persistent{' '}
+                  <code className="bg-[#F6F6F3] px-1.5 py-0.5 text-xs">media_blobs</code> table so
+                  they survive redeployments. Idempotent and safe to run multiple times.
+                </p>
+
+                <button
+                  type="button"
+                  disabled={backfillingBlobs}
+                  onClick={handleBackfillMediaBlobs}
+                  className="inline-flex items-center gap-2 px-5 py-3 bg-[#101010] text-white text-xs uppercase tracking-[0.18em] hover:bg-[#A97A1D] disabled:opacity-50 cursor-pointer"
+                >
+                  <Database className="w-4 h-4" />
+                  {backfillingBlobs ? 'Backfilling Media Blobs...' : 'Run Media Blob Backfill'}
+                </button>
+
+                {backfillReport && (
+                  <div className="bg-[#F6F6F3] border border-[#E3E3DD] p-4 text-xs space-y-2 tabular-nums">
+                    <p>
+                      Checked: <strong>{backfillReport.totalChecked}</strong> · Imported:{' '}
+                      <strong>{backfillReport.imported}</strong> · Skipped (already stored):{' '}
+                      <strong>{backfillReport.skipped}</strong> · Missing on disk:{' '}
+                      <strong>{backfillReport.missing}</strong>
+                      {backfillReport.failed > 0 && (
+                        <>
+                          {' '}
+                          · Failed: <strong className="text-red-700">{backfillReport.failed}</strong>
+                        </>
+                      )}
+                    </p>
+                    {backfillReport.missingSamples && backfillReport.missingSamples.length > 0 && (
+                      <ul className="max-h-32 overflow-y-auto space-y-1 font-mono text-[11px] text-[#5F5F5A]">
+                        {backfillReport.missingSamples.map((m) => (
+                          <li key={m}>Missing: {m}</li>
                         ))}
                       </ul>
                     )}

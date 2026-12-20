@@ -3,10 +3,12 @@ import multer from 'multer';
 import { requireAuth, requireRole } from './auth.ts';
 import type { DbClient } from './db.ts';
 import {
+  isAllowedImageFilename,
   isAllowedImageMime,
   processTeamPortrait,
   safeDeleteUploadUrl,
 } from './mediaProcessor.ts';
+import { uploadRateLimiter } from './security.ts';
 
 function sanitizeString(value: unknown, maxLen: number): string {
   if (typeof value !== 'string') return '';
@@ -63,7 +65,7 @@ const portraitUpload = multer({
     files: 1,
   },
   fileFilter: (_req, file, cb) => {
-    if (isAllowedImageMime(file.mimetype)) {
+    if (isAllowedImageMime(file.mimetype) && isAllowedImageFilename(file.originalname)) {
       cb(null, true);
     } else {
       cb(new Error('Only JPEG, PNG, WebP, or AVIF image files are allowed.'));
@@ -304,6 +306,7 @@ export function registerTeamRoutes(app: Express, db: DbClient): void {
   // ---------------- ADMIN: UPLOAD PORTRAIT PHOTO ----------------
   app.post(
     '/api/admin/team-members/:id/photo',
+    uploadRateLimiter,
     requireAuth,
     requireRole('super_admin', 'editor'),
     (req, res, next) => {
@@ -338,7 +341,11 @@ export function registerTeamRoutes(app: Express, db: DbClient): void {
           return;
         }
 
-        const newPhotoUrl = await processTeamPortrait(file.buffer, file.mimetype);
+        const newPhotoUrl = await processTeamPortrait(
+          file.buffer,
+          file.mimetype,
+          file.originalname
+        );
         const oldPhotoUrl = existing.photo_url ? String(existing.photo_url) : null;
 
         const now = nowTimestamp();

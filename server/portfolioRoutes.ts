@@ -4,13 +4,19 @@ import { requireAuth, requireRole } from './auth.ts';
 import type { DbClient } from './db.ts';
 import {
   deleteMediaFiles,
+  isAllowedAudioVideoFilename,
+  isAllowedAudioVideoMime,
+  isAllowedImageFilename,
   isAllowedImageMime,
+  MAX_AV_UPLOAD_BYTES,
   processUploadedImage,
+  processUploadedVideoOrAudio,
   safeDeleteUploadUrl,
   saveWatermarkLogo,
   type WatermarkConfig,
   type WatermarkPosition,
 } from './mediaProcessor.ts';
+import { uploadRateLimiter } from './security.ts';
 
 function sanitizeString(value: unknown, maxLen: number): string {
   if (typeof value !== 'string') return '';
@@ -99,14 +105,21 @@ function safeParseExif(raw: unknown): Record<string, string> | null {
 const uploadBatch = multer({
   storage: multer.memoryStorage(),
   limits: {
-    fileSize: 25 * 1024 * 1024, // 25MB per image
-    files: 100, // up to 100 images per bulk request
+    fileSize: MAX_AV_UPLOAD_BYTES, // 25MB images, up to 50MB direct video/audio
+    files: 100, // up to 100 files per bulk request
   },
   fileFilter: (_req, file, cb) => {
-    if (isAllowedImageMime(file.mimetype)) {
+    const isImg = isAllowedImageMime(file.mimetype) && isAllowedImageFilename(file.originalname);
+    const isAv =
+      isAllowedAudioVideoMime(file.mimetype) && isAllowedAudioVideoFilename(file.originalname);
+    if (isImg || isAv) {
       cb(null, true);
     } else {
-      cb(new Error('Only JPG, PNG, WebP, and AVIF images are allowed.'));
+      cb(
+        new Error(
+          'Only JPG, PNG, WebP, AVIF images, MP4/WebM videos, and MP3/WAV audio files are allowed.'
+        )
+      );
     }
   },
 });
@@ -118,7 +131,7 @@ const uploadSingle = multer({
     files: 1,
   },
   fileFilter: (_req, file, cb) => {
-    if (isAllowedImageMime(file.mimetype)) {
+    if (isAllowedImageMime(file.mimetype) && isAllowedImageFilename(file.originalname)) {
       cb(null, true);
     } else {
       cb(new Error('Only JPG, PNG, WebP, and AVIF images are allowed.'));
@@ -169,15 +182,22 @@ function mapCategoryRow(row: Record<string, unknown>) {
 }
 
 function mapMediaRow(row: Record<string, unknown>) {
+  const rawType = String(row.type || 'image');
+  const mediaType = rawType === 'video' ? 'video' : rawType === 'audio' ? 'audio' : 'image';
   return {
     id: Number(row.id),
     albumId: row.album_id !== null && row.album_id !== undefined ? Number(row.album_id) : null,
-    type: row.type === 'video' ? 'video' : 'image',
+    type: mediaType,
     originalFilename: String(row.original_filename || ''),
-    thumbUrl: String(row.thumb_url),
-    mediumUrl: String(row.medium_url),
-    largeUrl: String(row.large_url),
+    thumbUrl: String(row.thumb_url || ''),
+    mediumUrl: String(row.medium_url || ''),
+    largeUrl: String(row.large_url || ''),
     videoEmbedUrl: row.video_embed_url ? String(row.video_embed_url) : null,
+    mimeType: row.mime_type ? String(row.mime_type) : null,
+    fileSizeBytes:
+      row.file_size_bytes !== null && row.file_size_bytes !== undefined
+        ? Number(row.file_size_bytes)
+        : null,
     altText: String(row.alt_text || ''),
     title: String(row.title || ''),
     description: String(row.description || ''),
@@ -1449,9 +1469,10 @@ export function registerPortfolioRoutes(app: Express, db: DbClient): void {
     }
   });
 
-  /* ---------------- BULK MEDIA UPLOAD & MANAGEMENT ---------------- */
+  /* ---------------- BULK MEDIA UPLOAD & MANAGEMENT (Images + MP4/WebM Video + MP3/WAV Audio) ---------------- */
   app.post(
     '/api/admin/albums/:id/upload',
+    uploadRateLimiter,
     requireAuth,
     (req: Request, res: Response, next) => {
       uploadBatch.array('files', 100)(req, res, (err) => {
@@ -1481,7 +1502,7 @@ export function registerPortfolioRoutes(app: Express, db: DbClient): void {
 
         const files = (req.files as Express.Multer.File[]) || [];
         if (files.length === 0) {
-          res.status(400).json({ error: 'No valid image files received.' });
+          res.status(400).json({ error: 'No valid media files received.' });
           return;
         }
 
@@ -1498,28 +1519,74 @@ export function registerPortfolioRoutes(app: Express, db: DbClient): void {
         );
         let sortCursor = Number(maxRow?.maxOrder || 0);
         const createdItems = [];
-        let firstInsertedId: number | null = null;
+        let firstInsertedImageId: number | null = null;
 
         for (const file of files) {
           sortCursor += 1;
-          const processed = await processUploadedImage(file.buffer, file.mimetype, {
-            applyWatermark,
-            watermark: watermarkConfig,
-          });
-
           const baseName = file.originalname.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim();
           const cleanTitle = baseName.slice(0, 180) || `${album.title} #${sortCursor}`;
 
+          if (isAllowedAudioVideoMime(file.mimetype)) {
+            const processedAv = await processUploadedVideoOrAudio(
+              file.buffer,
+              file.mimetype,
+              file.originalname
+            );
+
+            const insertRes = await db.execute(
+              `INSERT INTO media_items
+                (album_id, type, original_filename, thumb_url, medium_url, large_url, video_embed_url, mime_type, file_size_bytes, alt_text, title, description, exif_json, is_watermarked, sort_order)
+               VALUES (?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, '', NULL, 0, ?)`,
+              [
+                albumId,
+                processedAv.mediaType,
+                file.originalname.slice(0, 250),
+                processedAv.url,
+                processedAv.url,
+                processedAv.mediaType === 'video' ? processedAv.url : null,
+                processedAv.mimeType,
+                processedAv.sizeBytes,
+                cleanTitle,
+                cleanTitle,
+                sortCursor,
+              ]
+            );
+
+            const insertedId = Number(insertRes.insertId || 0);
+            const row = await db.queryOne<Record<string, unknown>>(
+              'SELECT * FROM media_items WHERE id = ?',
+              [insertedId]
+            );
+            if (row) {
+              createdItems.push({
+                ...mapMediaRow(row),
+                persistedToDb: processedAv.persistedToDb,
+              });
+            }
+            continue;
+          }
+
+          if (file.buffer.length > 25 * 1024 * 1024) {
+            throw new Error('Each image must be 25MB or smaller.');
+          }
+
+          const processed = await processUploadedImage(file.buffer, file.mimetype, {
+            applyWatermark,
+            watermark: watermarkConfig,
+            originalFilename: file.originalname,
+          });
+
           const insertRes = await db.execute(
             `INSERT INTO media_items
-              (album_id, type, original_filename, thumb_url, medium_url, large_url, video_embed_url, alt_text, title, description, exif_json, is_watermarked, sort_order)
-             VALUES (?, 'image', ?, ?, ?, ?, NULL, ?, ?, '', NULL, ?, ?)`,
+              (album_id, type, original_filename, thumb_url, medium_url, large_url, video_embed_url, mime_type, file_size_bytes, alt_text, title, description, exif_json, is_watermarked, sort_order)
+             VALUES (?, 'image', ?, ?, ?, ?, NULL, 'image/webp', ?, ?, ?, '', NULL, ?, ?)`,
             [
               albumId,
               file.originalname.slice(0, 250),
               processed.thumbUrl,
               processed.mediumUrl,
               processed.largeUrl,
+              file.buffer.length,
               cleanTitle,
               cleanTitle,
               processed.isWatermarked ? 1 : 0,
@@ -1528,7 +1595,7 @@ export function registerPortfolioRoutes(app: Express, db: DbClient): void {
           );
 
           const insertedId = Number(insertRes.insertId || 0);
-          if (!firstInsertedId) firstInsertedId = insertedId;
+          if (!firstInsertedImageId) firstInsertedImageId = insertedId;
 
           const row = await db.queryOne<Record<string, unknown>>(
             'SELECT * FROM media_items WHERE id = ?',
@@ -1543,9 +1610,9 @@ export function registerPortfolioRoutes(app: Express, db: DbClient): void {
         }
 
         // Automatically set cover if the album didn't have one yet
-        if (!album.cover_image_id && firstInsertedId) {
+        if (!album.cover_image_id && firstInsertedImageId) {
           await db.execute('UPDATE albums SET cover_image_id = ? WHERE id = ?', [
-            firstInsertedId,
+            firstInsertedImageId,
             albumId,
           ]);
         }
@@ -1556,12 +1623,21 @@ export function registerPortfolioRoutes(app: Express, db: DbClient): void {
         });
       } catch (err) {
         console.error('POST /api/admin/albums/:id/upload error:', err);
-        res.status(500).json({ error: 'Failed to process uploaded images.' });
+        const msg = err instanceof Error ? err.message : 'Failed to process uploaded media.';
+        const isClientErr =
+          msg.includes('Unsupported') ||
+          msg.includes('signature') ||
+          msg.includes('Only ') ||
+          msg.includes('limit') ||
+          msg.includes('25MB');
+        res.status(isClientErr ? 400 : 500).json({
+          error: isClientErr ? msg : 'Failed to process uploaded media.',
+        });
       }
     }
   );
 
-  // Add a YouTube/Vimeo film item to an album
+  // Add a YouTube/Vimeo or external video URL item to an album (recommended for large videos)
   app.post('/api/admin/albums/:id/video', requireAuth, async (req, res) => {
     try {
       const albumId = Number(req.params.id);
@@ -1577,7 +1653,9 @@ export function registerPortfolioRoutes(app: Express, db: DbClient): void {
       const normalizedEmbed = normalizeVideoEmbedUrl(rawEmbed);
 
       if (!title || !normalizedEmbed) {
-        res.status(400).json({ error: 'Film title and a valid YouTube or Vimeo URL are required.' });
+        res.status(400).json({
+          error: 'Film title and a valid YouTube, Vimeo, or external HTTPS video URL are required.',
+        });
         return;
       }
       if (posterUrl && !isSafeLinkUrl(posterUrl)) {
@@ -1849,6 +1927,7 @@ export function registerPortfolioRoutes(app: Express, db: DbClient): void {
 
   app.post(
     '/api/admin/hero-slides',
+    uploadRateLimiter,
     requireAuth,
     (req: Request, res: Response, next) => {
       if (req.is('multipart/form-data')) {
@@ -1872,6 +1951,7 @@ export function registerPortfolioRoutes(app: Express, db: DbClient): void {
           const processed = await processUploadedImage(req.file.buffer, req.file.mimetype, {
             applyWatermark: false,
             watermark: watermarkConfig,
+            originalFilename: req.file.originalname,
           });
           imageUrl = processed.largeUrl;
         }
@@ -2085,6 +2165,7 @@ export function registerPortfolioRoutes(app: Express, db: DbClient): void {
 
   app.post(
     '/api/admin/watermark-logo',
+    uploadRateLimiter,
     requireAuth,
     (req: Request, res: Response, next) => {
       uploadSingle.single('file')(req, res, (err) => {
@@ -2102,7 +2183,11 @@ export function registerPortfolioRoutes(app: Express, db: DbClient): void {
           return;
         }
         const current = await getWatermarkConfig(db);
-        const logoUrl = await saveWatermarkLogo(req.file.buffer, req.file.mimetype);
+        const logoUrl = await saveWatermarkLogo(
+          req.file.buffer,
+          req.file.mimetype,
+          req.file.originalname
+        );
         if (current.logoUrl) {
           safeDeleteUploadUrl(current.logoUrl);
         }

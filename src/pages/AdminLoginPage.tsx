@@ -7,7 +7,7 @@ import { useSiteSettings } from '../context/SiteSettingsContext';
 import { BRAND } from '../data/brand';
 
 export function AdminLoginPage() {
-  const { isAuthenticated, login } = useAuth();
+  const { isAuthenticated, authLoading, login } = useAuth();
   const { settings } = useSiteSettings();
   const navigate = useNavigate();
 
@@ -21,6 +21,14 @@ export function AdminLoginPage() {
   useEffect(() => {
     setLogoFailed(false);
   }, [customLogoUrl]);
+
+  if (authLoading) {
+    return (
+      <div className="min-h-screen bg-[#101010] text-white/80 flex items-center justify-center text-xs uppercase tracking-[0.2em]">
+        Checking Studio Session...
+      </div>
+    );
+  }
 
   if (isAuthenticated) {
     return <Navigate to="/admin" replace />;

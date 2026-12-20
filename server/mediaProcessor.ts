@@ -22,11 +22,35 @@ export interface ProcessedImageResult {
   usedFallback: boolean;
 }
 
+export interface ProcessedAudioVideoResult {
+  mediaType: 'video' | 'audio';
+  url: string;
+  mimeType: string;
+  sizeBytes: number;
+  persistedToDb: boolean;
+}
+
+export interface BackfillMediaBlobsReport {
+  totalChecked: number;
+  imported: number;
+  skipped: number;
+  missing: number;
+  failed: number;
+  missingSamples: string[];
+  errorSamples: string[];
+}
+
 export const UPLOADS_ROOT = path.resolve(process.cwd(), 'uploads');
 export const MEDIA_DIR = path.join(UPLOADS_ROOT, 'media');
 export const WATERMARK_DIR = path.join(UPLOADS_ROOT, 'watermarks');
 export const TEAM_DIR = path.join(UPLOADS_ROOT, 'team');
 export const PACKAGES_DIR = path.join(UPLOADS_ROOT, 'packages');
+export const VIDEO_DIR = path.join(UPLOADS_ROOT, 'video');
+export const AUDIO_DIR = path.join(UPLOADS_ROOT, 'audio');
+
+// Maximum single blob persisted inside MySQL LONGBLOB (safe under default 16MB max_allowed_packet)
+export const MAX_DB_BLOB_BYTES = 12 * 1024 * 1024;
+export const MAX_AV_UPLOAD_BYTES = 50 * 1024 * 1024;
 
 let mediaBlobDb: DbClient | null = null;
 
@@ -43,14 +67,37 @@ export function ensureUploadDirs(): void {
   fs.mkdirSync(WATERMARK_DIR, { recursive: true });
   fs.mkdirSync(TEAM_DIR, { recursive: true });
   fs.mkdirSync(PACKAGES_DIR, { recursive: true });
+  fs.mkdirSync(VIDEO_DIR, { recursive: true });
+  fs.mkdirSync(AUDIO_DIR, { recursive: true });
 }
 
-const ALLOWED_EXTENSIONS: Record<string, string> = {
+const ALLOWED_IMAGE_MIME_TO_EXT: Record<string, string> = {
   'image/jpeg': '.jpg',
   'image/jpg': '.jpg',
   'image/png': '.png',
   'image/webp': '.webp',
   'image/avif': '.avif',
+};
+
+const ALLOWED_IMAGE_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.avif']);
+
+const ALLOWED_FAVICON_MIME_TO_EXT: Record<string, string> = {
+  ...ALLOWED_IMAGE_MIME_TO_EXT,
+  'image/x-icon': '.ico',
+  'image/vnd.microsoft.icon': '.ico',
+};
+
+const ALLOWED_VIDEO_MIME_TO_EXT: Record<string, string> = {
+  'video/mp4': '.mp4',
+  'video/webm': '.webm',
+};
+
+const ALLOWED_AUDIO_MIME_TO_EXT: Record<string, string> = {
+  'audio/mpeg': '.mp3',
+  'audio/mp3': '.mp3',
+  'audio/wav': '.wav',
+  'audio/wave': '.wav',
+  'audio/x-wav': '.wav',
 };
 
 const EXT_TO_MIME: Record<string, string> = {
@@ -61,10 +108,57 @@ const EXT_TO_MIME: Record<string, string> = {
   '.avif': 'image/avif',
   '.gif': 'image/gif',
   '.ico': 'image/x-icon',
+  '.mp4': 'video/mp4',
+  '.webm': 'video/webm',
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav',
 };
 
-export function isAllowedImageMime(mime: string): boolean {
-  return Object.prototype.hasOwnProperty.call(ALLOWED_EXTENSIONS, mime.toLowerCase());
+export const SAFE_SERVABLE_UPLOAD_MIMES = new Set<string>([
+  'image/webp',
+  'image/png',
+  'image/jpeg',
+  'image/avif',
+  'image/gif',
+  'image/x-icon',
+  'image/vnd.microsoft.icon',
+  'video/mp4',
+  'video/webm',
+  'audio/mpeg',
+  'audio/wav',
+]);
+
+export function isAllowedImageMime(mime: string, allowIco = false): boolean {
+  const lower = String(mime || '').toLowerCase().trim();
+  const table = allowIco ? ALLOWED_FAVICON_MIME_TO_EXT : ALLOWED_IMAGE_MIME_TO_EXT;
+  return Object.prototype.hasOwnProperty.call(table, lower);
+}
+
+export function isAllowedImageFilename(filename: string, allowIco = false): boolean {
+  const ext = path.extname(String(filename || '')).toLowerCase();
+  if (!ext) return true; // allow blobs without extension if MIME + magic bytes pass
+  if (allowIco && ext === '.ico') return true;
+  return ALLOWED_IMAGE_EXTS.has(ext);
+}
+
+export function isAllowedVideoMime(mime: string): boolean {
+  const lower = String(mime || '').toLowerCase().trim();
+  return Object.prototype.hasOwnProperty.call(ALLOWED_VIDEO_MIME_TO_EXT, lower);
+}
+
+export function isAllowedAudioMime(mime: string): boolean {
+  const lower = String(mime || '').toLowerCase().trim();
+  return Object.prototype.hasOwnProperty.call(ALLOWED_AUDIO_MIME_TO_EXT, lower);
+}
+
+export function isAllowedAudioVideoMime(mime: string): boolean {
+  return isAllowedVideoMime(mime) || isAllowedAudioMime(mime);
+}
+
+export function isAllowedAudioVideoFilename(filename: string): boolean {
+  const ext = path.extname(String(filename || '')).toLowerCase();
+  if (!ext) return true;
+  return ext === '.mp4' || ext === '.webm' || ext === '.mp3' || ext === '.wav';
 }
 
 export function inferMimeTypeFromKey(
@@ -95,6 +189,12 @@ export function normalizeUploadFileKey(input: string | null | undefined): string
   stripped = stripped.split('?')[0].split('#')[0];
   if (!stripped || stripped.length > 250) return null;
 
+  // Reject hidden dotfiles or path traversal segments explicitly
+  const segments = stripped.split('/');
+  if (segments.some((seg) => !seg || seg === '.' || seg === '..' || seg.startsWith('.'))) {
+    return null;
+  }
+
   const resolved = path.resolve(UPLOADS_ROOT, stripped);
   if (!resolved.startsWith(UPLOADS_ROOT + path.sep)) {
     return null;
@@ -107,43 +207,76 @@ export function normalizeUploadFileKey(input: string | null | undefined): string
   return relPosix;
 }
 
+/**
+ * Atomically persists a file buffer into `media_blobs` (MySQL LONGBLOB or SQLite BLOB).
+ * Never fails silently: logs detailed diagnostics and throws on DB write failure.
+ */
 export async function saveMediaBlob(
   publicUrlOrKey: string,
   data: Buffer,
   mimeType?: string
 ): Promise<void> {
-  if (!mediaBlobDb || !Buffer.isBuffer(data) || data.length === 0) return;
+  if (!mediaBlobDb) {
+    const err = new Error(
+      `[MediaProcessor] mediaBlobDb is not attached — cannot persist ${publicUrlOrKey}`
+    );
+    console.error(err.message);
+    throw err;
+  }
+  if (!Buffer.isBuffer(data) || data.length === 0) {
+    const err = new Error(`[MediaProcessor] Refusing to persist empty buffer for ${publicUrlOrKey}`);
+    console.error(err.message);
+    throw err;
+  }
+
   const fileKey = normalizeUploadFileKey(publicUrlOrKey);
-  if (!fileKey) return;
+  if (!fileKey) {
+    const err = new Error(`[MediaProcessor] Invalid upload file key: ${publicUrlOrKey}`);
+    console.error(err.message);
+    throw err;
+  }
 
   const safeMime = (mimeType || inferMimeTypeFromKey(fileKey, 'image/webp')).slice(0, 80);
   const sizeBytes = data.length;
 
   try {
-    const existing = await mediaBlobDb.queryOne<{ file_key: string }>(
-      'SELECT file_key FROM media_blobs WHERE file_key = ? LIMIT 1',
-      [fileKey]
-    );
-    if (existing) {
+    if (mediaBlobDb.mode === 'mysql') {
       await mediaBlobDb.execute(
-        'UPDATE media_blobs SET mime_type = ?, data = ?, size_bytes = ? WHERE file_key = ?',
-        [safeMime, data, sizeBytes, fileKey]
+        `INSERT INTO media_blobs (file_key, mime_type, data, size_bytes)
+         VALUES (?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE
+           mime_type = VALUES(mime_type),
+           data = VALUES(data),
+           size_bytes = VALUES(size_bytes)`,
+        [fileKey, safeMime, data, sizeBytes]
       );
     } else {
       await mediaBlobDb.execute(
-        'INSERT INTO media_blobs (file_key, mime_type, data, size_bytes) VALUES (?, ?, ?, ?)',
+        `INSERT INTO media_blobs (file_key, mime_type, data, size_bytes)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(file_key) DO UPDATE SET
+           mime_type = excluded.mime_type,
+           data = excluded.data,
+           size_bytes = excluded.size_bytes`,
         [fileKey, safeMime, data, sizeBytes]
       );
     }
   } catch (err) {
-    console.warn(`[MediaProcessor] Failed to persist media_blob (${fileKey}):`, err);
+    console.error(
+      `[MediaProcessor] Failed to persist media_blob (${fileKey}, ${sizeBytes} bytes, mode=${mediaBlobDb.mode}):`,
+      err
+    );
+    throw err;
   }
 }
 
 export async function loadMediaBlob(
   publicUrlOrKey: string
 ): Promise<{ fileKey: string; mimeType: string; data: Buffer; sizeBytes: number } | null> {
-  if (!mediaBlobDb) return null;
+  if (!mediaBlobDb) {
+    console.error('[MediaProcessor] loadMediaBlob called before mediaBlobDb was attached.');
+    return null;
+  }
   const fileKey = normalizeUploadFileKey(publicUrlOrKey);
   if (!fileKey) return null;
 
@@ -161,12 +294,12 @@ export async function loadMediaBlob(
     if (buf.length === 0) return null;
     return {
       fileKey: String(row.file_key || fileKey),
-      mimeType: String(row.mime_type || inferMimeTypeFromKey(fileKey, 'image/webp')),
+      mimeType: String(row.mime_type || inferMimeTypeFromKey(fileKey, 'application/octet-stream')),
       data: buf,
       sizeBytes: Number(row.size_bytes || buf.length),
     };
   } catch (err) {
-    console.warn(`[MediaProcessor] Failed to read media_blob (${fileKey}):`, err);
+    console.error(`[MediaProcessor] Failed to read media_blob (${fileKey}):`, err);
     return null;
   }
 }
@@ -178,20 +311,15 @@ export async function deleteMediaBlob(publicUrlOrKey: string | null | undefined)
   try {
     await mediaBlobDb.execute('DELETE FROM media_blobs WHERE file_key = ?', [fileKey]);
   } catch (err) {
-    console.warn(`[MediaProcessor] Failed to delete media_blob (${fileKey}):`, err);
+    console.error(`[MediaProcessor] Failed to delete media_blob (${fileKey}):`, err);
   }
 }
 
-/**
- * Ensures any local files already sitting under `uploads/` are mirrored into `media_blobs`
- * so pre-existing uploads also survive future Hostinger redeploys.
- */
-export async function backfillLocalUploadsToMediaBlobs(): Promise<number> {
-  if (!mediaBlobDb || !fs.existsSync(UPLOADS_ROOT)) return 0;
+function collectLocalUploadKeys(): Set<string> {
+  const keys = new Set<string>();
+  if (!fs.existsSync(UPLOADS_ROOT)) return keys;
 
-  let backedUp = 0;
   const stack: string[] = [UPLOADS_ROOT];
-
   while (stack.length > 0) {
     const current = stack.pop()!;
     let entries: fs.Dirent[];
@@ -209,46 +337,199 @@ export async function backfillLocalUploadsToMediaBlobs(): Promise<number> {
       } else if (entry.isFile()) {
         const relKey = path.relative(UPLOADS_ROOT, fullPath).split(path.sep).join('/');
         const safeKey = normalizeUploadFileKey(relKey);
-        if (!safeKey) continue;
-
-        try {
-          const existing = await mediaBlobDb.queryOne<{ file_key: string }>(
-            'SELECT file_key FROM media_blobs WHERE file_key = ? LIMIT 1',
-            [safeKey]
-          );
-          if (!existing) {
-            const buf = fs.readFileSync(fullPath);
-            if (buf.length > 0) {
-              await saveMediaBlob(safeKey, buf, inferMimeTypeFromKey(safeKey, 'image/webp'));
-              backedUp += 1;
-            }
-          }
-        } catch {
-          /* skip unreadable file */
-        }
+        if (safeKey) keys.add(safeKey);
       }
     }
   }
-
-  return backedUp;
+  return keys;
 }
 
 /**
- * Writes a processed image to BOTH local disk (`uploads/<subdir>/<filename>`) AND `media_blobs`.
+ * Idempotent backfill: imports ALL existing `/uploads/...` files referenced in the database
+ * (across media_items, hero_slides, watermark_settings, blog_posts, store_products, site_settings,
+ * team_members, stories) PLUS any local files under `uploads/` into `media_blobs`.
+ * Safe to run repeatedly; returns detailed imported/skipped/missing/failed counts.
+ */
+export async function backfillReferencedUploadsToMediaBlobs(
+  dbClient?: DbClient
+): Promise<BackfillMediaBlobsReport> {
+  const db = dbClient || mediaBlobDb;
+  if (!db) {
+    throw new Error('Database client is not attached for media_blobs backfill.');
+  }
+  if (!mediaBlobDb) {
+    mediaBlobDb = db;
+  }
+
+  const candidateKeys = new Set<string>();
+  const addUploadRef = (raw: unknown) => {
+    if (typeof raw !== 'string') return;
+    const trimmed = raw.trim();
+    if (!trimmed) return;
+    if (trimmed.startsWith('/uploads/')) {
+      const key = normalizeUploadFileKey(trimmed);
+      if (key) candidateKeys.add(key);
+    }
+  };
+
+  // 1. Gather all `/uploads/...` references from all database tables
+  const [mediaRows, slideRows, wmRows, postRows, productRows, settingRows, teamRows, storyRows] =
+    await Promise.all([
+      db.query<{
+        thumb_url: string;
+        medium_url: string;
+        large_url: string;
+        video_embed_url: string | null;
+      }>('SELECT thumb_url, medium_url, large_url, video_embed_url FROM media_items'),
+      db.query<{ image_url: string }>('SELECT image_url FROM hero_slides'),
+      db.query<{ logo_url: string }>('SELECT logo_url FROM watermark_settings'),
+      db.query<{ cover_image_url: string; og_image_url: string; content_html: string }>(
+        'SELECT cover_image_url, og_image_url, content_html FROM blog_posts'
+      ),
+      db.query<{ image_url: string }>('SELECT image_url FROM store_products'),
+      db.query<{ setting_value: string }>('SELECT setting_value FROM site_settings'),
+      db.query<{ photo_url: string | null }>(
+        'SELECT photo_url FROM team_members WHERE photo_url IS NOT NULL'
+      ),
+      db.query<{ cover_image: string; gallery_json: string }>(
+        'SELECT cover_image, gallery_json FROM stories'
+      ),
+    ]);
+
+  for (const m of mediaRows) {
+    addUploadRef(m.thumb_url);
+    addUploadRef(m.medium_url);
+    addUploadRef(m.large_url);
+    addUploadRef(m.video_embed_url);
+  }
+  for (const s of slideRows) addUploadRef(s.image_url);
+  for (const w of wmRows) addUploadRef(w.logo_url);
+  for (const p of postRows) {
+    addUploadRef(p.cover_image_url);
+    addUploadRef(p.og_image_url);
+    const matches = String(p.content_html || '').match(/\/uploads\/[^\s"'<>]+/g);
+    if (matches) matches.forEach(addUploadRef);
+  }
+  for (const sp of productRows) addUploadRef(sp.image_url);
+  for (const st of settingRows) addUploadRef(st.setting_value);
+  for (const tm of teamRows) addUploadRef(tm.photo_url);
+  for (const st of storyRows) {
+    addUploadRef(st.cover_image);
+    try {
+      const parsed = JSON.parse(String(st.gallery_json || '[]'));
+      if (Array.isArray(parsed)) parsed.forEach(addUploadRef);
+    } catch {
+      /* ignore non-JSON gallery */
+    }
+  }
+
+  // 2. Also include any files currently present on local disk under uploads/
+  for (const diskKey of collectLocalUploadKeys()) {
+    candidateKeys.add(diskKey);
+  }
+
+  // 3. Load existing media_blobs keys so backfill is strictly idempotent
+  const existingRows = await db.query<{ file_key: string }>('SELECT file_key FROM media_blobs');
+  const existingKeys = new Set(existingRows.map((r) => String(r.file_key || '')));
+
+  let imported = 0;
+  let skipped = 0;
+  let missing = 0;
+  let failed = 0;
+  const missingSamples: string[] = [];
+  const errorSamples: string[] = [];
+
+  for (const key of candidateKeys) {
+    if (existingKeys.has(key)) {
+      skipped += 1;
+      continue;
+    }
+
+    const diskPath = path.resolve(UPLOADS_ROOT, key);
+    if (
+      !diskPath.startsWith(UPLOADS_ROOT + path.sep) ||
+      !fs.existsSync(diskPath) ||
+      !fs.statSync(diskPath).isFile()
+    ) {
+      missing += 1;
+      if (missingSamples.length < 100) missingSamples.push(`/uploads/${key}`);
+      continue;
+    }
+
+    try {
+      const stat = fs.statSync(diskPath);
+      if (stat.size <= 0) {
+        missing += 1;
+        if (missingSamples.length < 100) missingSamples.push(`/uploads/${key}`);
+        continue;
+      }
+      if (stat.size > MAX_DB_BLOB_BYTES) {
+        skipped += 1;
+        continue;
+      }
+      const buf = fs.readFileSync(diskPath);
+      const mimeType = inferMimeTypeFromKey(key, 'image/webp');
+      await saveMediaBlob(key, buf, mimeType);
+      existingKeys.add(key);
+      imported += 1;
+    } catch (err) {
+      failed += 1;
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error(`[MediaBackfill] Failed to import ${key}:`, err);
+      if (errorSamples.length < 25) errorSamples.push(`${key}: ${msg}`);
+    }
+  }
+
+  return {
+    totalChecked: candidateKeys.size,
+    imported,
+    skipped,
+    missing,
+    failed,
+    missingSamples,
+    errorSamples,
+  };
+}
+
+/**
+ * Startup convenience wrapper to mirror any local files under `uploads/` into `media_blobs`.
+ */
+export async function backfillLocalUploadsToMediaBlobs(): Promise<number> {
+  if (!mediaBlobDb || !fs.existsSync(UPLOADS_ROOT)) return 0;
+  const report = await backfillReferencedUploadsToMediaBlobs(mediaBlobDb);
+  if (report.imported > 0 || report.failed > 0) {
+    console.log(
+      `[PK Photography] Startup media_blobs backfill: imported=${report.imported}, skipped=${report.skipped}, missing=${report.missing}, failed=${report.failed}`
+    );
+  }
+  return report.imported;
+}
+
+/**
+ * Writes a processed asset to BOTH local disk (`uploads/<subdir>/<filename>`) AND `media_blobs`.
+ * Throws if either disk or database persistence fails (never silent).
  */
 async function persistUploadAsset(
   targetDir: string,
   subDirName: string,
   filename: string,
   buffer: Buffer,
-  mimeType: string
-): Promise<string> {
+  mimeType: string,
+  options: { persistToDb?: boolean } = {}
+): Promise<{ url: string; persistedToDb: boolean }> {
   ensureUploadDirs();
   const fullPath = path.join(targetDir, filename);
+  if (!fullPath.startsWith(UPLOADS_ROOT + path.sep)) {
+    throw new Error('Refusing to write upload outside UPLOADS_ROOT.');
+  }
   fs.writeFileSync(fullPath, buffer);
   const fileKey = `${subDirName}/${filename}`;
-  await saveMediaBlob(fileKey, buffer, mimeType);
-  return `/uploads/${fileKey}`;
+  const shouldPersist = options.persistToDb !== false && buffer.length <= MAX_DB_BLOB_BYTES;
+  if (shouldPersist) {
+    await saveMediaBlob(fileKey, buffer, mimeType);
+    return { url: `/uploads/${fileKey}`, persistedToDb: true };
+  }
+  return { url: `/uploads/${fileKey}`, persistedToDb: false };
 }
 
 function escapeXml(input: string): string {
@@ -315,6 +596,96 @@ export function deleteMediaFiles(urls: {
   }
 }
 
+export function hasValidImageSignature(buffer: Buffer, allowIco = false): boolean {
+  if (!buffer || buffer.length < 4) return false;
+  // ICO: 00 00 01 00
+  if (
+    allowIco &&
+    buffer[0] === 0x00 &&
+    buffer[1] === 0x00 &&
+    buffer[2] === 0x01 &&
+    buffer[3] === 0x00
+  ) {
+    return true;
+  }
+  if (buffer.length < 12) return false;
+  // JPEG: FF D8 FF
+  if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return true;
+  // PNG: 89 50 4E 47
+  if (
+    buffer[0] === 0x89 &&
+    buffer[1] === 0x50 &&
+    buffer[2] === 0x4e &&
+    buffer[3] === 0x47
+  ) {
+    return true;
+  }
+  // WebP: RIFF....WEBP
+  if (
+    buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    buffer.subarray(8, 12).toString('ascii') === 'WEBP'
+  ) {
+    return true;
+  }
+  // AVIF/HEIF: ....ftyp
+  if (buffer.subarray(4, 8).toString('ascii') === 'ftyp') return true;
+  return false;
+}
+
+export function hasValidVideoSignature(buffer: Buffer, mimeType: string): boolean {
+  if (!buffer || buffer.length < 12) return false;
+  const lower = mimeType.toLowerCase().trim();
+  if (lower === 'video/mp4') {
+    return buffer.subarray(4, 8).toString('ascii') === 'ftyp';
+  }
+  if (lower === 'video/webm') {
+    // EBML header: 1A 45 DF A3
+    return (
+      buffer[0] === 0x1a &&
+      buffer[1] === 0x45 &&
+      buffer[2] === 0xdf &&
+      buffer[3] === 0xa3
+    );
+  }
+  return false;
+}
+
+export function hasValidAudioSignature(buffer: Buffer, mimeType: string): boolean {
+  if (!buffer || buffer.length < 12) return false;
+  const lower = mimeType.toLowerCase().trim();
+  if (lower === 'audio/mpeg' || lower === 'audio/mp3') {
+    // ID3 tag header ("ID3") or MPEG audio frame sync (0xFF followed by 0xE0 mask)
+    const hasId3 =
+      buffer[0] === 0x49 && buffer[1] === 0x44 && buffer[2] === 0x33;
+    const hasFrameSync = buffer[0] === 0xff && (buffer[1] & 0xe0) === 0xe0;
+    return hasId3 || hasFrameSync;
+  }
+  if (lower === 'audio/wav' || lower === 'audio/wave' || lower === 'audio/x-wav') {
+    return (
+      buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
+      buffer.subarray(8, 12).toString('ascii') === 'WAVE'
+    );
+  }
+  return false;
+}
+
+export function assertValidImageFile(
+  buffer: Buffer,
+  mimeType: string,
+  originalFilename?: string,
+  allowIco = false
+): void {
+  if (!isAllowedImageMime(mimeType, allowIco)) {
+    throw new Error('Unsupported image MIME type. Only JPEG, PNG, WebP, and AVIF are allowed.');
+  }
+  if (originalFilename && !isAllowedImageFilename(originalFilename, allowIco)) {
+    throw new Error('Unsupported image file extension.');
+  }
+  if (!hasValidImageSignature(buffer, allowIco)) {
+    throw new Error('Uploaded file content does not match a valid image signature.');
+  }
+}
+
 async function buildWatermarkOverlay(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   sharpLib: any,
@@ -344,7 +715,6 @@ async function buildWatermarkOverlay(
           .raw()
           .toBuffer({ resolveWithObject: true });
 
-        // Multiply alpha channel by configured opacity
         for (let i = 3; i < data.length; i += 4) {
           data[i] = Math.round(data[i] * clampedOpacity);
         }
@@ -410,35 +780,49 @@ export async function processUploadedImage(
   options: {
     applyWatermark: boolean;
     watermark: WatermarkConfig;
+    originalFilename?: string;
+    allowIco?: boolean;
   }
 ): Promise<ProcessedImageResult> {
+  assertValidImageFile(buffer, mimeType, options.originalFilename, Boolean(options.allowIco));
   ensureUploadDirs();
-  const fileId = `${Date.now()}-${crypto.randomBytes(6).toString('hex')}`;
+  const fileId = `${Date.now()}-${crypto.randomBytes(8).toString('hex')}`;
+
+  // ICO favicons should be persisted directly without sharp conversion
+  const lowerMime = mimeType.toLowerCase().trim();
+  if (options.allowIco && (lowerMime === 'image/x-icon' || lowerMime === 'image/vnd.microsoft.icon')) {
+    const filename = `${fileId}.ico`;
+    const persisted = await persistUploadAsset(MEDIA_DIR, 'media', filename, buffer, 'image/x-icon');
+    return {
+      thumbUrl: persisted.url,
+      mediumUrl: persisted.url,
+      largeUrl: persisted.url,
+      isWatermarked: false,
+      usedFallback: false,
+    };
+  }
+
+  let thumbBuf: Buffer;
+  let medBuf: Buffer;
+  let largeBuf: Buffer;
+  let usedSharp = false;
 
   try {
     const sharpModule = await import('sharp');
     const sharp = sharpModule.default;
 
-    // Validate & read metadata first
     const basePipeline = sharp(buffer).rotate();
     const meta = await basePipeline.metadata();
     const origWidth = meta.width || 1920;
 
-    const thumbFile = `${fileId}-thumb.webp`;
-    const mediumFile = `${fileId}-medium.webp`;
-    const largeFile = `${fileId}-large.webp`;
-
-    // 1. Thumbnail (400px, quality 75, no watermark for clean grid thumbnails)
-    const thumbBuf = await sharp(buffer)
+    thumbBuf = await sharp(buffer)
       .rotate()
       .resize({ width: 400, withoutEnlargement: true })
       .webp({ quality: 75 })
       .toBuffer();
-    const thumbUrl = await persistUploadAsset(MEDIA_DIR, 'media', thumbFile, thumbBuf, 'image/webp');
 
     const gravity = mapPositionToGravity(options.watermark.position);
 
-    // 2. Medium (1000px, quality 82, optional watermark)
     const medWidth = Math.min(origWidth, 1000);
     let medPipeline = sharp(buffer)
       .rotate()
@@ -450,10 +834,8 @@ export async function processUploadedImage(
         medPipeline = medPipeline.composite([{ input: medOverlay, gravity }]);
       }
     }
-    const medBuf = await medPipeline.webp({ quality: 82 }).toBuffer();
-    const mediumUrl = await persistUploadAsset(MEDIA_DIR, 'media', mediumFile, medBuf, 'image/webp');
+    medBuf = await medPipeline.webp({ quality: 82 }).toBuffer();
 
-    // 3. Large (1920px, quality 88, optional watermark)
     const largeWidth = Math.min(origWidth, 1920);
     let largePipeline = sharp(buffer)
       .rotate()
@@ -465,84 +847,159 @@ export async function processUploadedImage(
         largePipeline = largePipeline.composite([{ input: largeOverlay, gravity }]);
       }
     }
-    const largeBuf = await largePipeline.webp({ quality: 88 }).toBuffer();
-    const largeUrl = await persistUploadAsset(MEDIA_DIR, 'media', largeFile, largeBuf, 'image/webp');
-
-    return {
-      thumbUrl,
-      mediumUrl,
-      largeUrl,
-      isWatermarked: options.applyWatermark,
-      usedFallback: false,
-    };
+    largeBuf = await largePipeline.webp({ quality: 88 }).toBuffer();
+    usedSharp = true;
   } catch (err) {
-    console.warn('[MediaProcessor] sharp unavailable or failed, using raw storage fallback:', err);
-    const ext = ALLOWED_EXTENSIONS[mimeType.toLowerCase()] || '.jpg';
+    console.warn('[MediaProcessor] sharp unavailable or failed, using verified raw image fallback:', err);
+    const ext = ALLOWED_IMAGE_MIME_TO_EXT[lowerMime] || '.jpg';
     const rawFile = `${fileId}${ext}`;
-    const safeMime = inferMimeTypeFromKey(rawFile, mimeType || 'image/jpeg');
-    const url = await persistUploadAsset(MEDIA_DIR, 'media', rawFile, buffer, safeMime);
+    const safeMime = inferMimeTypeFromKey(rawFile, 'image/jpeg');
+    const persisted = await persistUploadAsset(MEDIA_DIR, 'media', rawFile, buffer, safeMime);
     return {
-      thumbUrl: url,
-      mediumUrl: url,
-      largeUrl: url,
+      thumbUrl: persisted.url,
+      mediumUrl: persisted.url,
+      largeUrl: persisted.url,
       isWatermarked: false,
       usedFallback: true,
     };
   }
+
+  if (usedSharp) {
+    const thumbFile = `${fileId}-thumb.webp`;
+    const mediumFile = `${fileId}-medium.webp`;
+    const largeFile = `${fileId}-large.webp`;
+    const [thumbSaved, medSaved, largeSaved] = await Promise.all([
+      persistUploadAsset(MEDIA_DIR, 'media', thumbFile, thumbBuf!, 'image/webp'),
+      persistUploadAsset(MEDIA_DIR, 'media', mediumFile, medBuf!, 'image/webp'),
+      persistUploadAsset(MEDIA_DIR, 'media', largeFile, largeBuf!, 'image/webp'),
+    ]);
+    return {
+      thumbUrl: thumbSaved.url,
+      mediumUrl: medSaved.url,
+      largeUrl: largeSaved.url,
+      isWatermarked: options.applyWatermark,
+      usedFallback: false,
+    };
+  }
+
+  throw new Error('Failed to process uploaded image.');
 }
 
-export async function saveWatermarkLogo(buffer: Buffer, mimeType: string): Promise<string> {
+/**
+ * Validates and persists uploaded MP4/WebM video or MP3/WAV audio with random filenames.
+ * Files <= 12MB are stored on BOTH local disk and `media_blobs` for redeploy safety.
+ */
+export async function processUploadedVideoOrAudio(
+  buffer: Buffer,
+  mimeType: string,
+  originalFilename?: string
+): Promise<ProcessedAudioVideoResult> {
+  if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
+    throw new Error('Uploaded media file is empty.');
+  }
+  if (buffer.length > MAX_AV_UPLOAD_BYTES) {
+    throw new Error(
+      'Uploaded video/audio exceeds the 50MB direct upload limit. Use an external URL for larger videos.'
+    );
+  }
+  if (originalFilename && !isAllowedAudioVideoFilename(originalFilename)) {
+    throw new Error('Only MP4, WebM, MP3, and WAV files are allowed.');
+  }
+
+  const lowerMime = String(mimeType || '').toLowerCase().trim();
+  const isVideo = isAllowedVideoMime(lowerMime);
+  const isAudio = isAllowedAudioMime(lowerMime);
+
+  if (!isVideo && !isAudio) {
+    throw new Error('Unsupported media type. Allowed: MP4, WebM video and MP3, WAV audio.');
+  }
+
+  if (isVideo && !hasValidVideoSignature(buffer, lowerMime)) {
+    throw new Error('File contents do not match a valid MP4 or WebM video signature.');
+  }
+  if (isAudio && !hasValidAudioSignature(buffer, lowerMime)) {
+    throw new Error('File contents do not match a valid MP3 or WAV audio signature.');
+  }
+
   ensureUploadDirs();
-  const fileId = `wm-${Date.now()}-${crypto.randomBytes(5).toString('hex')}`;
+  const rand = crypto.randomBytes(8).toString('hex');
+  if (isVideo) {
+    const ext = ALLOWED_VIDEO_MIME_TO_EXT[lowerMime];
+    const safeMime = ext === '.webm' ? 'video/webm' : 'video/mp4';
+    const filename = `vid-${Date.now()}-${rand}${ext}`;
+    const saved = await persistUploadAsset(VIDEO_DIR, 'video', filename, buffer, safeMime, {
+      persistToDb: buffer.length <= MAX_DB_BLOB_BYTES,
+    });
+    return {
+      mediaType: 'video',
+      url: saved.url,
+      mimeType: safeMime,
+      sizeBytes: buffer.length,
+      persistedToDb: saved.persistedToDb,
+    };
+  }
+
+  const ext = ALLOWED_AUDIO_MIME_TO_EXT[lowerMime];
+  const safeMime = ext === '.wav' ? 'audio/wav' : 'audio/mpeg';
+  const filename = `aud-${Date.now()}-${rand}${ext}`;
+  const saved = await persistUploadAsset(AUDIO_DIR, 'audio', filename, buffer, safeMime, {
+    persistToDb: buffer.length <= MAX_DB_BLOB_BYTES,
+  });
+  return {
+    mediaType: 'audio',
+    url: saved.url,
+    mimeType: safeMime,
+    sizeBytes: buffer.length,
+    persistedToDb: saved.persistedToDb,
+  };
+}
+
+export async function saveWatermarkLogo(
+  buffer: Buffer,
+  mimeType: string,
+  originalFilename?: string
+): Promise<string> {
+  assertValidImageFile(buffer, mimeType, originalFilename);
+  ensureUploadDirs();
+  const fileId = `wm-${Date.now()}-${crypto.randomBytes(6).toString('hex')}`;
+
+  let outputBuf: Buffer;
+  let filename: string;
+  let outputMime: string;
 
   try {
     const sharpModule = await import('sharp');
     const sharp = sharpModule.default;
-    const filename = `${fileId}.png`;
-    const pngBuf = await sharp(buffer)
+    filename = `${fileId}.png`;
+    outputBuf = await sharp(buffer)
       .resize({ width: 600, withoutEnlargement: true })
       .png()
       .toBuffer();
-    return await persistUploadAsset(WATERMARK_DIR, 'watermarks', filename, pngBuf, 'image/png');
-  } catch {
-    const ext = ALLOWED_EXTENSIONS[mimeType.toLowerCase()] || '.png';
-    const filename = `${fileId}${ext}`;
-    const safeMime = inferMimeTypeFromKey(filename, mimeType || 'image/png');
-    return await persistUploadAsset(WATERMARK_DIR, 'watermarks', filename, buffer, safeMime);
+    outputMime = 'image/png';
+  } catch (err) {
+    console.warn('[MediaProcessor] sharp unavailable for watermark logo, using raw image:', err);
+    const ext = ALLOWED_IMAGE_MIME_TO_EXT[mimeType.toLowerCase()] || '.png';
+    filename = `${fileId}${ext}`;
+    outputBuf = buffer;
+    outputMime = inferMimeTypeFromKey(filename, 'image/png');
   }
+
+  const saved = await persistUploadAsset(WATERMARK_DIR, 'watermarks', filename, outputBuf, outputMime);
+  return saved.url;
 }
 
-function hasValidImageSignature(buffer: Buffer): boolean {
-  if (!buffer || buffer.length < 12) return false;
-  // JPEG: FF D8 FF
-  if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return true;
-  // PNG: 89 50 4E 47 0D 0A 1A 0A
-  if (
-    buffer[0] === 0x89 &&
-    buffer[1] === 0x50 &&
-    buffer[2] === 0x4e &&
-    buffer[3] === 0x47
-  ) {
-    return true;
-  }
-  // WebP: RIFF....WEBP
-  if (
-    buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
-    buffer.subarray(8, 12).toString('ascii') === 'WEBP'
-  ) {
-    return true;
-  }
-  // AVIF/HEIF: ....ftyp
-  if (buffer.subarray(4, 8).toString('ascii') === 'ftyp') return true;
-  return false;
-}
-
-export async function processTeamPortrait(buffer: Buffer, mimeType: string): Promise<string> {
-  if (!isAllowedImageMime(mimeType) || !hasValidImageSignature(buffer)) {
-    throw new Error('Unsupported or invalid image file. Please upload a valid JPEG, PNG, WebP, or AVIF photo.');
-  }
+export async function processTeamPortrait(
+  buffer: Buffer,
+  mimeType: string,
+  originalFilename?: string
+): Promise<string> {
+  assertValidImageFile(buffer, mimeType, originalFilename);
   ensureUploadDirs();
   const fileId = `team-${Date.now()}-${crypto.randomBytes(6).toString('hex')}`;
+
+  let outputBuf: Buffer;
+  let filename: string;
+  let outputMime: string;
 
   try {
     const sharpModule = await import('sharp');
@@ -552,8 +1009,8 @@ export async function processTeamPortrait(buffer: Buffer, mimeType: string): Pro
       throw new Error('Could not decode uploaded image.');
     }
 
-    const filename = `${fileId}.webp`;
-    const webpBuf = await sharp(buffer)
+    filename = `${fileId}.webp`;
+    outputBuf = await sharp(buffer)
       .rotate()
       .resize({
         width: 640,
@@ -563,33 +1020,36 @@ export async function processTeamPortrait(buffer: Buffer, mimeType: string): Pro
       })
       .webp({ quality: 86 })
       .toBuffer();
-
-    return await persistUploadAsset(TEAM_DIR, 'team', filename, webpBuf, 'image/webp');
+    outputMime = 'image/webp';
   } catch (err) {
     if (err instanceof Error && err.message.includes('Could not decode')) {
       throw err;
     }
     console.warn('[MediaProcessor] sharp unavailable for team portrait, storing verified raw image:', err);
-    const ext = ALLOWED_EXTENSIONS[mimeType.toLowerCase()] || '.jpg';
-    const filename = `${fileId}${ext}`;
-    const safeMime = inferMimeTypeFromKey(filename, mimeType || 'image/jpeg');
-    return await persistUploadAsset(TEAM_DIR, 'team', filename, buffer, safeMime);
+    const ext = ALLOWED_IMAGE_MIME_TO_EXT[mimeType.toLowerCase()] || '.jpg';
+    filename = `${fileId}${ext}`;
+    outputBuf = buffer;
+    outputMime = inferMimeTypeFromKey(filename, 'image/jpeg');
   }
+
+  const saved = await persistUploadAsset(TEAM_DIR, 'team', filename, outputBuf, outputMime);
+  return saved.url;
 }
 
 export async function processPackageCoverImage(
   buffer: Buffer,
   mimeType: string,
-  coverKey: 'wedding' | 'outdoor'
+  coverKey: 'wedding' | 'outdoor',
+  originalFilename?: string
 ): Promise<string> {
-  if (!isAllowedImageMime(mimeType) || !hasValidImageSignature(buffer)) {
-    throw new Error(
-      'Unsupported or invalid image file. Please upload a valid JPEG, PNG, WebP, or AVIF photo.'
-    );
-  }
+  assertValidImageFile(buffer, mimeType, originalFilename);
   ensureUploadDirs();
   const safePrefix = coverKey === 'outdoor' ? 'outdoor' : 'wedding';
   const fileId = `pkg-${safePrefix}-${Date.now()}-${crypto.randomBytes(6).toString('hex')}`;
+
+  let outputBuf: Buffer;
+  let filename: string;
+  let outputMime: string;
 
   try {
     const sharpModule = await import('sharp');
@@ -599,8 +1059,8 @@ export async function processPackageCoverImage(
       throw new Error('Could not decode uploaded image.');
     }
 
-    const filename = `${fileId}.webp`;
-    const webpBuf = await sharp(buffer)
+    filename = `${fileId}.webp`;
+    outputBuf = await sharp(buffer)
       .rotate()
       .resize({
         width: 1200,
@@ -608,8 +1068,7 @@ export async function processPackageCoverImage(
       })
       .webp({ quality: 86 })
       .toBuffer();
-
-    return await persistUploadAsset(PACKAGES_DIR, 'packages', filename, webpBuf, 'image/webp');
+    outputMime = 'image/webp';
   } catch (err) {
     if (err instanceof Error && err.message.includes('Could not decode')) {
       throw err;
@@ -618,11 +1077,14 @@ export async function processPackageCoverImage(
       '[MediaProcessor] sharp unavailable for package cover, storing verified raw image:',
       err
     );
-    const ext = ALLOWED_EXTENSIONS[mimeType.toLowerCase()] || '.jpg';
-    const filename = `${fileId}${ext}`;
-    const safeMime = inferMimeTypeFromKey(filename, mimeType || 'image/jpeg');
-    return await persistUploadAsset(PACKAGES_DIR, 'packages', filename, buffer, safeMime);
+    const ext = ALLOWED_IMAGE_MIME_TO_EXT[mimeType.toLowerCase()] || '.jpg';
+    filename = `${fileId}${ext}`;
+    outputBuf = buffer;
+    outputMime = inferMimeTypeFromKey(filename, 'image/jpeg');
   }
+
+  const saved = await persistUploadAsset(PACKAGES_DIR, 'packages', filename, outputBuf, outputMime);
+  return saved.url;
 }
 
 const SEEDED_IMAGES_DIR = path.resolve(process.cwd(), 'src', 'assets', 'images');
@@ -674,7 +1136,8 @@ export async function ensureLocalUploadFromBlob(publicUrl: string): Promise<stri
     fs.mkdirSync(path.dirname(targetPath), { recursive: true });
     fs.writeFileSync(targetPath, blob.data);
     return targetPath;
-  } catch {
+  } catch (err) {
+    console.error(`[MediaProcessor] Could not restore ${blob.fileKey} to disk:`, err);
     return null;
   }
 }

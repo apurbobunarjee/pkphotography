@@ -974,7 +974,11 @@ export function AdminStorePage() {
                                   {order.gatewayTxId || '—'}
                                 </p>
                                 <Link
-                                  to={`/order/${encodeURIComponent(order.orderCode)}`}
+                                  to={`/order/${encodeURIComponent(order.orderCode)}${
+                                    order.accessToken
+                                      ? `?token=${encodeURIComponent(order.accessToken)}`
+                                      : ''
+                                  }`}
                                   className="inline-flex items-center gap-1 text-[#A97A1D] hover:underline mt-1.5"
                                 >
                                   Open Customer Receipt Page

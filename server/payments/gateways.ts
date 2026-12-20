@@ -14,6 +14,10 @@ function makeSandboxTxId(key: GatewayKey, orderCode: string): string {
   return `SANDBOX-${key.toUpperCase()}-${orderCode}-${rand}`;
 }
 
+function buildOrderRedirectPath(orderCode: string, accessToken: string): string {
+  return `/order/${encodeURIComponent(orderCode)}?token=${encodeURIComponent(accessToken)}`;
+}
+
 function buildSandboxResult(
   key: GatewayKey,
   input: PaymentSessionInitInput,
@@ -22,7 +26,7 @@ function buildSandboxResult(
   return {
     mode: 'sandbox_preview',
     gatewayKey: key,
-    redirectUrl: `/order/${encodeURIComponent(input.orderCode)}`,
+    redirectUrl: buildOrderRedirectPath(input.orderCode, input.accessToken),
     gatewayTxId: makeSandboxTxId(key, input.orderCode),
     message: reason,
   };
@@ -53,9 +57,9 @@ const sslcommerzAdapter: PaymentGatewayAdapter = {
         total_amount: String(input.amountBdt),
         currency: 'BDT',
         tran_id: input.orderCode,
-        success_url: `${input.appUrl}/order/${encodeURIComponent(input.orderCode)}`,
-        fail_url: `${input.appUrl}/order/${encodeURIComponent(input.orderCode)}`,
-        cancel_url: `${input.appUrl}/order/${encodeURIComponent(input.orderCode)}`,
+        success_url: `${input.appUrl}${buildOrderRedirectPath(input.orderCode, input.accessToken)}`,
+        fail_url: `${input.appUrl}${buildOrderRedirectPath(input.orderCode, input.accessToken)}`,
+        cancel_url: `${input.appUrl}${buildOrderRedirectPath(input.orderCode, input.accessToken)}`,
         cus_name: input.customerName,
         cus_email: input.customerEmail || 'customer@pkphotography.com',
         cus_phone: input.customerPhone,
@@ -119,7 +123,7 @@ const bkashAdapter: PaymentGatewayAdapter = {
     return {
       mode: 'live',
       gatewayKey: this.key,
-      redirectUrl: `/order/${encodeURIComponent(input.orderCode)}`,
+      redirectUrl: buildOrderRedirectPath(input.orderCode, input.accessToken),
       gatewayTxId: `BKASH-${input.orderCode}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`,
       message: 'bKash live payment reference created.',
     };
@@ -144,7 +148,7 @@ const nagadAdapter: PaymentGatewayAdapter = {
     return {
       mode: 'live',
       gatewayKey: this.key,
-      redirectUrl: `/order/${encodeURIComponent(input.orderCode)}`,
+      redirectUrl: buildOrderRedirectPath(input.orderCode, input.accessToken),
       gatewayTxId: `NAGAD-${input.orderCode}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`,
       message: 'Nagad live payment reference created.',
     };
@@ -171,8 +175,8 @@ const stripeAdapter: PaymentGatewayAdapter = {
       const amountUsdCents = Math.max(100, Math.round((input.amountBdt / BDT_TO_USD_RATE) * 100));
       const params = new URLSearchParams({
         mode: 'payment',
-        success_url: `${input.appUrl}/order/${encodeURIComponent(input.orderCode)}`,
-        cancel_url: `${input.appUrl}/order/${encodeURIComponent(input.orderCode)}`,
+        success_url: `${input.appUrl}${buildOrderRedirectPath(input.orderCode, input.accessToken)}`,
+        cancel_url: `${input.appUrl}${buildOrderRedirectPath(input.orderCode, input.accessToken)}`,
         'line_items[0][price_data][currency]': 'usd',
         'line_items[0][price_data][product_data][name]': `PK Photography Order ${input.orderCode}`,
         'line_items[0][price_data][unit_amount]': String(amountUsdCents),
@@ -228,7 +232,7 @@ const paypalAdapter: PaymentGatewayAdapter = {
     return {
       mode: 'live',
       gatewayKey: this.key,
-      redirectUrl: `/order/${encodeURIComponent(input.orderCode)}`,
+      redirectUrl: buildOrderRedirectPath(input.orderCode, input.accessToken),
       gatewayTxId: `PAYPAL-${input.orderCode}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`,
       message: 'PayPal live order session created.',
     };

@@ -12,7 +12,7 @@ import {
   Truck,
 } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ResilientImage } from '../components/ResilientImage';
 import {
   formatBdtAmount,
@@ -544,6 +544,7 @@ export function CheckoutPage() {
       }
 
       const orderCode: string = data.order?.orderCode;
+      const accessToken: string = data.order?.accessToken || '';
       const redirectUrl: string | undefined = data.paymentSession?.redirectUrl;
       const mode: string | undefined = data.paymentSession?.mode;
 
@@ -553,7 +554,11 @@ export function CheckoutPage() {
         window.location.assign(redirectUrl);
         return;
       }
-      navigate(`/order/${encodeURIComponent(orderCode)}`);
+      navigate(
+        `/order/${encodeURIComponent(orderCode)}${
+          accessToken ? `?token=${encodeURIComponent(accessToken)}` : ''
+        }`
+      );
     } catch {
       setSubmitError('Network error while creating your order. Please try again.');
     } finally {
@@ -964,6 +969,8 @@ export function CheckoutPage() {
    ========================================================= */
 export function OrderConfirmationPage() {
   const { orderCode } = useParams<{ orderCode: string }>();
+  const [searchParams] = useSearchParams();
+  const orderToken = searchParams.get('token') || '';
   const [order, setOrder] = useState<StoreOrder | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -971,10 +978,17 @@ export function OrderConfirmationPage() {
   const [payMessage, setPayMessage] = useState('');
 
   useEffect(() => {
-    if (!orderCode) return;
+    if (!orderCode || !orderToken) {
+      setOrder(null);
+      setError('Order not found.');
+      setLoading(false);
+      return;
+    }
     let cancelled = false;
     setLoading(true);
-    fetch(`/api/orders/${encodeURIComponent(orderCode)}`)
+    fetch(
+      `/api/orders/${encodeURIComponent(orderCode)}?token=${encodeURIComponent(orderToken)}`
+    )
       .then(async (res) => {
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Order not found.');
@@ -987,7 +1001,10 @@ export function OrderConfirmationPage() {
         }
       })
       .catch((err) => {
-        if (!cancelled) setError(err instanceof Error ? err.message : 'Unable to load order.');
+        if (!cancelled) {
+          setOrder(null);
+          setError(err instanceof Error ? err.message : 'Unable to load order.');
+        }
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -996,17 +1013,22 @@ export function OrderConfirmationPage() {
     return () => {
       cancelled = true;
     };
-  }, [orderCode]);
+  }, [orderCode, orderToken]);
 
   async function handleSandboxPay() {
-    if (!order) return;
+    if (!order || !orderToken) return;
     setPaying(true);
     setPayMessage('');
     setError('');
     try {
       const res = await fetch(
-        `/api/orders/${encodeURIComponent(order.orderCode)}/sandbox-pay`,
-        { method: 'POST' }
+        `/api/orders/${encodeURIComponent(order.orderCode)}/sandbox-pay?token=${encodeURIComponent(
+          orderToken
+        )}`,
+        {
+          method: 'POST',
+          headers: { 'x-order-token': orderToken },
+        }
       );
       const data = await res.json();
       if (!res.ok) {

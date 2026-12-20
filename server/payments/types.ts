@@ -9,6 +9,7 @@ export interface GatewayEnvStatus {
 
 export interface PaymentSessionInitInput {
   orderCode: string;
+  accessToken: string;
   amountBdt: number;
   currency: 'BDT' | 'USD';
   customerName: string;

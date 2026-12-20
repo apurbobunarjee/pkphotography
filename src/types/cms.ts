@@ -24,12 +24,14 @@ export interface CmsCategory {
 export interface CmsMediaItem {
   id: number;
   albumId: number | null;
-  type: 'image' | 'video';
+  type: 'image' | 'video' | 'audio';
   originalFilename: string;
   thumbUrl: string;
   mediumUrl: string;
   largeUrl: string;
   videoEmbedUrl: string | null;
+  mimeType?: string | null;
+  fileSizeBytes?: number | null;
   altText: string;
   title: string;
   description: string;
@@ -430,6 +432,7 @@ export interface StoreOrder {
   paymentStatus: StorePaymentStatus | string;
   orderStatus: StoreOrderStatus | string;
   gatewayTxId: string | null;
+  accessToken?: string;
   canSandboxPay: boolean;
   createdAt: string;
   items: StoreOrderItem[];

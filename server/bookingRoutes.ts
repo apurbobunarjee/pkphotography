@@ -3,11 +3,13 @@ import multer from 'multer';
 import { requireAuth, requireRole } from './auth.ts';
 import type { DbClient } from './db.ts';
 import {
+  isAllowedImageFilename,
   isAllowedImageMime,
   processPackageCoverImage,
   safeDeleteUploadUrl,
 } from './mediaProcessor.ts';
 import { createStudioNotification } from './notifications.ts';
+import { bookingRateLimiter, uploadRateLimiter } from './security.ts';
 import {
   BILINGUAL_CONTRACT_TERMS,
   buildContractText,
@@ -31,7 +33,7 @@ const packageCoverUpload = multer({
     files: 1,
   },
   fileFilter: (_req, file, cb) => {
-    if (isAllowedImageMime(file.mimetype)) {
+    if (isAllowedImageMime(file.mimetype) && isAllowedImageFilename(file.originalname)) {
       cb(null, true);
     } else {
       cb(new Error('Only JPEG, PNG, WebP, or AVIF image files are allowed.'));
@@ -564,7 +566,7 @@ export function registerBookingRoutes(app: Express, db: DbClient): void {
   });
 
   // Public Booking & Inquiry Submission with Server-Side Price Calculation + Conflict Check
-  app.post('/api/bookings', async (req, res) => {
+  app.post('/api/bookings', bookingRateLimiter, async (req, res) => {
     try {
       const body = req.body ?? {};
       const inquiryMode = body.inquiryMode === 'inquire' ? 'inquire' : 'book';
@@ -724,6 +726,7 @@ export function registerBookingRoutes(app: Express, db: DbClient): void {
   // Admin Package Category Cover Upload (wedding | outdoor)
   app.post(
     '/api/admin/packages/category-cover/:key',
+    uploadRateLimiter,
     requireAuth,
     requireRole('super_admin', 'editor'),
     (req: Request, res: Response, next: NextFunction) => {
@@ -757,7 +760,12 @@ export function registerBookingRoutes(app: Express, db: DbClient): void {
           [settingKey]
         );
 
-        const newUrl = await processPackageCoverImage(file.buffer, file.mimetype, coverKey);
+        const newUrl = await processPackageCoverImage(
+          file.buffer,
+          file.mimetype,
+          coverKey,
+          file.originalname
+        );
         await upsertSiteSetting(db, settingKey, newUrl);
 
         if (previous?.setting_value && previous.setting_value !== newUrl) {

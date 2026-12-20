@@ -3,7 +3,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import bcrypt from 'bcryptjs';
 import express from 'express';
-import { requireAuth, signAuthToken, type AuthenticatedRequest } from './server/auth.ts';
+import {
+  clearAdminSessionCookie,
+  createPersistedAdminSession,
+  extractAdminTokenFromRequest,
+  requireAuth,
+  revokeAdminSession,
+  setAdminSessionCookie,
+  verifyAuthToken,
+  type AuthenticatedRequest,
+} from './server/auth.ts';
 import { getDb } from './server/db.ts';
 import {
   attachMediaBlobDb,
@@ -12,8 +21,16 @@ import {
   inferMimeTypeFromKey,
   loadMediaBlob,
   normalizeUploadFileKey,
+  SAFE_SERVABLE_UPLOAD_MIMES,
   UPLOADS_ROOT,
 } from './server/mediaProcessor.ts';
+import {
+  bookingRateLimiter,
+  loginRateLimiter,
+  securityHeadersMiddleware,
+  verifyAdminMutationOrigin,
+  verifyPasswordWithBcryptMigration,
+} from './server/security.ts';
 import { registerBookingRoutes } from './server/bookingRoutes.ts';
 import { createStudioNotification } from './server/notifications.ts';
 import { registerPortfolioRoutes } from './server/portfolioRoutes.ts';
@@ -55,6 +72,29 @@ function safeParseJsonArray(raw: unknown): string[] {
   }
 }
 
+function parseByteRange(
+  rangeHeader: string | undefined,
+  totalSize: number
+): { start: number; end: number } | null {
+  if (!rangeHeader || !rangeHeader.startsWith('bytes=')) return null;
+  const spec = rangeHeader.slice('bytes='.length).split(',')[0].trim();
+  const [rawStart, rawEnd] = spec.split('-');
+  let start = rawStart ? Number(rawStart) : NaN;
+  let end = rawEnd ? Number(rawEnd) : NaN;
+
+  if (Number.isNaN(start) && !Number.isNaN(end)) {
+    // suffix range: bytes=-N
+    start = Math.max(0, totalSize - end);
+    end = totalSize - 1;
+  } else {
+    if (Number.isNaN(start)) return null;
+    if (Number.isNaN(end) || end >= totalSize) end = totalSize - 1;
+  }
+
+  if (start < 0 || end < start || start >= totalSize) return null;
+  return { start, end };
+}
+
 async function startServer() {
   const db = await getDb();
   const app = express();
@@ -62,24 +102,17 @@ async function startServer() {
   ensureUploadDirs();
   attachMediaBlobDb(db);
   void backfillLocalUploadsToMediaBlobs().catch((err) => {
-    console.warn('[PK Photography] Background media_blobs backfill skipped:', err);
+    console.error('[PK Photography] Background media_blobs backfill failed:', err);
   });
 
+  app.disable('x-powered-by');
   app.set('trust proxy', 1);
+  app.use(securityHeadersMiddleware);
   app.use(express.json({ limit: '2mb' }));
 
-  // Serve processed WebP uploads and watermark assets resiliently:
+  // Serve processed WebP uploads, watermarks, and validated video/audio resiliently:
   // 1) Serve from local disk if present; 2) Fallback to DB media_blobs & warm-restore to disk.
-  const ALLOWED_UPLOAD_MIMES = new Set([
-    'image/webp',
-    'image/png',
-    'image/jpeg',
-    'image/avif',
-    'image/gif',
-    'image/x-icon',
-    'image/vnd.microsoft.icon',
-  ]);
-
+  // Never serves executable or HTML content types; strictly enforces nosniff & path confinement.
   app.use('/uploads', async (req, res, next) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       next();
@@ -106,15 +139,33 @@ async function startServer() {
       return;
     }
 
+    const inferredMime = inferMimeTypeFromKey(fileKey, '');
+    if (!inferredMime || !SAFE_SERVABLE_UPLOAD_MIMES.has(inferredMime)) {
+      // Strictly block serving HTML, SVG, JS, or unknown executable types from /uploads
+      res.status(404).end();
+      return;
+    }
+
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    res.setHeader('Accept-Ranges', 'bytes');
 
     try {
       if (fs.existsSync(diskPath) && fs.statSync(diskPath).isFile()) {
-        const mimeType = inferMimeTypeFromKey(fileKey, 'application/octet-stream');
-        res.setHeader('Content-Type', ALLOWED_UPLOAD_MIMES.has(mimeType) ? mimeType : 'application/octet-stream');
+        const stat = fs.statSync(diskPath);
+        res.setHeader('Content-Type', inferredMime);
         if (req.method === 'HEAD') {
+          res.setHeader('Content-Length', String(stat.size));
           res.status(200).end();
+          return;
+        }
+        const range = parseByteRange(req.headers.range, stat.size);
+        if (range) {
+          const chunkSize = range.end - range.start + 1;
+          res.status(206);
+          res.setHeader('Content-Range', `bytes ${range.start}-${range.end}/${stat.size}`);
+          res.setHeader('Content-Length', String(chunkSize));
+          fs.createReadStream(diskPath, { start: range.start, end: range.end }).pipe(res);
           return;
         }
         res.sendFile(diskPath);
@@ -127,26 +178,43 @@ async function startServer() {
         return;
       }
 
-      // Warm-write restored file back to local disk so subsequent hits serve directly from filesystem
+      const safeMime = SAFE_SERVABLE_UPLOAD_MIMES.has(blob.mimeType)
+        ? blob.mimeType
+        : inferredMime;
+      if (!SAFE_SERVABLE_UPLOAD_MIMES.has(safeMime)) {
+        res.status(404).end();
+        return;
+      }
+
+      // Warm-write restored file back to local disk so subsequent hits serve directly from disk
       try {
         fs.mkdirSync(path.dirname(diskPath), { recursive: true });
         fs.writeFileSync(diskPath, blob.data);
-      } catch {
-        // Ignore read-only filesystem or concurrent write races
+      } catch (writeErr) {
+        console.warn(`[Uploads] Could not warm-write restored file (${fileKey}):`, writeErr);
       }
 
-      const safeMime = ALLOWED_UPLOAD_MIMES.has(blob.mimeType)
-        ? blob.mimeType
-        : inferMimeTypeFromKey(fileKey, 'application/octet-stream');
-      res.setHeader('Content-Type', ALLOWED_UPLOAD_MIMES.has(safeMime) ? safeMime : 'application/octet-stream');
-      res.setHeader('Content-Length', String(blob.data.length));
+      res.setHeader('Content-Type', safeMime);
       if (req.method === 'HEAD') {
+        res.setHeader('Content-Length', String(blob.data.length));
         res.status(200).end();
         return;
       }
+
+      const range = parseByteRange(req.headers.range, blob.data.length);
+      if (range) {
+        const slice = blob.data.subarray(range.start, range.end + 1);
+        res.status(206);
+        res.setHeader('Content-Range', `bytes ${range.start}-${range.end}/${blob.data.length}`);
+        res.setHeader('Content-Length', String(slice.length));
+        res.send(slice);
+        return;
+      }
+
+      res.setHeader('Content-Length', String(blob.data.length));
       res.status(200).send(blob.data);
     } catch (err) {
-      console.error('GET /uploads error:', err);
+      console.error(`GET /uploads/${fileKey} error:`, err);
       res.status(500).end();
     }
   });
@@ -154,7 +222,7 @@ async function startServer() {
   // Phase 6: 301 / 302 Redirect Middleware (checks active redirects table)
   app.use(createRedirectMiddleware(db));
 
-  // Phase 6: Centralized RBAC Enforcement for all /api/admin/* endpoints
+  // Phase 6: Centralized RBAC + Origin/CSRF Enforcement for all /api/admin/* endpoints
   const EDITOR_ALLOWED_ADMIN_PREFIXES = [
     '/api/admin/stats',
     '/api/admin/analytics',
@@ -164,6 +232,7 @@ async function startServer() {
     '/api/admin/media',
     '/api/admin/hero-slides',
     '/api/admin/watermark-settings',
+    '/api/admin/watermark-logo',
     '/api/admin/blog',
     '/api/admin/seo',
     '/api/admin/redirects',
@@ -171,26 +240,38 @@ async function startServer() {
     '/api/admin/package-tabs',
   ];
 
-  app.use('/api/admin', requireAuth, (req: AuthenticatedRequest, res, next) => {
-    const role = String(req.user?.role || '');
-    if (role === 'super_admin') {
-      next();
-      return;
-    }
-    if (role === 'editor') {
-      const fullPath = `/api/admin${req.path}`;
-      const allowed = EDITOR_ALLOWED_ADMIN_PREFIXES.some(
-        (prefix) => fullPath === prefix || fullPath.startsWith(`${prefix}/`)
-      );
-      if (allowed) {
+  app.use(
+    '/api/admin',
+    verifyAdminMutationOrigin,
+    requireAuth,
+    (req: AuthenticatedRequest, res, next) => {
+      const role = String(req.user?.role || '');
+      if (role === 'super_admin') {
         next();
         return;
       }
+      if (role === 'editor') {
+        const fullPath = `/api/admin${req.path}`;
+        // Explicitly keep media backfill super_admin-only
+        if (fullPath === '/api/admin/media/backfill-blobs') {
+          res.status(403).json({
+            error: 'Forbidden: Only Super Admin accounts can run media storage backfill.',
+          });
+          return;
+        }
+        const allowed = EDITOR_ALLOWED_ADMIN_PREFIXES.some(
+          (prefix) => fullPath === prefix || fullPath.startsWith(`${prefix}/`)
+        );
+        if (allowed) {
+          next();
+          return;
+        }
+      }
+      res.status(403).json({
+        error: 'Forbidden: Your account role does not have permission to access this module.',
+      });
     }
-    res.status(403).json({
-      error: 'Forbidden: Your account role does not have permission to access this module.',
-    });
-  });
+  );
 
   // Register Phase 2–6 Modular Routes
   registerPortfolioRoutes(app, db);
@@ -234,8 +315,8 @@ async function startServer() {
     }
   });
 
-  // Public Career Application Submission
-  app.post('/api/careers', async (req, res) => {
+  // Public Career Application Submission (rate limited)
+  app.post('/api/careers', bookingRateLimiter, async (req, res) => {
     try {
       const body = req.body ?? {};
       const rawRoles = Array.isArray(body.roles) ? body.roles : [];
@@ -308,14 +389,14 @@ async function startServer() {
     }
   });
 
-  // Auth: Login
-  app.post('/api/auth/login', async (req, res) => {
+  // Auth: Login (rate limited, generic errors, bcrypt migration on legacy hash, HttpOnly cookie session)
+  app.post('/api/auth/login', loginRateLimiter, async (req, res) => {
     try {
       const email = sanitizeString(req.body?.email, 190).toLowerCase();
       const password = typeof req.body?.password === 'string' ? req.body.password : '';
 
       if (!email || !password) {
-        res.status(400).json({ error: 'Email and password are required.' });
+        res.status(401).json({ error: 'Invalid email or password.' });
         return;
       }
 
@@ -336,20 +417,21 @@ async function startServer() {
         return;
       }
 
-      if (user.is_active !== undefined && !Boolean(user.is_active)) {
-        res.status(403).json({ error: 'This account has been deactivated by a Super Admin.' });
-        return;
-      }
-
-      if (user.role === 'client') {
-        res.status(403).json({
-          error: 'Client accounts do not have access to the Studio Admin Portal.',
-        });
-        return;
-      }
-
-      const valid = await bcrypt.compare(password, user.password_hash);
+      const valid = await verifyPasswordWithBcryptMigration(
+        db,
+        Number(user.id),
+        String(user.password_hash || ''),
+        password
+      );
       if (!valid) {
+        res.status(401).json({ error: 'Invalid email or password.' });
+        return;
+      }
+
+      if (
+        (user.is_active !== undefined && !Boolean(user.is_active)) ||
+        user.role === 'client'
+      ) {
         res.status(401).json({ error: 'Invalid email or password.' });
         return;
       }
@@ -357,12 +439,14 @@ async function startServer() {
       const nowStr = new Date().toISOString().slice(0, 19).replace('T', ' ');
       await db.execute('UPDATE users SET last_login_at = ? WHERE id = ?', [nowStr, Number(user.id)]);
 
-      const token = signAuthToken({
+      const { token } = await createPersistedAdminSession(db, {
         userId: Number(user.id),
         email: user.email,
         name: user.name,
         role: user.role,
       });
+
+      setAdminSessionCookie(req, res, token);
 
       res.json({
         token,
@@ -379,7 +463,26 @@ async function startServer() {
     }
   });
 
-  // Auth: Current User
+  // Auth: Logout (revokes server-side session and clears HttpOnly cookie)
+  app.post('/api/auth/logout', verifyAdminMutationOrigin, async (req, res) => {
+    try {
+      const token = extractAdminTokenFromRequest(req);
+      if (token) {
+        const payload = verifyAuthToken(token);
+        if (payload?.jti) {
+          await revokeAdminSession(db, payload.jti);
+        }
+      }
+      clearAdminSessionCookie(req, res);
+      res.json({ ok: true, message: 'Signed out successfully.' });
+    } catch (err) {
+      console.error('POST /api/auth/logout error:', err);
+      clearAdminSessionCookie(req, res);
+      res.json({ ok: true });
+    }
+  });
+
+  // Auth: Current User (works via persistent HttpOnly cookie across page reloads)
   app.get('/api/auth/me', requireAuth, async (req: AuthenticatedRequest, res) => {
     try {
       const userId = req.user?.userId;
@@ -406,41 +509,51 @@ async function startServer() {
   });
 
   // Auth: Change Password
-  app.post('/api/auth/change-password', requireAuth, async (req: AuthenticatedRequest, res) => {
-    try {
-      const userId = req.user?.userId;
-      const currentPassword =
-        typeof req.body?.currentPassword === 'string' ? req.body.currentPassword : '';
-      const newPassword = typeof req.body?.newPassword === 'string' ? req.body.newPassword : '';
+  app.post(
+    '/api/auth/change-password',
+    verifyAdminMutationOrigin,
+    requireAuth,
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const userId = req.user?.userId;
+        const currentPassword =
+          typeof req.body?.currentPassword === 'string' ? req.body.currentPassword : '';
+        const newPassword = typeof req.body?.newPassword === 'string' ? req.body.newPassword : '';
 
-      if (!userId || !currentPassword || newPassword.length < 8) {
-        res.status(400).json({ error: 'New password must be at least 8 characters.' });
-        return;
+        if (!userId || !currentPassword || newPassword.length < 8) {
+          res.status(400).json({ error: 'New password must be at least 8 characters.' });
+          return;
+        }
+
+        const user = await db.queryOne<{ id: number; password_hash: string }>(
+          'SELECT id, password_hash FROM users WHERE id = ? LIMIT 1',
+          [userId]
+        );
+        if (!user) {
+          res.status(404).json({ error: 'User not found.' });
+          return;
+        }
+
+        const valid = await verifyPasswordWithBcryptMigration(
+          db,
+          Number(user.id),
+          user.password_hash,
+          currentPassword
+        );
+        if (!valid) {
+          res.status(400).json({ error: 'Current password is incorrect.' });
+          return;
+        }
+
+        const nextHash = await bcrypt.hash(newPassword, 12);
+        await db.execute('UPDATE users SET password_hash = ? WHERE id = ?', [nextHash, userId]);
+        res.json({ message: 'Password updated successfully.' });
+      } catch (err) {
+        console.error('POST /api/auth/change-password error:', err);
+        res.status(500).json({ error: 'Could not update password.' });
       }
-
-      const user = await db.queryOne<{ id: number; password_hash: string }>(
-        'SELECT id, password_hash FROM users WHERE id = ? LIMIT 1',
-        [userId]
-      );
-      if (!user) {
-        res.status(404).json({ error: 'User not found.' });
-        return;
-      }
-
-      const valid = await bcrypt.compare(currentPassword, user.password_hash);
-      if (!valid) {
-        res.status(400).json({ error: 'Current password is incorrect.' });
-        return;
-      }
-
-      const nextHash = await bcrypt.hash(newPassword, 10);
-      await db.execute('UPDATE users SET password_hash = ? WHERE id = ?', [nextHash, userId]);
-      res.json({ message: 'Password updated successfully.' });
-    } catch (err) {
-      console.error('POST /api/auth/change-password error:', err);
-      res.status(500).json({ error: 'Could not update password.' });
     }
-  });
+  );
 
   // Admin: Dashboard Summary Stats
   app.get('/api/admin/stats', requireAuth, async (_req, res) => {

@@ -11,12 +11,16 @@ import {
 } from './auth.ts';
 import type { DbClient } from './db.ts';
 import {
+  backfillReferencedUploadsToMediaBlobs,
   deleteMediaBlob,
+  isAllowedImageFilename,
+  isAllowedImageMime,
   normalizeUploadFileKey,
   processUploadedImage,
   safeDeleteUploadUrl,
   UPLOADS_ROOT,
 } from './mediaProcessor.ts';
+import { uploadRateLimiter } from './security.ts';
 
 const ALLOWED_ROLES: UserRole[] = ['super_admin', 'editor', 'client'];
 
@@ -24,9 +28,11 @@ const seoAssetUpload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 12 * 1024 * 1024, files: 1 },
   fileFilter: (_req, file, cb) => {
-    const allowed = ['image/jpeg', 'image/png', 'image/webp'];
-    if (allowed.includes(file.mimetype)) cb(null, true);
-    else cb(new Error('Only JPEG, PNG, and WebP images are supported.'));
+    if (isAllowedImageMime(file.mimetype, true) && isAllowedImageFilename(file.originalname, true)) {
+      cb(null, true);
+    } else {
+      cb(new Error('Only JPEG, PNG, WebP, AVIF, and ICO images are supported.'));
+    }
   },
 });
 
@@ -115,18 +121,20 @@ function resolveAbsoluteUrl(baseUrl: string, rawPath: string): string {
 }
 
 function isSafeLinkHref(href: string): boolean {
-  const trimmed = href.trim();
-  if (!trimmed) return false;
-  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return true;
-  if (/^(https?:|mailto:|tel:)/i.test(trimmed)) return true;
+  const cleaned = href.replace(/[\u0000-\u0020]+/g, '').trim();
+  if (!cleaned) return false;
+  if (/^(javascript|vbscript|data):/i.test(cleaned)) return false;
+  if (cleaned.startsWith('/') && !cleaned.startsWith('//')) return true;
+  if (/^(https?:|mailto:|tel:)/i.test(cleaned)) return true;
   return false;
 }
 
 function isSafeImageSrc(src: string): boolean {
-  const trimmed = src.trim();
-  if (!trimmed) return false;
-  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return true;
-  if (/^https?:\/\//i.test(trimmed)) return true;
+  const cleaned = src.replace(/[\u0000-\u0020]+/g, '').trim();
+  if (!cleaned) return false;
+  if (/^(javascript|vbscript|data):/i.test(cleaned)) return false;
+  if (cleaned.startsWith('/') && !cleaned.startsWith('//')) return true;
+  if (/^https?:\/\//i.test(cleaned)) return true;
   return false;
 }
 
@@ -235,7 +243,7 @@ function formatBlogPostRow(row: Record<string, unknown>) {
     titleBn: String(row.title_bn || ''),
     slug: String(row.slug || ''),
     excerpt: String(row.excerpt || ''),
-    contentHtml: String(row.content_html || ''),
+    contentHtml: sanitizeBlogHtml(String(row.content_html || '')),
     coverImageUrl: String(row.cover_image_url || ''),
     authorName: String(row.author_name || 'PK Photography Editorial'),
     tags: parseTags(row.tags_json),
@@ -603,8 +611,17 @@ export function registerSeoAndAdminRoutes(app: Express, db: DbClient): void {
 
   app.post(
     '/api/admin/blog/upload-image',
+    uploadRateLimiter,
     ...allowEditorial,
-    seoAssetUpload.single('file'),
+    (req: Request, res: Response, next: NextFunction) => {
+      seoAssetUpload.single('file')(req, res, (err: unknown) => {
+        if (err) {
+          res.status(400).json({ error: err instanceof Error ? err.message : 'Invalid image upload.' });
+          return;
+        }
+        next();
+      });
+    },
     async (req, res) => {
       try {
         const file = req.file;
@@ -614,6 +631,7 @@ export function registerSeoAndAdminRoutes(app: Express, db: DbClient): void {
         }
         const processed = await processUploadedImage(file.buffer, file.mimetype, {
           applyWatermark: false,
+          originalFilename: file.originalname,
           watermark: {
             enabled: false,
             mode: 'text',
@@ -626,7 +644,9 @@ export function registerSeoAndAdminRoutes(app: Express, db: DbClient): void {
         res.status(201).json({ imageUrl: processed.largeUrl, thumbUrl: processed.thumbUrl });
       } catch (err) {
         console.error('POST /api/admin/blog/upload-image error:', err);
-        res.status(500).json({ error: 'Failed to upload image.' });
+        const msg = err instanceof Error ? err.message : 'Failed to upload image.';
+        const status = msg.includes('Unsupported') || msg.includes('signature') ? 400 : 500;
+        res.status(status).json({ error: status === 400 ? msg : 'Failed to upload image.' });
       }
     }
   );
@@ -1319,8 +1339,17 @@ export function registerSeoAndAdminRoutes(app: Express, db: DbClient): void {
 
   app.post(
     '/api/admin/settings/upload-asset',
+    uploadRateLimiter,
     ...allowSuperAdminOnly,
-    seoAssetUpload.single('file'),
+    (req: Request, res: Response, next: NextFunction) => {
+      seoAssetUpload.single('file')(req, res, (err: unknown) => {
+        if (err) {
+          res.status(400).json({ error: err instanceof Error ? err.message : 'Invalid brand asset.' });
+          return;
+        }
+        next();
+      });
+    },
     async (req, res) => {
       try {
         const file = req.file;
@@ -1330,6 +1359,8 @@ export function registerSeoAndAdminRoutes(app: Express, db: DbClient): void {
         }
         const processed = await processUploadedImage(file.buffer, file.mimetype, {
           applyWatermark: false,
+          originalFilename: file.originalname,
+          allowIco: true,
           watermark: {
             enabled: false,
             mode: 'text',
@@ -1342,10 +1373,23 @@ export function registerSeoAndAdminRoutes(app: Express, db: DbClient): void {
         res.status(201).json({ url: processed.mediumUrl, thumbUrl: processed.thumbUrl });
       } catch (err) {
         console.error('POST /api/admin/settings/upload-asset error:', err);
-        res.status(500).json({ error: 'Failed to upload brand asset.' });
+        const msg = err instanceof Error ? err.message : 'Failed to upload brand asset.';
+        const status = msg.includes('Unsupported') || msg.includes('signature') ? 400 : 500;
+        res.status(status).json({ error: status === 400 ? msg : 'Failed to upload brand asset.' });
       }
     }
   );
+
+  // Admin-only, idempotent backfill of existing disk files referenced by media_items & other tables into media_blobs
+  app.post('/api/admin/media/backfill-blobs', ...allowSuperAdminOnly, async (_req, res) => {
+    try {
+      const report = await backfillReferencedUploadsToMediaBlobs(db);
+      res.json({ ok: true, ...report });
+    } catch (err) {
+      console.error('POST /api/admin/media/backfill-blobs error:', err);
+      res.status(500).json({ error: 'Failed to backfill media blobs into database.' });
+    }
+  });
 
   /* =========================================================
      6. DATABASE BACKUP EXPORT & ORPHAN CLEANUP (super_admin ONLY)

@@ -90,7 +90,7 @@ function isSafeExternalUrl(url: string): boolean {
 }
 
 export function AdminLayout() {
-  const { isAuthenticated, user, logout, authFetch } = useAuth();
+  const { isAuthenticated, authLoading, user, logout, authFetch } = useAuth();
   const { settings } = useSiteSettings();
   const navigate = useNavigate();
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -145,12 +145,20 @@ export function AdminLayout() {
     return ADMIN_NAV.filter((item) => item.editorAllowed);
   }, [user?.role]);
 
+  if (authLoading) {
+    return (
+      <div className="min-h-screen bg-[#101010] text-white/80 flex items-center justify-center text-xs uppercase tracking-[0.2em]">
+        Verifying Studio Session...
+      </div>
+    );
+  }
+
   if (!isAuthenticated) {
     return <Navigate to="/admin/login" replace />;
   }
 
-  const handleSignOut = () => {
-    logout();
+  const handleSignOut = async () => {
+    await logout();
     navigate('/admin/login', { replace: true });
   };
 

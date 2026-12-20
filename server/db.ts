@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import bcrypt from 'bcryptjs';
@@ -112,22 +113,37 @@ async function createMysqlClient(config: MysqlConnectionConfig): Promise<DbClien
   const conn = await pool.getConnection();
   conn.release();
 
+  const hasBinaryParam = (params: SqlParam[]) =>
+    params.some((p) => Buffer.isBuffer(p) || p instanceof Uint8Array);
+
   return {
     mode: 'mysql',
     async query<T>(sql: string, params: SqlParam[] = []): Promise<T[]> {
       const [rows] =
-        params.length > 0 ? await pool.execute(sql, params) : await pool.query(sql);
+        params.length === 0
+          ? await pool.query(sql)
+          : hasBinaryParam(params)
+          ? await pool.query(sql, params)
+          : await pool.execute(sql, params);
       return rows as T[];
     },
     async queryOne<T>(sql: string, params: SqlParam[] = []): Promise<T | null> {
       const [rows] =
-        params.length > 0 ? await pool.execute(sql, params) : await pool.query(sql);
+        params.length === 0
+          ? await pool.query(sql)
+          : hasBinaryParam(params)
+          ? await pool.query(sql, params)
+          : await pool.execute(sql, params);
       const list = rows as T[];
       return list.length > 0 ? list[0] : null;
     },
     async execute(sql: string, params: SqlParam[] = []): Promise<QueryResult> {
       const [result] =
-        params.length > 0 ? await pool.execute(sql, params) : await pool.query(sql);
+        params.length === 0
+          ? await pool.query(sql)
+          : hasBinaryParam(params)
+          ? await pool.query(sql, params)
+          : await pool.execute(sql, params);
       const info = result as mysql.ResultSetHeader;
       return {
         insertId: info.insertId,
@@ -713,6 +729,33 @@ async function runMigrations(db: DbClient): Promise<void> {
       created_at ${timestampDefault}
     )
   `);
+
+  // Phase 1 Security & Media Additive Migrations (zero destructive changes)
+  await ensureColumn(db, 'media_items', 'mime_type', 'TEXT NULL', 'VARCHAR(80) NULL');
+  await ensureColumn(db, 'media_items', 'file_size_bytes', 'INTEGER NULL', 'INT NULL');
+
+  // Server-side revocable admin sessions for persistent httpOnly cookie login + working logout
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS admin_sessions (
+      id ${autoInc},
+      token_jti VARCHAR(64) NOT NULL UNIQUE,
+      user_id INT NOT NULL,
+      expires_at ${dateTimeType} NOT NULL,
+      revoked_at ${dateTimeType} NULL,
+      created_at ${timestampDefault},
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    )
+  `);
+
+  // Order privacy access token (unguessable per-order secret; backfilled for all existing orders)
+  await ensureColumn(db, 'orders', 'access_token', 'TEXT NULL', 'VARCHAR(128) NULL');
+  const ordersWithoutToken = await db.query<{ id: number }>(
+    "SELECT id FROM orders WHERE access_token IS NULL OR access_token = ''"
+  );
+  for (const row of ordersWithoutToken) {
+    const token = crypto.randomBytes(32).toString('hex');
+    await db.execute('UPDATE orders SET access_token = ? WHERE id = ?', [token, Number(row.id)]);
+  }
 }
 
 async function seedInitialData(db: DbClient): Promise<void> {
