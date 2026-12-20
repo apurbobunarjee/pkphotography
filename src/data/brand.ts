@@ -356,13 +356,16 @@ export interface PackageItem {
   title: string;
   titleBn?: string;
   subtitle: string;
+  tier?: string;
   priceDisplay: string;
   priceNumeric: number;
   teamSummary: string;
   duration: string;
+  coverageHours?: string;
   highlights: string[];
   deliverables: string[];
   isFeatured: boolean;
+  isPopular?: boolean;
   coverImageUrl?: string;
 }
 

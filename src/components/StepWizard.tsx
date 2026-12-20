@@ -1,3 +1,4 @@
+import { AlertCircle, CheckCircle2 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 
 export interface WizardOptionObject {
@@ -33,6 +34,7 @@ interface StepWizardProps {
   submitLabel?: string;
   reviewHint?: string;
   phoneDisplay?: string;
+  className?: string;
   onSubmit: (answers: WizardAnswers) => Promise<{
     referenceCode?: string;
     message?: string;
@@ -59,6 +61,7 @@ export function StepWizard({
   submitLabel = 'Submit Request',
   reviewHint = 'Check everything looks right, then submit your request directly to our studio.',
   phoneDisplay = '01617-666229',
+  className = '',
   onSubmit,
   renderStepExtra,
 }: StepWizardProps) {
@@ -256,7 +259,7 @@ export function StepWizard({
   }, [stepOptions]);
 
   return (
-    <div className="wiz">
+    <div className={`wiz${className ? ` ${className}` : ''}`}>
       {/* Gold Progress Bar */}
       <div className="wiz-progress">
         <div className="bar">
@@ -266,22 +269,26 @@ export function StepWizard({
       </div>
 
       {doneResult ? (
-        <div className="wiz-done">
-          <h3 className="wiz-q">Thank you!</h3>
+        <div className="wiz-done py-4" role="status" aria-live="polite">
+          <div className="w-12 h-12 rounded-full bg-[#f2f9f4] border border-[#b7dfc2] text-[#225932] flex items-center justify-center mx-auto mb-4">
+            <CheckCircle2 className="w-6 h-6" aria-hidden="true" />
+          </div>
+          <h3 className="wiz-q">Request Received</h3>
           {doneResult.referenceCode && (
-            <p className="font-semibold text-[#141414] mt-2 mb-2">
-              Reference Code: <span className="text-[#a97a1d]">{doneResult.referenceCode}</span>
-            </p>
+            <div className="inline-block my-3 px-4 py-2 bg-[#F6F6F3] border border-[#E3E3DD] text-sm font-semibold text-[#141414]">
+              Reference Code:{' '}
+              <span className="text-[#a97a1d] tabular-nums">{doneResult.referenceCode}</span>
+            </div>
           )}
-          <p>
+          <p className="max-w-md mx-auto leading-relaxed">
             {doneResult.message ||
               'Your request has been received by PK Photography — we will reply as soon as we can.'}{' '}
-            Prefer to talk? Call us at <b>{phoneDisplay}</b>.
+            Prefer to talk? Call us at <b className="text-[#141414] tabular-nums">{phoneDisplay}</b>.
           </p>
-          <div className="mt-6">
+          <div className="mt-6 flex flex-col sm:flex-row items-center justify-center gap-3">
             <button
               type="button"
-              className="btn-outline"
+              className="btn-outline w-full sm:w-auto"
               onClick={() => {
                 setAnswers({ ...(initialAnswers || {}) });
                 setStepIdx(0);
@@ -333,7 +340,15 @@ export function StepWizard({
                 })}
               </div>
 
-              {errorMsg && <p className="wiz-error">{errorMsg}</p>}
+              {errorMsg && (
+                <div
+                  role="alert"
+                  className="mt-4 flex items-start gap-2.5 bg-[#fef2f2] border border-[#f5c2c0] text-[#9b1c1c] px-4 py-3 text-sm font-medium"
+                >
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>{errorMsg}</span>
+                </div>
+              )}
 
               <div className="wiz-nav">
                 <button
@@ -465,6 +480,7 @@ export function StepWizard({
               ) : currentStep.type === 'textarea' ? (
                 <textarea
                   placeholder={currentStep.ph || 'Write here…'}
+                  aria-invalid={Boolean(errorMsg)}
                   value={typeof answers[currentStep.key] === 'string' ? (answers[currentStep.key] as string) : ''}
                   onChange={(e) => {
                     const val = e.target.value;
@@ -477,6 +493,7 @@ export function StepWizard({
                   type={currentStep.type}
                   placeholder={currentStep.ph || ''}
                   autoComplete={currentStep.autocomplete}
+                  aria-invalid={Boolean(errorMsg)}
                   value={typeof answers[currentStep.key] === 'string' ? (answers[currentStep.key] as string) : ''}
                   onChange={(e) => {
                     const val = e.target.value;
@@ -494,7 +511,15 @@ export function StepWizard({
 
               {renderStepExtra && renderStepExtra(currentStep, answers)}
 
-              {errorMsg && <p className="wiz-error">{errorMsg}</p>}
+              {errorMsg && (
+                <div
+                  role="alert"
+                  className="mt-4 flex items-start gap-2.5 bg-[#fef2f2] border border-[#f5c2c0] text-[#9b1c1c] px-4 py-3 text-sm font-medium"
+                >
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>{errorMsg}</span>
+                </div>
+              )}
 
               <div className="wiz-nav">
                 {hasPrev ? (

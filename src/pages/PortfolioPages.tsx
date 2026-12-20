@@ -91,7 +91,7 @@ function LivePortfolioBrowser({
               setMediaType('photo');
               setSelectedCategorySlug('all');
             }}
-            className={`inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium transition-colors whitespace-nowrap cursor-pointer ${
+            className={`inline-flex items-center gap-2 px-5 py-2.5 min-h-[44px] text-sm font-medium transition-colors whitespace-nowrap cursor-pointer ${
               mediaType === 'photo'
                 ? 'bg-[#101010] text-[#E9B949]'
                 : 'text-[#5F5F5A] hover:text-[#141414]'
@@ -108,7 +108,7 @@ function LivePortfolioBrowser({
               setMediaType('film');
               setSelectedCategorySlug('all');
             }}
-            className={`inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium transition-colors whitespace-nowrap cursor-pointer ${
+            className={`inline-flex items-center gap-2 px-5 py-2.5 min-h-[44px] text-sm font-medium transition-colors whitespace-nowrap cursor-pointer ${
               mediaType === 'film'
                 ? 'bg-[#101010] text-[#E9B949]'
                 : 'text-[#5F5F5A] hover:text-[#141414]'
@@ -126,7 +126,7 @@ function LivePortfolioBrowser({
             role="tab"
             aria-selected={selectedCategorySlug === 'all'}
             onClick={() => setSelectedCategorySlug('all')}
-            className={`px-4 py-2 text-xs sm:text-sm font-medium border transition-colors whitespace-nowrap cursor-pointer ${
+            className={`px-4 py-2 min-h-[44px] text-xs sm:text-sm font-medium border transition-colors whitespace-nowrap cursor-pointer ${
               selectedCategorySlug === 'all'
                 ? 'border-[#A97A1D] text-[#A97A1D] bg-[#F6F6F3]'
                 : 'border-[#E3E3DD] text-[#5F5F5A] hover:text-[#141414]'
@@ -142,7 +142,7 @@ function LivePortfolioBrowser({
               role="tab"
               aria-selected={selectedCategorySlug === cat.slug}
               onClick={() => setSelectedCategorySlug(cat.slug)}
-              className={`px-4 py-2 text-xs sm:text-sm font-medium border transition-colors whitespace-nowrap cursor-pointer ${
+              className={`px-4 py-2 min-h-[44px] text-xs sm:text-sm font-medium border transition-colors whitespace-nowrap cursor-pointer ${
                 selectedCategorySlug === cat.slug
                   ? 'border-[#A97A1D] text-[#A97A1D] bg-[#F6F6F3]'
                   : 'border-[#E3E3DD] text-[#5F5F5A] hover:text-[#141414]'
@@ -322,7 +322,7 @@ export function StoriesPage() {
           </div>
           <Link
             to="/book"
-            className="px-6 py-3 bg-[#141414] text-white text-sm font-medium hover:bg-[#A97A1D] transition-colors whitespace-nowrap self-start md:self-auto"
+            className="btn-solid self-start md:self-auto"
           >
             {portfolioCta}
           </Link>
