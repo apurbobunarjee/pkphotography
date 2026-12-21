@@ -225,12 +225,13 @@ export function HomePage() {
         id: album.id,
         slug: album.slug,
         title: album.title,
+        titleBn: album.titleBn || '',
         categoryName: album.categoryName || 'Wedding Story',
         location: album.location || '',
         mediaCount: album.mediaCount || 0,
         subAlbumCount: album.subAlbumCount || album.subAlbums?.length || 0,
         cover: album.coverLargeUrl || album.coverMediumUrl || album.coverThumbUrl || '',
-        coverAlt: `${album.title} — photographed by PK Photography`,
+        coverAlt: `${album.titleBn || album.title} — photographed by PK Photography`,
       })),
     [cmsAlbums]
   );
@@ -464,79 +465,96 @@ export function HomePage() {
 
       {/* ================= 4. FEATURED ALBUMS / STORIES GRID ================= */}
       <Reveal as="section" id="featured" className="bg-white py-16 sm:py-24 px-5">
-        <div className="max-w-[1160px] mx-auto">
+        <div className="max-w-[1100px] mx-auto">
           <div className="text-center max-w-[680px] mx-auto mb-12">
             <h2 className="sec-title">{featuredHeading}</h2>
             <p className="sec-intro">{featuredSubtext}</p>
           </div>
 
           {loadingStories ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7" aria-busy="true">
-              {[1, 2, 3].map((n) => (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-12" aria-busy="true">
+              {[1, 2, 3, 4].map((n) => (
                 <div key={n} className="space-y-3">
                   <div className="aspect-[3/2] bg-[#F6F6F3] animate-pulse" />
-                  <div className="h-4 w-1/3 bg-[#F6F6F3] animate-pulse" />
-                  <div className="h-6 w-2/3 bg-[#F6F6F3] animate-pulse" />
+                  <div className="h-6 w-3/4 mx-auto bg-[#F6F6F3] animate-pulse" />
+                  <div className="h-4 w-1/2 mx-auto bg-[#F6F6F3] animate-pulse" />
                 </div>
               ))}
             </div>
           ) : featuredStories.length === 0 ? (
             <p className="album-empty">No stories published yet.</p>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-7 gap-y-10">
-              {featuredStories.map((story) => (
-                <figure className="m-0 group" key={story.id}>
-                  <Link
-                    to={`/story/${story.slug}`}
-                    className="block overflow-hidden bg-[#F6F6F3] aspect-[3/2] border border-[#E3E3DD]/80"
-                  >
-                    {story.cover ? (
-                      <ResilientImage
-                        src={story.cover}
-                        alt={story.coverAlt}
-                        loading="lazy"
-                        className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.04]"
-                      />
-                    ) : (
-                      <span className="w-full h-full flex flex-col items-center justify-center bg-[#0b0b0b] text-[#e8c877] text-center p-5">
-                        <span className="font-serif-en text-xl font-bold text-white">
-                          {story.title}
-                        </span>
-                        <span className="text-xs tracking-[0.2em] uppercase mt-2">
-                          Coming Soon
-                        </span>
-                      </span>
-                    )}
-                  </Link>
-                  <figcaption className="pt-4 space-y-1">
-                    <div className="flex flex-wrap items-center gap-1.5 text-xs text-[#5F5F5A]">
-                      <span className="text-[#A97A1D] font-semibold">{story.categoryName}</span>
-                      {story.location && (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <span>{story.location}</span>
-                        </>
-                      )}
-                      {story.subAlbumCount > 0 && (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <span className="tabular-nums">{story.subAlbumCount} chapters</span>
-                        </>
-                      )}
-                    </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-12">
+              {featuredStories.map((story) => {
+                const primaryTitle = story.titleBn.trim() || story.title;
+                const secondaryTitle =
+                  story.titleBn.trim() && story.titleBn.trim() !== story.title.trim()
+                    ? story.title
+                    : '';
+                const isBnPrimary = containsBengali(primaryTitle);
+
+                return (
+                  <figure className="m-0 group" key={story.id}>
                     <Link
                       to={`/story/${story.slug}`}
-                      className="font-serif-en text-xl font-bold text-[#141414] group-hover:text-[#A97A1D] no-underline block leading-snug transition-colors py-1"
+                      className="block overflow-hidden bg-[#F6F6F3] aspect-[3/2] border border-[#E3E3DD]/80"
                     >
-                      {story.title}
+                      {story.cover ? (
+                        <ResilientImage
+                          src={story.cover}
+                          alt={story.coverAlt}
+                          loading="lazy"
+                          decoding="async"
+                          className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.04]"
+                        />
+                      ) : (
+                        <span className="w-full h-full flex flex-col items-center justify-center bg-[#0b0b0b] text-[#e8c877] text-center p-5">
+                          <span className="font-serif-en text-xl font-bold text-white">
+                            {story.title}
+                          </span>
+                          <span className="text-xs tracking-[0.2em] uppercase mt-2">
+                            Coming Soon
+                          </span>
+                        </span>
+                      )}
                     </Link>
-                  </figcaption>
-                </figure>
-              ))}
+                    <figcaption className="pt-4 text-center space-y-1.5">
+                      <Link
+                        to={`/story/${story.slug}`}
+                        className={`${
+                          isBnPrimary ? 'font-bn font-semibold' : 'font-serif-en font-bold'
+                        } text-[1.22rem] sm:text-[1.32rem] text-[#1d5fa7] group-hover:text-[#13447c] no-underline inline-flex items-center justify-center leading-snug transition-colors min-h-[44px] px-1`}
+                      >
+                        {primaryTitle}
+                      </Link>
+                      {secondaryTitle && (
+                        <p className="font-serif-en text-sm font-medium text-[#141414]/85 m-0">
+                          {secondaryTitle}
+                        </p>
+                      )}
+                      <div className="flex flex-wrap items-center justify-center gap-1.5 text-xs text-[#5F5F5A]">
+                        <span>{story.categoryName}</span>
+                        {story.location && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span>{story.location}</span>
+                          </>
+                        )}
+                        {story.subAlbumCount > 0 && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="tabular-nums">{story.subAlbumCount} chapters</span>
+                          </>
+                        )}
+                      </div>
+                    </figcaption>
+                  </figure>
+                );
+              })}
             </div>
           )}
 
-          <div className="mt-12 text-center">
+          <div className="mt-14 text-center">
             <Link to="/portfolio" className="btn-outline">
               Explore Full Portfolio
               <ArrowRight className="w-4 h-4" aria-hidden="true" />

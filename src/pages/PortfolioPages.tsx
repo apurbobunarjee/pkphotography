@@ -332,9 +332,13 @@ export function StoriesPage() {
       <section className="py-16 sm:py-20 px-6">
         <div className="max-w-[1160px] mx-auto space-y-20">
           {loading ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-12" aria-busy="true">
               {[1, 2, 3, 4].map((i) => (
-                <div key={i} className="aspect-[4/3] bg-[#F6F6F3] animate-pulse" />
+                <div key={i} className="space-y-3">
+                  <div className="aspect-[3/2] bg-[#F6F6F3] animate-pulse" />
+                  <div className="h-6 w-3/4 mx-auto bg-[#F6F6F3] animate-pulse" />
+                  <div className="h-4 w-1/2 mx-auto bg-[#F6F6F3] animate-pulse" />
+                </div>
               ))}
             </div>
           ) : albums.length === 0 ? (
@@ -342,59 +346,80 @@ export function StoriesPage() {
               No stories published yet.
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-8 lg:gap-10">
-              {albums.map((album) => (
-                <article
-                  key={album.id}
-                  className="group bg-white border border-[#E3E3DD] overflow-hidden flex flex-col"
-                >
-                  <Link
-                    to={`/story/${album.slug}`}
-                    className="text-left flex flex-col flex-1 cursor-pointer"
-                  >
-                    <div className="relative aspect-[4/3] bg-[#141414] overflow-hidden">
-                      <ResilientImage
-                        src={album.coverMediumUrl || album.coverThumbUrl}
-                        alt={album.title}
-                        loading="lazy"
-                        className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-                      />
-                    </div>
-                    <div className="p-6 space-y-2">
-                      <div className="flex flex-wrap items-center gap-2 text-xs text-[#5F5F5A]">
-                        <span className="text-[#A97A1D] font-medium">{album.categoryName}</span>
-                        {album.subAlbums && album.subAlbums.length > 0 && (
-                          <>
-                            <span>·</span>
-                            <span>{album.subAlbums.length} sub-albums</span>
-                          </>
-                        )}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-12">
+              {albums.map((album) => {
+                const primaryTitle = album.titleBn?.trim() || album.title;
+                const secondaryTitle =
+                  album.titleBn?.trim() && album.titleBn.trim() !== album.title.trim()
+                    ? album.title
+                    : '';
+                const isBnPrimary = /[\u0980-\u09FF]/.test(primaryTitle);
+
+                return (
+                  <figure key={album.id} className="m-0 group">
+                    <Link
+                      to={`/story/${album.slug}`}
+                      className="block overflow-hidden bg-[#F6F6F3] aspect-[3/2] border border-[#E3E3DD]/80"
+                    >
+                      {album.coverLargeUrl || album.coverMediumUrl || album.coverThumbUrl ? (
+                        <ResilientImage
+                          src={album.coverLargeUrl || album.coverMediumUrl || album.coverThumbUrl}
+                          alt={`${primaryTitle} — photographed by PK Photography`}
+                          loading="lazy"
+                          decoding="async"
+                          className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.04]"
+                        />
+                      ) : (
+                        <span className="w-full h-full flex flex-col items-center justify-center bg-[#0b0b0b] text-[#e8c877] text-center p-5">
+                          <span className="font-serif-en text-xl font-bold text-white">
+                            {album.title}
+                          </span>
+                          <span className="text-xs tracking-[0.2em] uppercase mt-2">
+                            Coming Soon
+                          </span>
+                        </span>
+                      )}
+                    </Link>
+
+                    <figcaption className="pt-4 text-center space-y-1.5">
+                      <Link
+                        to={`/story/${album.slug}`}
+                        className={`${
+                          isBnPrimary ? 'font-bn font-semibold' : 'font-serif-en font-bold'
+                        } text-[1.22rem] sm:text-[1.32rem] text-[#1d5fa7] group-hover:text-[#13447c] no-underline inline-flex items-center justify-center leading-snug transition-colors min-h-[44px] px-1`}
+                      >
+                        {primaryTitle}
+                      </Link>
+                      {secondaryTitle && (
+                        <p className="font-serif-en text-sm font-medium text-[#141414]/85 m-0">
+                          {secondaryTitle}
+                        </p>
+                      )}
+                      <div className="flex flex-wrap items-center justify-center gap-1.5 text-xs text-[#5F5F5A]">
+                        <span>{album.categoryName}</span>
                         {album.location && (
                           <>
-                            <span>·</span>
+                            <span aria-hidden="true">·</span>
                             <span>{album.location}</span>
+                          </>
+                        )}
+                        {album.subAlbums && album.subAlbums.length > 0 && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="tabular-nums">{album.subAlbums.length} chapters</span>
                           </>
                         )}
                         {album.eventDate && (
                           <>
-                            <span>·</span>
+                            <span aria-hidden="true">·</span>
                             <span>{album.eventDate}</span>
                           </>
                         )}
                       </div>
-                      <h2 className="font-serif-en text-2xl text-[#141414] group-hover:text-[#A97A1D] transition-colors">
-                        {album.title}
-                      </h2>
-                      {album.titleBn && (
-                        <p className="font-bn text-sm text-[#5F5F5A]">{album.titleBn}</p>
-                      )}
-                      <p className="text-sm text-[#5F5F5A] leading-relaxed line-clamp-2">
-                        {album.description}
-                      </p>
-                    </div>
-                  </Link>
-                </article>
-              ))}
+                    </figcaption>
+                  </figure>
+                );
+              })}
             </div>
           )}
 

@@ -1,13 +1,12 @@
 import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { useSiteSettings } from '../context/SiteSettingsContext';
-import { BrandLogo } from './PublicLayout';
 import { ResilientImage } from './ResilientImage';
 
 export interface LightboxPhoto {
   src: string;
   alt: string;
   thumb?: string;
+  caption?: string;
 }
 
 interface PhotoLightboxProps {
@@ -27,7 +26,6 @@ export function PhotoLightbox({
   onChangeIndex,
   onClose,
 }: PhotoLightboxProps) {
-  const { settings } = useSiteSettings();
   const touchStartX = useRef<number | null>(null);
   const activeThumbRef = useRef<HTMLButtonElement | null>(null);
 
@@ -67,7 +65,6 @@ export function PhotoLightbox({
   if (!isOpen || typeof document === 'undefined') return null;
 
   const activePhoto = photos[safeIndex];
-  const customLogoUrl = settings.logo_url?.trim() || '';
 
   return createPortal(
     <div
@@ -94,16 +91,6 @@ export function PhotoLightbox({
         ✕
       </button>
 
-      <div className="lb-watermark">
-        <BrandLogo
-          src={customLogoUrl}
-          alt=""
-          fallbackVariant="dark"
-          fallbackSize="xs"
-        />
-        <span>{settings.brand_name?.trim() || 'PK Photography'}</span>
-      </div>
-
       <div
         className="lb-stage"
         onClick={(e) => {
@@ -114,6 +101,7 @@ export function PhotoLightbox({
           src={activePhoto.src}
           alt={activePhoto.alt}
           loading="eager"
+          decoding="async"
           className="max-w-full max-h-full object-contain"
         />
 

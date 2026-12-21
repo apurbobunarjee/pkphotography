@@ -1616,27 +1616,6 @@ section.page-sec {
   overscroll-behavior: contain;
 }
 
-.lb-watermark {
-  position: absolute;
-  top: 16px;
-  right: 18px;
-  z-index: 3;
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  color: rgba(255, 255, 255, 0.85);
-  font-family: var(--serif);
-  font-weight: 700;
-  font-size: 0.95rem;
-  letter-spacing: 0.03em;
-}
-
-.lb-watermark img {
-  width: 30px;
-  height: auto;
-  opacity: 0.9;
-}
-
 .lb-x {
   position: absolute;
   top: 14px;
@@ -1683,7 +1662,7 @@ section.page-sec {
   height: 54px;
   border: none;
   border-radius: 3px;
-  background: rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.12);
   color: #fff;
   font-size: 1.5rem;
   cursor: pointer;
@@ -1692,7 +1671,7 @@ section.page-sec {
 }
 
 .lb-arrow:hover {
-  background: rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.24);
 }
 
 .lb-arrow.prev {
@@ -1732,6 +1711,7 @@ section.page-sec {
   flex: none;
   border-radius: 3px;
   overflow: hidden;
+  min-height: 44px;
 }
 
 .lb-thumbs button.active {
@@ -1747,10 +1727,11 @@ section.page-sec {
 
 @media (max-width: 560px) {
   .lb-stage {
-    padding: 60px 6px 4px;
+    padding: 60px 8px 4px;
   }
   .lb-arrow {
-    width: 40px;
+    width: 44px;
+    height: 48px;
   }
 }
 
