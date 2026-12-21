@@ -236,6 +236,34 @@ async function startServer() {
 
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
+
+  // Canonical apex redirect: www.pkphotographybd.com -> https://pkphotographybd.com (GET/HEAD only)
+  app.use((req, res, next) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      next();
+      return;
+    }
+    const rawForwarded = req.headers['x-forwarded-host'];
+    const rawHost = Array.isArray(rawForwarded)
+      ? rawForwarded[0]
+      : typeof rawForwarded === 'string' && rawForwarded.trim()
+      ? rawForwarded
+      : req.headers.host || '';
+    const firstHost = String(rawHost).split(',')[0].trim().toLowerCase();
+    const hostname = firstHost.startsWith('[')
+      ? firstHost
+      : firstHost.replace(/:\d+$/, '');
+
+    if (hostname === 'www.pkphotographybd.com') {
+      const original = typeof req.originalUrl === 'string' ? req.originalUrl : '/';
+      // Collapse leading slashes/backslashes so protocol-relative paths can never escape the apex host
+      const sanitizedPath = '/' + original.replace(/^[/\\]+/, '');
+      res.redirect(301, `https://pkphotographybd.com${sanitizedPath}`);
+      return;
+    }
+    next();
+  });
+
   app.use(securityHeadersMiddleware);
   app.use(
     compression({

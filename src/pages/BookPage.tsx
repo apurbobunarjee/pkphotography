@@ -94,7 +94,7 @@ export function BookPage() {
   }, []);
 
   // Build grouped wedding and outdoor package options from live DB packages & live package_tabs
-  const { weddingPkgOptions, outdoorPkgOptions } = useMemo(() => {
+  const { allPkgOptions } = useMemo(() => {
     const weddingTabOrder = livePackageTabs
       .filter((t) => t.category === 'wedding')
       .map((t) => t.name);
@@ -131,7 +131,8 @@ export function BookPage() {
     const mapWedding: WizardOptionObject[] = weddingPkgs.map((p) => {
       const pr = cleanPrice(p.priceDisplay) || p.priceDisplay;
       return {
-        group: p.subCategory || weddingTabOrder[0] || '',
+        category: 'Wedding Packages',
+        group: p.subCategory || weddingTabOrder[0] || 'Wedding Packages',
         label: p.title,
         value: `${p.subCategory} — ${p.title} — ${pr}`,
         price: pr,
@@ -143,7 +144,8 @@ export function BookPage() {
     const mapOutdoor: WizardOptionObject[] = outdoorPkgs.map((p) => {
       const pr = cleanPrice(p.priceDisplay) || p.priceDisplay;
       return {
-        group: showOutdoorGroups ? p.subCategory || '' : '',
+        category: 'Outdoor',
+        group: showOutdoorGroups ? p.subCategory || 'Outdoor' : 'Outdoor Packages',
         label: p.title,
         value: showOutdoorGroups ? `${p.subCategory} — ${p.title} — ${pr}` : `${p.title} — ${pr}`,
         price: pr,
@@ -151,7 +153,11 @@ export function BookPage() {
       };
     });
 
-    return { weddingPkgOptions: mapWedding, outdoorPkgOptions: mapOutdoor };
+    return {
+      weddingPkgOptions: mapWedding,
+      outdoorPkgOptions: mapOutdoor,
+      allPkgOptions: [...mapWedding, ...mapOutdoor],
+    };
   }, [livePackages, livePackageTabs]);
 
   // Preselection when navigating from a Package card or Details modal
@@ -192,6 +198,18 @@ export function BookPage() {
         options: SHOOT_TYPES,
         required: true,
         visibleIf: (a) => !a._fromPackage,
+      },
+      {
+        key: 'packageChoice',
+        label: 'Selected package',
+        q: 'Would you like to choose a package now?',
+        hint: 'Optional — pick a package below to see its price, or skip to discuss a custom quote.',
+        type: 'single',
+        layout: 'packages',
+        required: false,
+        skipLabel: 'Decide later / Custom quote',
+        visibleIf: (a) => !a._fromPackage,
+        options: allPkgOptions,
       },
       {
         key: 'date',
@@ -255,30 +273,6 @@ export function BookPage() {
         },
       },
       {
-        key: 'package',
-        label: 'Package / service',
-        q: 'Which package or service are you interested in?',
-        type: 'single',
-        options: ['Wedding Packages', 'Outdoor'],
-        visibleIf: (a) => !a._fromPackage,
-      },
-      {
-        key: 'packageChoice',
-        label: 'Selected package',
-        q: (a) =>
-          a.package === 'Outdoor'
-            ? 'Which outdoor package would you like?'
-            : 'Which wedding package would you like?',
-        hint: 'Tap a package to select it — its price is shown with it and confirmed below.',
-        type: 'single',
-        layout: 'packages',
-        required: true,
-        visibleIf: (a) =>
-          !a._fromPackage &&
-          (a.package === 'Wedding Packages' || a.package === 'Outdoor'),
-        options: (a) => (a.package === 'Outdoor' ? outdoorPkgOptions : weddingPkgOptions),
-      },
-      {
         key: 'planned',
         label: 'What you have planned',
         q: 'What do you have planned for the day?',
@@ -300,7 +294,7 @@ export function BookPage() {
         options: SOURCES,
       },
     ],
-    [weddingPkgOptions, outdoorPkgOptions, unavailableDates]
+    [allPkgOptions, unavailableDates]
   );
 
   const inquireSteps = useMemo<WizardStepConfig[]>(

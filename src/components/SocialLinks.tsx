@@ -132,11 +132,12 @@ export function getActiveSocialLinks(
     : BRAND.socials.instagram;
   const rawLinkedIn = settings.linkedin_url ?? '';
   const rawFlickr = settings.flickr_url ?? '';
-  // Respect explicit whatsapp_url (empty hides icon); fall back to whatsapp_number only if whatsapp_url key is absent
-  const rawWhatsApp =
-    'whatsapp_url' in settings
+  // Respect explicit whatsapp_url (blank hides icon once loaded); fall back to whatsapp_number if key is absent, or BRAND.socials.whatsapp before settings load
+  const rawWhatsApp = hasLoadedSettings
+    ? 'whatsapp_url' in settings
       ? settings.whatsapp_url ?? ''
-      : settings.whatsapp_number ?? '';
+      : settings.whatsapp_number ?? ''
+    : BRAND.socials.whatsapp;
   const rawYouTube = hasLoadedSettings
     ? settings.youtube_url ?? ''
     : BRAND.socials.youtube;

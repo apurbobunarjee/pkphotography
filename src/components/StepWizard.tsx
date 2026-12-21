@@ -6,6 +6,7 @@ export interface WizardOptionObject {
   label: string;
   price?: string;
   group?: string;
+  category?: string;
   packageId?: number;
 }
 
@@ -20,6 +21,7 @@ export interface WizardStepConfig {
   hint?: string | ((answers: WizardAnswers) => string);
   type: 'single' | 'multi' | 'text' | 'email' | 'tel' | 'date' | 'textarea';
   layout?: 'packages';
+  skipLabel?: string;
   options?: WizardOption[] | ((answers: WizardAnswers) => WizardOption[]);
   ph?: string;
   autocomplete?: string;
@@ -67,6 +69,7 @@ export function StepWizard({
 }: StepWizardProps) {
   const [answers, setAnswers] = useState<WizardAnswers>(() => ({ ...(initialAnswers || {}) }));
   const [stepIdx, setStepIdx] = useState(0);
+  const [pkgCategoryFilter, setPkgCategoryFilter] = useState<string>('All');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [doneResult, setDoneResult] = useState<{
@@ -243,10 +246,48 @@ export function StepWizard({
     return stepOptions.find((o) => o.value === val) || null;
   }, [currentStep, answers, stepOptions]);
 
+  const packageCategories = useMemo(() => {
+    if (!currentStep || currentStep.layout !== 'packages') return [];
+    const seen: string[] = [];
+    for (const opt of stepOptions) {
+      if (opt.category && !seen.includes(opt.category)) {
+        seen.push(opt.category);
+      }
+    }
+    return seen.length > 1 ? ['All', ...seen] : [];
+  }, [currentStep, stepOptions]);
+
+  // Default filter intelligently when entering a package step (e.g. Outdoor if only outdoor shoot selected)
+  useEffect(() => {
+    if (!currentStep || currentStep.layout !== 'packages') return;
+    if (packageCategories.length === 0) {
+      setPkgCategoryFilter('All');
+      return;
+    }
+    const types = Array.isArray(answers.type) ? (answers.type as string[]) : [];
+    if (
+      types.length === 1 &&
+      types[0].toLowerCase().includes('outdoor') &&
+      packageCategories.includes('Outdoor')
+    ) {
+      setPkgCategoryFilter('Outdoor');
+    } else {
+      setPkgCategoryFilter('All');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stepIdx, packageCategories.length]);
+
+  const visiblePackageOptions = useMemo(() => {
+    if (packageCategories.length === 0 || pkgCategoryFilter === 'All') {
+      return stepOptions;
+    }
+    return stepOptions.filter((opt) => opt.category === pkgCategoryFilter);
+  }, [stepOptions, packageCategories, pkgCategoryFilter]);
+
   // Group package options by group label
   const groupedOptions = useMemo(() => {
     const groups: Array<{ group: string; items: WizardOptionObject[] }> = [];
-    for (const opt of stepOptions) {
+    for (const opt of visiblePackageOptions) {
       const g = opt.group || '';
       const last = groups[groups.length - 1];
       if (!last || last.group !== g) {
@@ -256,7 +297,7 @@ export function StepWizard({
       }
     }
     return groups;
-  }, [stepOptions]);
+  }, [visiblePackageOptions]);
 
   return (
     <div className={`wiz${className ? ` ${className}` : ''}`}>
@@ -380,41 +421,117 @@ export function StepWizard({
               {/* Stacked Package Options */}
               {currentStep.layout === 'packages' && currentStep.type === 'single' ? (
                 <>
-                  {groupedOptions.map((grp, gIdx) => (
-                    <div key={`${grp.group}-${gIdx}`}>
-                      {grp.group && <p className="wiz-group-label">{grp.group}</p>}
-                      <div className="pkg-opts">
-                        {grp.items.map((opt) => {
-                          const isSelected = answers[currentStep.key] === opt.value;
-                          return (
-                            <button
-                              key={opt.value}
-                              type="button"
-                              className={`pkg-opt${isSelected ? ' sel' : ''}`}
-                              onClick={() => {
-                                setAnswers((prev) => ({
-                                  ...prev,
-                                  [currentStep.key]: opt.value,
-                                  [`${currentStep.key}_price`]: opt.price || '',
-                                  [`${currentStep.key}_id`]: opt.packageId,
-                                }));
-                                setErrorMsg(null);
-                              }}
-                            >
-                              <span className="pkg-opt-name">{opt.label}</span>
-                              {opt.price && <span className="pkg-opt-price">{opt.price}</span>}
-                            </button>
-                          );
-                        })}
-                      </div>
+                  {packageCategories.length > 0 && (
+                    <div
+                      className="flex flex-wrap items-center gap-2 mb-4"
+                      role="tablist"
+                      aria-label="Filter packages by category"
+                    >
+                      {packageCategories.map((cat) => {
+                        const active = pkgCategoryFilter === cat;
+                        return (
+                          <button
+                            key={cat}
+                            type="button"
+                            role="tab"
+                            aria-selected={active}
+                            onClick={() => setPkgCategoryFilter(cat)}
+                            className={`px-3.5 py-2 min-h-[40px] text-xs font-semibold border transition-colors cursor-pointer ${
+                              active
+                                ? 'bg-[#141414] text-white border-[#141414]'
+                                : 'bg-[#F6F6F3] text-[#33322e] border-[#E3E3DD] hover:border-[#141414]'
+                            }`}
+                          >
+                            {cat}
+                          </button>
+                        );
+                      })}
                     </div>
-                  ))}
+                  )}
+
+                  {groupedOptions.length === 0 ? (
+                    <p className="text-sm text-[#5F5F5A] py-3">
+                      Packages are loading — or choose “{currentStep.skipLabel || 'Decide later'}”
+                      below to continue.
+                    </p>
+                  ) : (
+                    <div className="max-h-[380px] overflow-y-auto pr-1 space-y-1">
+                      {groupedOptions.map((grp, gIdx) => (
+                        <div key={`${grp.group}-${gIdx}`}>
+                          {grp.group && <p className="wiz-group-label">{grp.group}</p>}
+                          <div className="pkg-opts">
+                            {grp.items.map((opt) => {
+                              const isSelected = answers[currentStep.key] === opt.value;
+                              return (
+                                <button
+                                  key={opt.value}
+                                  type="button"
+                                  className={`pkg-opt${isSelected ? ' sel' : ''}`}
+                                  onClick={() => {
+                                    setAnswers((prev) => {
+                                      if (!currentStep.required && prev[currentStep.key] === opt.value) {
+                                        const next = { ...prev };
+                                        delete next[currentStep.key];
+                                        delete next[`${currentStep.key}_price`];
+                                        delete next[`${currentStep.key}_id`];
+                                        if (currentStep.key === 'packageChoice') {
+                                          delete next.package;
+                                        }
+                                        return next;
+                                      }
+                                      const next: WizardAnswers = {
+                                        ...prev,
+                                        [currentStep.key]: opt.value,
+                                        [`${currentStep.key}_price`]: opt.price || '',
+                                        [`${currentStep.key}_id`]: opt.packageId,
+                                      };
+                                      if (currentStep.key === 'packageChoice' && opt.category) {
+                                        next.package = opt.category;
+                                      }
+                                      return next;
+                                    });
+                                    setErrorMsg(null);
+                                  }}
+                                >
+                                  <span className="pkg-opt-name">{opt.label}</span>
+                                  {opt.price && <span className="pkg-opt-price">{opt.price}</span>}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
 
                   {selectedOption && selectedOption.price && (
                     <div className="wiz-price-box">
                       <span className="wpb-label">Selected package price</span>
                       <span className="wpb-name">{selectedOption.label}</span>
                       <span className="wpb-price">{selectedOption.price}</span>
+                    </div>
+                  )}
+
+                  {currentStep.skipLabel && (
+                    <div className="mt-4 pt-3 border-t border-[#E3E3DD]">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const nextAnswers: WizardAnswers = { ...answers };
+                          delete nextAnswers[currentStep.key];
+                          delete nextAnswers[`${currentStep.key}_price`];
+                          delete nextAnswers[`${currentStep.key}_id`];
+                          if (currentStep.key === 'packageChoice') {
+                            delete nextAnswers.package;
+                          }
+                          setAnswers(nextAnswers);
+                          setErrorMsg(null);
+                          setStepIdx(nextIndex(stepIdx, nextAnswers));
+                        }}
+                        className="w-full min-h-[44px] px-4 py-2.5 bg-[#F6F6F3] hover:bg-[#ebeae4] border border-[#E3E3DD] text-sm font-semibold text-[#141414] transition-colors cursor-pointer text-center"
+                      >
+                        {currentStep.skipLabel}
+                      </button>
                     </div>
                   )}
                 </>

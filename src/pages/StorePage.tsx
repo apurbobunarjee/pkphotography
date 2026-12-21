@@ -5,21 +5,27 @@ import {
   CreditCard,
   Download,
   Lock,
+  MessageCircle,
   Package,
   ShieldCheck,
   ShoppingBag,
   Tag,
   Truck,
+  X,
 } from 'lucide-react';
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ResilientImage } from '../components/ResilientImage';
+import { normalizeWhatsAppSocialUrl } from '../components/SocialLinks';
 import {
   formatBdtAmount,
   formatUsdEstimate,
   STORE_FREE_SHIPPING_THRESHOLD_BDT,
   useCart,
 } from '../context/CartContext';
+import { useSiteSettings } from '../context/SiteSettingsContext';
+import { BRAND } from '../data/brand';
 import type {
   PaymentGatewayKey,
   PublicPaymentMethod,
@@ -44,6 +50,271 @@ const PRODUCT_TYPE_LABELS: Record<string, string> = {
   album_box: 'Heirloom Album Box',
 };
 
+function buildStoreWhatsAppUrl(
+  rawWhatsappOrPhone: string,
+  brandName: string,
+  productTitle: string,
+  variantLabel: string,
+  priceBdtText: string
+): string {
+  const base = normalizeWhatsAppSocialUrl(rawWhatsappOrPhone);
+  if (!base) return '';
+  const variantPart =
+    variantLabel && variantLabel !== 'Standard Edition' ? ` (${variantLabel})` : '';
+  const message = `Hello ${brandName}, I would like to enquire about "${productTitle}"${variantPart} — ${priceBdtText}.`;
+  try {
+    const parsed = new URL(base);
+    parsed.searchParams.set('text', message);
+    return parsed.toString();
+  } catch {
+    return `${base}?text=${encodeURIComponent(message)}`;
+  }
+}
+
+function StoreProductDetailModal({
+  product,
+  selectedVariantLabel,
+  onSelectVariant,
+  currency,
+  formatPrice,
+  isAdded,
+  onAddToCart,
+  onClose,
+}: {
+  product: StoreProduct | null;
+  selectedVariantLabel: string;
+  onSelectVariant: (productId: number, label: string) => void;
+  currency: 'BDT' | 'USD';
+  formatPrice: (amountBdt: number) => string;
+  isAdded: boolean;
+  onAddToCart: (product: StoreProduct) => void;
+  onClose: () => void;
+}) {
+  const { settings } = useSiteSettings();
+
+  useEffect(() => {
+    if (!product) return;
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
+    document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflow = 'hidden';
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevBodyOverflow;
+      document.documentElement.style.overflow = prevHtmlOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [product, onClose]);
+
+  if (!product || typeof document === 'undefined') return null;
+
+  const brandName = settings.brand_name?.trim() || BRAND.nameEn;
+  const activeLabel =
+    selectedVariantLabel || product.variants[0]?.label || 'Standard Edition';
+  const variantObj =
+    product.variants.find((v) => v.label === activeLabel) ||
+    product.variants[0] || { label: activeLabel, priceDeltaBdt: 0 };
+  const computedPriceBdt = product.priceBdt + (variantObj.priceDeltaBdt || 0);
+  const isOutOfStock = product.stockQty !== null && product.stockQty <= 0;
+  const categoryLabel = PRODUCT_TYPE_LABELS[product.productType] || product.productType;
+  const stockLabel =
+    product.productType === 'digital_download'
+      ? 'Instant Digital Delivery'
+      : product.stockQty === null
+      ? 'Made to Order'
+      : product.stockQty > 0
+      ? `${product.stockQty} in stock`
+      : 'Sold Out';
+
+  const whatsappUrl = buildStoreWhatsAppUrl(
+    settings.whatsapp_url || settings.whatsapp_number || settings.phone || BRAND.phoneHref,
+    brandName,
+    product.title,
+    variantObj.label,
+    `${formatBdtAmount(computedPriceBdt)} BDT`
+  );
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[1000] bg-black/75 flex items-center justify-center p-3 sm:p-6"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="store-product-modal-title"
+      onClick={onClose}
+    >
+      <div
+        className="bg-white w-full max-w-[740px] max-h-[90vh] flex flex-col overflow-hidden border border-[#E3E3DD] shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Sticky Modal Header */}
+        <div className="flex items-start justify-between gap-4 px-5 sm:px-7 py-4 sm:py-5 border-b border-[#E3E3DD] bg-white shrink-0">
+          <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-center gap-2 text-[11px] uppercase tracking-[0.16em]">
+              <span className="font-semibold text-[#A97A1D]">{categoryLabel}</span>
+              <span className="text-[#5F5F5A]" aria-hidden="true">
+                ·
+              </span>
+              <span className="text-[#5F5F5A] tabular-nums">{stockLabel}</span>
+            </div>
+            <h2
+              id="store-product-modal-title"
+              className="font-serif-en text-xl sm:text-2xl font-bold text-[#141414] leading-snug m-0"
+            >
+              {product.title}
+            </h2>
+            {product.titleBn && (
+              <p className="font-bn text-sm text-[#5F5F5A] m-0">{product.titleBn}</p>
+            )}
+            <div className="flex flex-wrap items-baseline gap-2.5 pt-1 tabular-nums">
+              <p className="text-lg font-bold text-[#A97A1D] m-0">
+                {formatPrice(computedPriceBdt)}
+              </p>
+              <span className="text-xs text-[#5F5F5A]">
+                {currency === 'USD'
+                  ? `${formatBdtAmount(computedPriceBdt)} BDT`
+                  : `Approx. ${formatUsdEstimate(computedPriceBdt)}`}
+              </span>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close product details"
+            className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center border border-[#E3E3DD] bg-[#F6F6F3] hover:bg-[#141414] hover:text-white text-[#141414] transition-colors shrink-0 cursor-pointer"
+          >
+            <X className="w-5 h-5" aria-hidden="true" />
+          </button>
+        </div>
+
+        {/* Scrollable Modal Body */}
+        <div className="overflow-y-auto flex-1 px-5 sm:px-7 py-5 sm:py-6 space-y-6">
+          <div className="overflow-hidden border border-[#E3E3DD] aspect-[4/3] bg-[#101010]">
+            <ResilientImage
+              src={product.imageUrl}
+              alt={`${product.title} — ${brandName}`}
+              fallbackTitle={product.title}
+              className="w-full h-full object-cover"
+              loading="eager"
+            />
+          </div>
+
+          {product.description && (
+            <div className="space-y-2">
+              <h3 className="font-serif-en text-base sm:text-lg font-bold text-[#141414] m-0">
+                About This Edition
+              </h3>
+              <p className="text-sm text-[#33322e] leading-relaxed whitespace-pre-line m-0">
+                {product.description}
+              </p>
+            </div>
+          )}
+
+          {product.variants.length > 0 && (
+            <div className="space-y-2 pt-4 border-t border-[#E3E3DD]">
+              <label
+                htmlFor={`modal-variant-${product.id}`}
+                className="block text-[11px] uppercase tracking-[0.16em] text-[#5F5F5A] font-semibold"
+              >
+                Select Edition / Size
+              </label>
+              <select
+                id={`modal-variant-${product.id}`}
+                value={activeLabel}
+                onChange={(e) => onSelectVariant(product.id, e.target.value)}
+                className="w-full bg-[#F6F6F3] border border-[#E3E3DD] px-3.5 py-2.5 text-sm text-[#141414] focus:outline-none focus:border-[#A97A1D]"
+              >
+                {product.variants.map((v) => {
+                  const vPrice = product.priceBdt + v.priceDeltaBdt;
+                  return (
+                    <option key={v.label} value={v.label}>
+                      {v.label} — {formatPrice(vPrice)}
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
+          )}
+
+          <div className="bg-[#F6F6F3] border border-[#E3E3DD] p-4 flex items-start gap-3 text-xs sm:text-sm text-[#5F5F5A]">
+            {product.productType === 'digital_download' ? (
+              <>
+                <Download className="w-4 h-4 text-[#A97A1D] shrink-0 mt-0.5" aria-hidden="true" />
+                <span>
+                  High-resolution digital edition — signed download unlocks immediately after
+                  payment confirmation.
+                </span>
+              </>
+            ) : (
+              <>
+                <Truck className="w-4 h-4 text-[#A97A1D] shrink-0 mt-0.5" aria-hidden="true" />
+                <span>
+                  Archival print &amp; studio craftsmanship — nationwide delivery across Bangladesh
+                  (free on orders over {formatBdtAmount(STORE_FREE_SHIPPING_THRESHOLD_BDT)}).
+                </span>
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* Sticky Modal Footer CTAs */}
+        <div className="px-5 sm:px-7 py-4 border-t border-[#E3E3DD] bg-[#F6F6F3] shrink-0 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+          <div className="hidden sm:block tabular-nums">
+            <span className="block text-[11px] uppercase tracking-[0.14em] text-[#5F5F5A]">
+              Edition Price
+            </span>
+            <span className="text-base font-bold text-[#141414]">
+              {formatPrice(computedPriceBdt)}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:flex sm:items-center sm:gap-3 w-full sm:w-auto">
+            {whatsappUrl && (
+              <a
+                href={whatsappUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn-outline !min-h-[46px] !px-4 !text-sm inline-flex items-center justify-center gap-2 no-underline"
+              >
+                <MessageCircle className="w-4 h-4" aria-hidden="true" />
+                Enquire on WhatsApp
+              </a>
+            )}
+            <button
+              type="button"
+              disabled={isOutOfStock}
+              onClick={() => onAddToCart(product)}
+              className={`min-h-[46px] px-6 py-2.5 text-xs uppercase tracking-[0.18em] font-medium inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                isAdded
+                  ? 'bg-[#A97A1D] text-white'
+                  : 'bg-[#101010] text-white hover:bg-[#A97A1D]'
+              }`}
+            >
+              {isAdded ? (
+                <>
+                  <Check className="w-4 h-4" aria-hidden="true" />
+                  Added
+                </>
+              ) : isOutOfStock ? (
+                'Out of Stock'
+              ) : (
+                <>
+                  <ShoppingBag className="w-4 h-4" aria-hidden="true" />
+                  Add to Cart
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>,
+    document.body
+  );
+}
+
 /* =========================================================
    PUBLIC STORE GALLERY (/store)
    ========================================================= */
@@ -57,12 +328,40 @@ export function StorePage() {
     openDrawer,
   } = useCart();
 
+  const [searchParams, setSearchParams] = useSearchParams();
   const [products, setProducts] = useState<StoreProduct[]>([]);
   const [activeFilter, setActiveFilter] = useState<'all' | StoreProductType>('all');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [selectedVariants, setSelectedVariants] = useState<Record<number, string>>({});
   const [justAddedId, setJustAddedId] = useState<number | null>(null);
+
+  const productParam = (searchParams.get('product') || '').trim();
+  const activeProduct = useMemo(() => {
+    if (!productParam || products.length === 0) return null;
+    const lowered = productParam.toLowerCase();
+    return (
+      products.find(
+        (p) => (p.slug && p.slug.toLowerCase() === lowered) || String(p.id) === productParam
+      ) || null
+    );
+  }, [products, productParam]);
+
+  const openProductModal = useCallback(
+    (product: StoreProduct) => {
+      const next = new URLSearchParams(searchParams);
+      next.set('product', product.slug || String(product.id));
+      setSearchParams(next, { replace: true });
+    },
+    [searchParams, setSearchParams]
+  );
+
+  const closeProductModal = useCallback(() => {
+    if (!searchParams.has('product')) return;
+    const next = new URLSearchParams(searchParams);
+    next.delete('product');
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams]);
 
   useEffect(() => {
     let cancelled = false;
@@ -278,13 +577,18 @@ export function StorePage() {
                   className="border border-[#E3E3DD] bg-white flex flex-col justify-between group"
                 >
                   <div>
-                    <div className="aspect-[4/3] bg-[#101010] overflow-hidden relative">
+                    <button
+                      type="button"
+                      onClick={() => openProductModal(product)}
+                      aria-label={`View details for ${product.title}`}
+                      className="block w-full p-0 border-0 aspect-[4/3] bg-[#101010] overflow-hidden relative cursor-pointer text-left"
+                    >
                       <ResilientImage
                         src={product.imageUrl}
                         alt={product.title}
                         className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
                       />
-                    </div>
+                    </button>
 
                     <div className="p-6 sm:p-7 space-y-4">
                       <div className="flex items-center justify-between gap-3 text-[11px] uppercase tracking-[0.18em]">
@@ -303,12 +607,18 @@ export function StorePage() {
                       </div>
 
                       <div>
-                        <h2 className="font-serif-en text-2xl text-[#141414] leading-snug">
-                          {product.title}
-                        </h2>
-                        {product.titleBn && (
-                          <p className="font-bn text-sm text-[#5F5F5A] mt-1">{product.titleBn}</p>
-                        )}
+                        <button
+                          type="button"
+                          onClick={() => openProductModal(product)}
+                          className="block w-full p-0 border-0 bg-transparent text-left cursor-pointer"
+                        >
+                          <h2 className="font-serif-en text-2xl text-[#141414] group-hover:text-[#A97A1D] transition-colors leading-snug">
+                            {product.title}
+                          </h2>
+                          {product.titleBn && (
+                            <p className="font-bn text-sm text-[#5F5F5A] mt-1">{product.titleBn}</p>
+                          )}
+                        </button>
                       </div>
 
                       {product.description && (
@@ -400,6 +710,28 @@ export function StorePage() {
           </div>
         )}
       </section>
+
+      <StoreProductDetailModal
+        product={activeProduct}
+        selectedVariantLabel={
+          activeProduct
+            ? selectedVariants[activeProduct.id] ||
+              activeProduct.variants[0]?.label ||
+              'Standard Edition'
+            : ''
+        }
+        onSelectVariant={(productId, label) =>
+          setSelectedVariants((prev) => ({ ...prev, [productId]: label }))
+        }
+        currency={currency}
+        formatPrice={formatPrice}
+        isAdded={Boolean(activeProduct && justAddedId === activeProduct.id)}
+        onAddToCart={(prod) => {
+          closeProductModal();
+          handleAdd(prod);
+        }}
+        onClose={closeProductModal}
+      />
     </div>
   );
 }

@@ -17,6 +17,7 @@ export const BRAND = {
   socials: {
     facebook: 'https://www.facebook.com/pkphotography2016/',
     instagram: 'https://www.instagram.com/pkphotographybd/',
+    whatsapp: 'https://wa.me/8801617666229',
     youtube: 'https://www.youtube.com/@pkphotography-qg1mp',
   },
 } as const;

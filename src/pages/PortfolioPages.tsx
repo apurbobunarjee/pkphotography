@@ -460,7 +460,7 @@ export function StoriesPage() {
                 Browse by Category &amp; Films
               </h2>
             </div>
-            <LivePortfolioBrowser initialType="film" />
+            <LivePortfolioBrowser initialType="photo" />
           </div>
         </div>
       </section>
