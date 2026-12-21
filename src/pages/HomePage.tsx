@@ -1,11 +1,18 @@
 import { ArrowRight, ChevronDown, Phone } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import {
+  CompactPackageCard,
+  PackageDetailModal,
+  containsBengali,
+  usePlanModalParam,
+  type PackageAddonItem,
+} from '../components/PackageShowcase';
 import { BrandLogo } from '../components/PublicLayout';
 import { ResilientImage } from '../components/ResilientImage';
 import { Reveal } from '../components/Reveal';
 import { useSiteSettings } from '../context/SiteSettingsContext';
-import { BRAND, HERO_SLIDES, type PackageItem } from '../data/brand';
+import { BRAND, HERO_SLIDES, MEDIA, type PackageItem } from '../data/brand';
 import type { CmsAlbum, CmsHeroSlide, CmsPackageTab, FaqItemRecord } from '../types/cms';
 
 interface DisplayHeroSlide {
@@ -13,36 +20,6 @@ interface DisplayHeroSlide {
   imageUrl: string;
   alt: string;
   objectPosition?: string;
-}
-
-function containsBengali(text: string): boolean {
-  return /[\u0980-\u09FF]/.test(text);
-}
-
-function cleanPkgPrice(raw: string): string {
-  return String(raw || '')
-    .replace(/^[^\d]+/, '')
-    .trim();
-}
-
-function buildPackageBookUrl(pkg: PackageItem): string {
-  const cleanedPrice = cleanPkgPrice(pkg.priceDisplay) || pkg.priceDisplay;
-  const isOutdoor = pkg.category === 'outdoor';
-  const categoryLabel = isOutdoor ? 'Outdoor' : 'Wedding Packages';
-  const displayName = isOutdoor ? pkg.title : `${pkg.subCategory} — ${pkg.title}`;
-  const wizardValue = isOutdoor
-    ? `${pkg.title} — ${cleanedPrice}`
-    : `${pkg.subCategory} — ${pkg.title} — ${cleanedPrice}`;
-
-  const params = new URLSearchParams({
-    fromPackage: '1',
-    category: categoryLabel,
-    packageId: String(pkg.id),
-    package: wizardValue,
-    displayName,
-    price: cleanedPrice,
-  });
-  return `/book?${params.toString()}`;
 }
 
 export function HomePage() {
@@ -59,7 +36,10 @@ export function HomePage() {
   const [loadingStories, setLoadingStories] = useState(true);
   const [packages, setPackages] = useState<PackageItem[]>([]);
   const [packageTabs, setPackageTabs] = useState<CmsPackageTab[]>([]);
+  const [packageAddons, setPackageAddons] = useState<PackageAddonItem[]>([]);
+  const [pkgCategoryCovers, setPkgCategoryCovers] = useState<{ wedding?: string; outdoor?: string }>({});
   const [activePkgTabKey, setActivePkgTabKey] = useState<string>('');
+  const { selectedPkg, openPlan, closePlan } = usePlanModalParam(packages);
   const [faqs, setFaqs] = useState<FaqItemRecord[]>([]);
   const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
 
@@ -108,8 +88,11 @@ export function HomePage() {
     Promise.all([
       fetch('/api/packages', { cache: 'no-store' }).then((r) => r.json()),
       fetch('/api/package-tabs', { cache: 'no-store' }).then((r) => r.json()),
+      fetch('/api/package-addons', { cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : { addons: [] }))
+        .catch(() => ({ addons: [] })),
     ])
-      .then(([pkgData, tabData]) => {
+      .then(([pkgData, tabData, addonData]) => {
         if (!active) return;
         const loadedPkgs = Array.isArray(pkgData?.packages)
           ? (pkgData.packages as PackageItem[])
@@ -119,11 +102,21 @@ export function HomePage() {
           : [];
         setPackages(loadedPkgs);
         setPackageTabs(loadedTabs);
+        setPackageAddons(
+          Array.isArray(addonData?.addons) ? (addonData.addons as PackageAddonItem[]) : []
+        );
+        if (pkgData?.categoryCovers) {
+          setPkgCategoryCovers({
+            wedding: String(pkgData.categoryCovers.wedding || '').trim(),
+            outdoor: String(pkgData.categoryCovers.outdoor || '').trim(),
+          });
+        }
       })
       .catch(() => {
         if (active) {
           setPackages([]);
           setPackageTabs([]);
+          setPackageAddons([]);
         }
       });
 
@@ -602,85 +595,20 @@ export function HomePage() {
               </div>
             )}
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mt-10">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mt-10 items-stretch">
               {teaserPackages.map((pkg) => {
-                const isBnTitle = containsBengali(pkg.title);
-                const topSpecs = pkg.highlights.slice(0, 4);
+                const isOutdoor = pkg.category === 'outdoor';
+                const fallbackCover = isOutdoor
+                  ? pkgCategoryCovers.outdoor || settings.pkg_cover_outdoor?.trim() || MEDIA.sreemangalTea
+                  : pkgCategoryCovers.wedding || settings.pkg_cover_wedding?.trim() || MEDIA.outdoorForest;
                 return (
-                  <article
+                  <CompactPackageCard
                     key={pkg.id}
-                    className="bg-white border border-[#E3E3DD] p-7 flex flex-col justify-between transition-shadow duration-200 hover:shadow-[0_14px_34px_rgba(20,20,20,0.06)]"
-                  >
-                    <div>
-                      <div className="flex items-center justify-between gap-2 text-xs text-[#5F5F5A] mb-3">
-                        <span className="font-semibold text-[#A97A1D]">
-                          {pkg.subCategory}
-                          {pkg.tier && pkg.tier !== 'Custom' ? ` · ${pkg.tier}` : ''}
-                        </span>
-                        {pkg.isPopular && (
-                          <span className="text-[#141414] font-semibold">Most Chosen</span>
-                        )}
-                      </div>
-
-                      <h3
-                        className={`text-xl font-bold text-[#141414] leading-snug m-0 ${
-                          isBnTitle ? 'font-bn' : 'font-serif-en'
-                        }`}
-                      >
-                        {pkg.title}
-                      </h3>
-
-                      {pkg.titleBn &&
-                        pkg.titleBn.trim() &&
-                        pkg.titleBn.trim() !== pkg.title.trim() && (
-                          <p className="font-bn text-sm text-[#5F5F5A] mt-1 mb-0">{pkg.titleBn}</p>
-                        )}
-
-                      <p className="mt-3 mb-5 text-lg font-bold text-[#A97A1D] tabular-nums">
-                        {pkg.priceDisplay}
-                      </p>
-
-                      {pkg.teamSummary && (
-                        <p className="text-sm text-[#33322e] font-medium pb-3 mb-3 border-b border-[#E3E3DD]">
-                          {pkg.teamSummary}
-                        </p>
-                      )}
-
-                      {topSpecs.length > 0 && (
-                        <ul className="list-none p-0 m-0 space-y-2 text-sm text-[#5F5F5A]">
-                          {topSpecs.map((line, i) => (
-                            <li
-                              key={`${pkg.id}-h-${i}`}
-                              className="flex items-start gap-2 leading-relaxed"
-                            >
-                              <span
-                                className="text-[#A97A1D] font-bold select-none"
-                                aria-hidden="true"
-                              >
-                                —
-                              </span>
-                              <span>{line}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </div>
-
-                    <div className="pt-6 mt-6 border-t border-[#E3E3DD] grid grid-cols-2 gap-3">
-                      <Link
-                        to={pkg.category === 'outdoor' ? '/packages/outdoor' : '/packages/wedding'}
-                        className="btn-outline !min-h-[44px] !px-4 !text-sm w-full"
-                      >
-                        Details
-                      </Link>
-                      <Link
-                        to={buildPackageBookUrl(pkg)}
-                        className="btn-solid !min-h-[44px] !px-4 !text-sm w-full"
-                      >
-                        Book
-                      </Link>
-                    </div>
-                  </article>
+                    pkg={pkg}
+                    categoryKey={isOutdoor ? 'outdoor' : 'wedding'}
+                    fallbackCover={fallbackCover}
+                    onOpenDetails={openPlan}
+                  />
                 );
               })}
             </div>
@@ -839,6 +767,18 @@ export function HomePage() {
           </div>
         </div>
       </Reveal>
+
+      <PackageDetailModal
+        pkg={selectedPkg}
+        categoryKey={selectedPkg?.category === 'outdoor' ? 'outdoor' : 'wedding'}
+        fallbackCover={
+          selectedPkg?.category === 'outdoor'
+            ? pkgCategoryCovers.outdoor || settings.pkg_cover_outdoor?.trim() || MEDIA.sreemangalTea
+            : pkgCategoryCovers.wedding || settings.pkg_cover_wedding?.trim() || MEDIA.outdoorForest
+        }
+        addons={packageAddons}
+        onClose={closePlan}
+      />
     </div>
   );
 }

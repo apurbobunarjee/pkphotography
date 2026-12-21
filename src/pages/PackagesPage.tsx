@@ -1,137 +1,18 @@
-import { ArrowRight } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
+import {
+  CompactPackageCard,
+  DEFAULT_FALLBACK_TERMS,
+  PackageDetailModal,
+  containsBengali,
+  usePlanModalParam,
+  type PackageAddonItem,
+} from '../components/PackageShowcase';
 import { ResilientImage } from '../components/ResilientImage';
 import { Reveal } from '../components/Reveal';
 import { useSiteSettings } from '../context/SiteSettingsContext';
-import {
-  MEDIA,
-  OFFICIAL_PACKAGE_MODAL_META,
-  PACKAGE_DEFAULT_DELIVERY,
-  type PackageItem,
-} from '../data/brand';
+import { MEDIA, type PackageItem } from '../data/brand';
 import type { CmsPackageTab } from '../types/cms';
-
-interface PackageAddonItem {
-  id: number;
-  name: string;
-  nameBn?: string;
-  description?: string;
-  priceBdt: number;
-  isActive?: boolean;
-  sortOrder?: number;
-}
-
-const DEFAULT_FALLBACK_TERMS = [
-  'Advance Payment: A 50% advance payment is required to confirm and reserve your event date(s). The remaining balance is due on or before the event day.',
-  'Cancellation: Booking advances are non-refundable once dates are exclusively reserved for your event.',
-  'Rescheduling: Date changes are accommodated subject to studio team availability with at least 14 days prior notice.',
-  'Transport & Accommodation: For venues outside Sreemangal, client-arranged transport and accommodation apply for the assigned crew.',
-  'Customization: Every wedding and outdoor package can be customized with additional photographers, cinematographers, drone coverage, or extra hours.',
-];
-
-function containsBengali(text: string): boolean {
-  return /[\u0980-\u09FF]/.test(text);
-}
-
-function cleanPkgPrice(raw: string): string {
-  return String(raw || '')
-    .replace(/^[^\d]+/, '')
-    .trim();
-}
-
-function formatBdtShort(amount: number): string {
-  if (!Number.isFinite(amount) || amount <= 0) return '';
-  return `${new Intl.NumberFormat('en-IN').format(Math.round(amount))} BDT`;
-}
-
-function buildBookUrl(pkg: PackageItem, categoryKey: 'wedding' | 'outdoor'): string {
-  const cleanedPrice = cleanPkgPrice(pkg.priceDisplay) || pkg.priceDisplay;
-  const categoryLabel = categoryKey === 'outdoor' ? 'Outdoor' : 'Wedding Packages';
-  const displayName =
-    categoryKey === 'outdoor' ? pkg.title : `${pkg.subCategory} — ${pkg.title}`;
-  const wizardValue =
-    categoryKey === 'outdoor'
-      ? `${pkg.title} — ${cleanedPrice}`
-      : `${pkg.subCategory} — ${pkg.title} — ${cleanedPrice}`;
-
-  const params = new URLSearchParams({
-    fromPackage: '1',
-    category: categoryLabel,
-    packageId: String(pkg.id),
-    package: wizardValue,
-    displayName,
-    price: cleanedPrice,
-  });
-  return `/book?${params.toString()}`;
-}
-
-interface ExtractedSpecRow {
-  label: string;
-  value: string;
-}
-
-function extractPackageSpecs(pkg: PackageItem): {
-  structuredSpecs: ExtractedSpecRow[];
-  extraHighlights: string[];
-} {
-  const structuredSpecs: ExtractedSpecRow[] = [];
-  const consumedIndices = new Set<number>();
-
-  // 1. Photographer / Cinematographer count (teamSummary)
-  const teamVal = String(pkg.teamSummary || '').trim();
-  if (teamVal) {
-    structuredSpecs.push({ label: 'Crew', value: teamVal });
-  }
-
-  // 2. Duration / Coverage hours
-  const durationVal = String(pkg.duration || pkg.coverageHours || '').trim();
-  if (durationVal) {
-    structuredSpecs.push({ label: 'Duration', value: durationVal });
-  }
-
-  // 3. Guest limit (only if present in highlights/subtitle)
-  const guestIdx = pkg.highlights.findIndex((h) => /guest|অতিথি|person|জন অতিথি/i.test(h));
-  if (guestIdx >= 0) {
-    consumedIndices.add(guestIdx);
-    structuredSpecs.push({ label: 'Guest Limit', value: pkg.highlights[guestIdx] });
-  }
-
-  // 4. Photobook / Prints (only if present in highlights)
-  const bookIndices: number[] = [];
-  pkg.highlights.forEach((h, idx) => {
-    if (/(album|allbam|photobook|অ্যালবাম|প্রিন্ট|print|size\s*\d)/i.test(h)) {
-      bookIndices.push(idx);
-      consumedIndices.add(idx);
-    }
-  });
-  if (bookIndices.length > 0) {
-    structuredSpecs.push({
-      label: 'Photobook & Prints',
-      value: bookIndices.map((i) => pkg.highlights[i]).join(' · '),
-    });
-  }
-
-  // 5. Delivery (from deliverables array)
-  if (Array.isArray(pkg.deliverables) && pkg.deliverables.length > 0) {
-    structuredSpecs.push({
-      label: 'Delivery',
-      value: pkg.deliverables[0],
-    });
-  }
-
-  // Remaining highlights (avoid duplicating exact teamSummary line)
-  const extraHighlights = pkg.highlights.filter((line, idx) => {
-    if (consumedIndices.has(idx)) return false;
-    if (teamVal && line.replace(/[।.]+$/, '').trim() === teamVal.replace(/[।.]+$/, '').trim()) {
-      return false;
-    }
-    return Boolean(line.trim());
-  });
-
-  return { structuredSpecs, extraHighlights };
-}
 
 const TIER_RANK: Record<string, number> = {
   diamond: 1,
@@ -149,7 +30,10 @@ function groupPackagesByTier(plans: PackageItem[]): Array<{ tierLabel: string; i
   const groups = new Map<string, PackageItem[]>();
   for (const pkg of plans) {
     const rawTier = String(pkg.tier || '').trim();
-    const label = rawTier && rawTier.toLowerCase() !== 'custom' ? `${rawTier} Tier` : pkg.subCategory || 'Packages';
+    const label =
+      rawTier && rawTier.toLowerCase() !== 'custom'
+        ? `${rawTier} Tier`
+        : pkg.subCategory || 'Packages';
     const existing = groups.get(label);
     if (existing) existing.push(pkg);
     else groups.set(label, [pkg]);
@@ -265,296 +149,25 @@ function TermsAndConditionsSection() {
   );
 }
 
-function PackageDetailsModal({
-  pkg,
-  categoryKey,
-  addons,
-  onClose,
-}: {
-  pkg: PackageItem | null;
-  categoryKey: 'wedding' | 'outdoor';
-  addons: PackageAddonItem[];
-  onClose: () => void;
-}) {
-  const { getBlock } = useSiteSettings();
-  useEffect(() => {
-    if (!pkg) return;
-    const prevBodyOverflow = document.body.style.overflow;
-    const prevHtmlOverflow = document.documentElement.style.overflow;
-    document.body.style.overflow = 'hidden';
-    document.documentElement.style.overflow = 'hidden';
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.body.style.overflow = prevBodyOverflow;
-      document.documentElement.style.overflow = prevHtmlOverflow;
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [pkg, onClose]);
-
-  if (!pkg || typeof document === 'undefined') return null;
-
-  const termsHeading = getBlock('packages.terms.heading', 'Terms & Conditions');
-  const termsRaw = getBlock('packages.terms.body', '').trim();
-  const termsLines = termsRaw
-    ? termsRaw
-        .split('\n')
-        .map((line) => line.replace(/^[-•*]\s*/, '').trim())
-        .filter(Boolean)
-    : DEFAULT_FALLBACK_TERMS;
-
-  const officialMeta = OFFICIAL_PACKAGE_MODAL_META[pkg.slug];
-  const photoService =
-    pkg.highlights.length > 0
-      ? pkg.highlights
-      : officialMeta?.photo || ['Full event photography coverage'];
-  const videoService =
-    officialMeta?.video || ['Professional cinematography coverage — contact us for details'];
-  const deliveryService =
-    pkg.deliverables.length > 0
-      ? pkg.deliverables
-      : officialMeta?.delivery || PACKAGE_DEFAULT_DELIVERY;
-
-  const isBnTitle = containsBengali(pkg.title);
-
-  return createPortal(
-    <div
-      className="modal-overlay"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Package details"
-      onClick={onClose}
-    >
-      <div className="modal" onClick={(e) => e.stopPropagation()}>
-        <button className="modal-x" type="button" onClick={onClose} aria-label="Close details">
-          ✕
-        </button>
-
-        {pkg.coverImageUrl && (
-          <div className="mb-4 overflow-hidden border border-[#E3E3DD] aspect-[16/9]">
-            <ResilientImage
-              src={pkg.coverImageUrl}
-              alt={`${pkg.title} — PK Photography`}
-              className="w-full h-full object-cover"
-              loading="lazy"
-            />
-          </div>
-        )}
-        <h3 className={isBnTitle ? 'is-bn' : ''}>{pkg.title}</h3>
-        {pkg.titleBn && pkg.titleBn.trim() && pkg.titleBn.trim() !== pkg.title.trim() && (
-          <p className="font-bn text-sm text-[#5F5F5A] -mt-1 mb-2">{pkg.titleBn}</p>
-        )}
-        <p className="m-price tabular-nums">{pkg.priceDisplay}</p>
-
-        <h4>Photo &amp; Event Coverage</h4>
-        <ul>
-          {photoService.map((line, idx) => (
-            <li key={`photo-${idx}`}>{line}</li>
-          ))}
-        </ul>
-
-        <h4>Cinematography</h4>
-        <ul>
-          {videoService.map((line, idx) => (
-            <li key={`video-${idx}`}>{line}</li>
-          ))}
-        </ul>
-
-        <h4>Deliverables</h4>
-        <ul>
-          {deliveryService.map((line, idx) => (
-            <li key={`delivery-${idx}`}>{line}</li>
-          ))}
-        </ul>
-
-        {addons.length > 0 && (
-          <>
-            <h4>Optional Add-Ons</h4>
-            <ul>
-              {addons.map((addon) => (
-                <li key={addon.id}>
-                  <strong>{addon.name}</strong> — {formatBdtShort(addon.priceBdt)}
-                  {addon.description ? ` (${addon.description})` : ''}
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
-
-        <h4>{termsHeading}</h4>
-        <ul>
-          {termsLines.map((line, idx) => (
-            <li key={`term-${idx}`}>{line}</li>
-          ))}
-        </ul>
-
-        <div className="m-book">
-          <Link
-            className="btn-solid"
-            to={buildBookUrl(pkg, categoryKey)}
-            onClick={onClose}
-          >
-            Book This Package
-            <ArrowRight className="w-4 h-4" aria-hidden="true" />
-          </Link>
-        </div>
-      </div>
-    </div>,
-    document.body
-  );
-}
-
-function PlanCard({
-  pkg,
-  categoryKey,
-  fallbackCover,
-  addons,
-  onOpenDetails,
-}: {
-  pkg: PackageItem;
-  categoryKey: 'wedding' | 'outdoor';
-  fallbackCover: string;
-  addons: PackageAddonItem[];
-  onOpenDetails: (pkg: PackageItem) => void;
-}) {
-  const isBnTitle = containsBengali(pkg.title);
-  const coverSrc = pkg.coverImageUrl?.trim() || fallbackCover;
-  const { structuredSpecs, extraHighlights } = useMemo(() => extractPackageSpecs(pkg), [pkg]);
-  const previewAddons = useMemo(() => addons.slice(0, 3), [addons]);
-
-  return (
-    <article className="group bg-white border border-[#E3E3DD] flex flex-col overflow-hidden transition-shadow duration-200 hover:shadow-[0_14px_34px_rgba(20,20,20,0.06)]">
-      {/* 1. Cover Image */}
-      <div className="aspect-[4/3] bg-[#F6F6F3] overflow-hidden border-b border-[#E3E3DD]/70">
-        <ResilientImage
-          src={coverSrc}
-          alt={`${pkg.title} — PK Photography`}
-          className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.04]"
-          loading="lazy"
-        />
-      </div>
-
-      <div className="p-6 flex flex-col flex-1">
-        {/* 2. Name (EN + BN) */}
-        <div className="space-y-1">
-          <div className="flex items-center justify-between gap-2 text-xs text-[#5F5F5A]">
-            <span className="font-semibold text-[#A97A1D]">
-              {pkg.subCategory}
-              {pkg.tier && pkg.tier !== 'Custom' ? ` · ${pkg.tier}` : ''}
-            </span>
-            {pkg.isPopular && (
-              <span className="text-[#141414] font-semibold">Most Chosen</span>
-            )}
-          </div>
-          <h3
-            className={`text-xl font-bold text-[#141414] leading-snug m-0 ${
-              isBnTitle ? 'font-bn' : 'font-serif-en'
-            }`}
-          >
-            {pkg.title}
-          </h3>
-          {pkg.titleBn && pkg.titleBn.trim() && pkg.titleBn.trim() !== pkg.title.trim() && (
-            <p className="font-bn text-sm text-[#5F5F5A] m-0">{pkg.titleBn}</p>
-          )}
-        </div>
-
-        {/* 3. Price */}
-        <p className="mt-3 mb-4 pb-4 border-b border-[#E3E3DD] text-lg font-bold text-[#A97A1D] tabular-nums">
-          {pkg.priceDisplay}
-        </p>
-
-        {/* 4. Spec lines (only fields present in data) */}
-        <div className="space-y-3 flex-1">
-          {structuredSpecs.length > 0 && (
-            <dl className="m-0 space-y-2 text-sm">
-              {structuredSpecs.map((spec) => (
-                <div key={spec.label} className="grid grid-cols-[112px_1fr] gap-2 items-baseline">
-                  <dt className="text-xs font-semibold text-[#5F5F5A]">{spec.label}</dt>
-                  <dd className="m-0 text-[#141414] font-medium leading-snug">{spec.value}</dd>
-                </div>
-              ))}
-            </dl>
-          )}
-
-          {extraHighlights.length > 0 && (
-            <ul className="list-none p-0 m-0 pt-2 border-t border-dashed border-[#E3E3DD] space-y-1.5 text-sm text-[#3c3b36]">
-              {extraHighlights.slice(0, 6).map((spec, idx) => (
-                <li key={`${pkg.id}-extra-${idx}`} className="flex items-start gap-2 leading-snug">
-                  <span className="text-[#A97A1D] font-bold select-none" aria-hidden="true">
-                    —
-                  </span>
-                  <span>{spec}</span>
-                </li>
-              ))}
-              {extraHighlights.length > 6 && (
-                <li className="text-xs text-[#5F5F5A] pl-4">
-                  +{extraHighlights.length - 6} more inclusions in Details
-                </li>
-              )}
-            </ul>
-          )}
-
-          {/* 5. Add-ons */}
-          {previewAddons.length > 0 && (
-            <div className="pt-3 mt-3 border-t border-[#E3E3DD] space-y-1.5">
-              <p className="text-xs font-semibold text-[#5F5F5A] m-0">Optional Add-Ons</p>
-              <ul className="list-none p-0 m-0 space-y-1 text-xs text-[#3c3b36]">
-                {previewAddons.map((addon) => (
-                  <li key={addon.id} className="flex items-center justify-between gap-2">
-                    <span className="truncate">{addon.name}</span>
-                    <span className="text-[#A97A1D] font-semibold tabular-nums whitespace-nowrap">
-                      +{formatBdtShort(addon.priceBdt)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </div>
-
-        {/* 6. Details + Book buttons */}
-        <div className="pt-5 mt-6 border-t border-[#E3E3DD] grid grid-cols-2 gap-3">
-          <button
-            className="btn-outline !min-h-[46px] !px-4 !text-sm w-full"
-            type="button"
-            onClick={() => onOpenDetails(pkg)}
-          >
-            Details
-          </button>
-          <Link
-            className="btn-solid !min-h-[46px] !px-4 !text-sm w-full"
-            to={buildBookUrl(pkg, categoryKey)}
-          >
-            Book
-          </Link>
-        </div>
-      </div>
-    </article>
-  );
-}
-
 function GroupedPlansGrid({
   plans,
   categoryKey,
   weddingCover,
   outdoorCover,
-  addons,
   onSelect,
 }: {
   plans: PackageItem[];
   categoryKey?: 'wedding' | 'outdoor';
   weddingCover: string;
   outdoorCover: string;
-  addons: PackageAddonItem[];
   onSelect: (pkg: PackageItem) => void;
 }) {
   const groups = useMemo(() => groupPackagesByTier(plans), [plans]);
-  const showTierHeadings = groups.length > 1 || (groups.length === 1 && /tier$/i.test(groups[0].tierLabel));
+  const showTierHeadings =
+    groups.length > 1 || (groups.length === 1 && /tier$/i.test(groups[0].tierLabel));
 
   return (
-    <div className="max-w-[1160px] mx-auto px-5 mt-10 space-y-14">
+    <div className="max-w-[1160px] mx-auto px-5 mt-10 space-y-12">
       {groups.map((grp) => (
         <div key={grp.tierLabel} className="space-y-6">
           {showTierHeadings && (
@@ -568,17 +181,16 @@ function GroupedPlansGrid({
               </span>
             </div>
           )}
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 items-stretch">
             {grp.items.map((pkg) => {
               const resolvedCat: 'wedding' | 'outdoor' =
                 categoryKey || (pkg.category === 'outdoor' ? 'outdoor' : 'wedding');
               return (
-                <PlanCard
+                <CompactPackageCard
                   key={pkg.id}
                   pkg={pkg}
                   categoryKey={resolvedCat}
                   fallbackCover={resolvedCat === 'outdoor' ? outdoorCover : weddingCover}
-                  addons={addons}
                   onOpenDetails={onSelect}
                 />
               );
@@ -590,10 +202,27 @@ function GroupedPlansGrid({
   );
 }
 
+function PackagesSkeletonGrid() {
+  return (
+    <div className="max-w-[1160px] mx-auto px-5 mt-10 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+      {[1, 2, 3].map((n) => (
+        <div key={n} className="border border-[#E3E3DD] bg-white">
+          <div className="aspect-[16/10] bg-[#F6F6F3] animate-pulse" />
+          <div className="p-5 space-y-3">
+            <div className="h-5 w-2/3 bg-[#F6F6F3] animate-pulse" />
+            <div className="h-5 w-1/3 bg-[#F6F6F3] animate-pulse" />
+            <div className="h-16 bg-[#F6F6F3] animate-pulse" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function PackagesPage() {
   const { settings, getBlock } = useSiteSettings();
   const { packages, packageTabs, addons, categoryCovers, loading } = useLivePackagesData();
-  const [selectedPkg, setSelectedPkg] = useState<PackageItem | null>(null);
+  const { selectedPkg, openPlan, closePlan } = usePlanModalParam(packages);
   const [activeTabKey, setActiveTabKey] = useState<string>('all');
 
   const weddingCover =
@@ -647,6 +276,9 @@ export function PackagesPage() {
     );
   }, [packages, activeTabObj]);
 
+  const selectedCat: 'wedding' | 'outdoor' =
+    selectedPkg?.category === 'outdoor' ? 'outdoor' : 'wedding';
+
   return (
     <div className="pk-page-animate">
       <section className="page-sec">
@@ -661,10 +293,7 @@ export function PackagesPage() {
         {/* Category Overview Cards (Wedding & Outdoor) */}
         <div className="pkg-cards">
           <figure className="pkg-card group">
-            <Link
-              className="ph border border-[#E3E3DD]"
-              to="/packages/wedding"
-            >
+            <Link className="ph border border-[#E3E3DD]" to="/packages/wedding">
               <ResilientImage
                 src={weddingCover}
                 alt="Wedding Packages — photographed by the PK Photography team"
@@ -678,10 +307,7 @@ export function PackagesPage() {
             </figcaption>
           </figure>
           <figure className="pkg-card group">
-            <Link
-              className="ph border border-[#E3E3DD]"
-              to="/packages/outdoor"
-            >
+            <Link className="ph border border-[#E3E3DD]" to="/packages/outdoor">
               <ResilientImage
                 src={outdoorCover}
                 alt="Outdoor Pre & Post-Wedding Packages — photographed by the PK Photography team"
@@ -696,7 +322,7 @@ export function PackagesPage() {
           </figure>
         </div>
 
-        {/* Live Tabbed Package Explorer */}
+        {/* Live Tabbed Compact Package Explorer */}
         <div className="mt-16 pt-14 border-t border-[#E3E3DD]">
           <div className="max-w-[1160px] mx-auto px-5">
             <div
@@ -729,17 +355,7 @@ export function PackagesPage() {
           </div>
 
           {loading ? (
-            <div className="max-w-[1160px] mx-auto px-5 mt-10 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7">
-              {[1, 2, 3].map((n) => (
-                <div key={n} className="border border-[#E3E3DD] bg-white">
-                  <div className="aspect-[4/3] bg-[#F6F6F3] animate-pulse" />
-                  <div className="p-6 space-y-3">
-                    <div className="h-5 w-2/3 bg-[#F6F6F3] animate-pulse" />
-                    <div className="h-5 w-1/3 bg-[#F6F6F3] animate-pulse" />
-                  </div>
-                </div>
-              ))}
-            </div>
+            <PackagesSkeletonGrid />
           ) : visiblePlans.length === 0 ? (
             <p className="text-center py-12 text-[#5F5F5A]">
               No packages found in this category yet.
@@ -749,8 +365,7 @@ export function PackagesPage() {
               plans={visiblePlans}
               weddingCover={weddingCover}
               outdoorCover={outdoorCover}
-              addons={addons}
-              onSelect={setSelectedPkg}
+              onSelect={openPlan}
             />
           )}
         </div>
@@ -759,11 +374,12 @@ export function PackagesPage() {
         <TermsAndConditionsSection />
       </section>
 
-      <PackageDetailsModal
+      <PackageDetailModal
         pkg={selectedPkg}
-        categoryKey={selectedPkg?.category === 'outdoor' ? 'outdoor' : 'wedding'}
+        categoryKey={selectedCat}
+        fallbackCover={selectedCat === 'outdoor' ? outdoorCover : weddingCover}
         addons={addons}
-        onClose={() => setSelectedPkg(null)}
+        onClose={closePlan}
       />
     </div>
   );
@@ -772,7 +388,7 @@ export function PackagesPage() {
 export function WeddingPackagesPage() {
   const { settings, getBlock } = useSiteSettings();
   const { packages, packageTabs, addons, categoryCovers, loading } = useLivePackagesData('wedding');
-  const [selectedPkg, setSelectedPkg] = useState<PackageItem | null>(null);
+  const { selectedPkg, openPlan, closePlan } = usePlanModalParam(packages);
 
   const weddingCover =
     categoryCovers.wedding || settings.pkg_cover_wedding?.trim() || MEDIA.outdoorForest;
@@ -837,14 +453,7 @@ export function WeddingPackagesPage() {
         )}
 
         {loading ? (
-          <div className="max-w-[1160px] mx-auto px-5 mt-10 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7">
-            {[1, 2, 3].map((n) => (
-              <div key={n} className="border border-[#E3E3DD] bg-white">
-                <div className="aspect-[4/3] bg-[#F6F6F3] animate-pulse" />
-                <div className="p-6 h-48 bg-white" />
-              </div>
-            ))}
-          </div>
+          <PackagesSkeletonGrid />
         ) : visiblePlans.length === 0 ? (
           <p className="text-center py-12 text-[#5F5F5A]">
             No packages found in this category yet.
@@ -855,19 +464,19 @@ export function WeddingPackagesPage() {
             categoryKey="wedding"
             weddingCover={weddingCover}
             outdoorCover={outdoorCover}
-            addons={addons}
-            onSelect={setSelectedPkg}
+            onSelect={openPlan}
           />
         )}
 
         <TermsAndConditionsSection />
       </section>
 
-      <PackageDetailsModal
+      <PackageDetailModal
         pkg={selectedPkg}
         categoryKey="wedding"
+        fallbackCover={weddingCover}
         addons={addons}
-        onClose={() => setSelectedPkg(null)}
+        onClose={closePlan}
       />
     </div>
   );
@@ -876,7 +485,7 @@ export function WeddingPackagesPage() {
 export function OutdoorPackagesPage() {
   const { settings, getBlock } = useSiteSettings();
   const { packages, packageTabs, addons, categoryCovers, loading } = useLivePackagesData('outdoor');
-  const [selectedPkg, setSelectedPkg] = useState<PackageItem | null>(null);
+  const { selectedPkg, openPlan, closePlan } = usePlanModalParam(packages);
 
   const weddingCover =
     categoryCovers.wedding || settings.pkg_cover_wedding?.trim() || MEDIA.outdoorForest;
@@ -941,14 +550,7 @@ export function OutdoorPackagesPage() {
         )}
 
         {loading ? (
-          <div className="max-w-[1160px] mx-auto px-5 mt-10 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7">
-            {[1, 2, 3].map((n) => (
-              <div key={n} className="border border-[#E3E3DD] bg-white">
-                <div className="aspect-[4/3] bg-[#F6F6F3] animate-pulse" />
-                <div className="p-6 h-48 bg-white" />
-              </div>
-            ))}
-          </div>
+          <PackagesSkeletonGrid />
         ) : visiblePlans.length === 0 ? (
           <p className="text-center py-12 text-[#5F5F5A]">No outdoor packages found yet.</p>
         ) : (
@@ -957,19 +559,19 @@ export function OutdoorPackagesPage() {
             categoryKey="outdoor"
             weddingCover={weddingCover}
             outdoorCover={outdoorCover}
-            addons={addons}
-            onSelect={setSelectedPkg}
+            onSelect={openPlan}
           />
         )}
 
         <TermsAndConditionsSection />
       </section>
 
-      <PackageDetailsModal
+      <PackageDetailModal
         pkg={selectedPkg}
         categoryKey="outdoor"
+        fallbackCover={outdoorCover}
         addons={addons}
-        onClose={() => setSelectedPkg(null)}
+        onClose={closePlan}
       />
     </div>
   );

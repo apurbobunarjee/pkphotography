@@ -1,53 +1,23 @@
 import { ArrowRight } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import {
+  CompactPackageCard,
+  DEFAULT_FALLBACK_TERMS,
+  PackageDetailModal,
+  containsBengali,
+  usePlanModalParam,
+  type PackageAddonItem,
+} from '../components/PackageShowcase';
 import { PhotoLightbox, type LightboxPhoto } from '../components/PhotoLightbox';
 import { ResilientImage } from '../components/ResilientImage';
 import { useSiteSettings } from '../context/SiteSettingsContext';
-import type { PackageItem } from '../data/brand';
+import { MEDIA, type PackageItem } from '../data/brand';
 import type { CmsAlbum, CmsAlbumSummaryRef, CmsMediaItem } from '../types/cms';
-
-const DEFAULT_FALLBACK_TERMS = [
-  'Advance Payment: A 50% advance payment is required to confirm and reserve your event date(s). The remaining balance is due on or before the event day.',
-  'Cancellation: Booking advances are non-refundable once dates are exclusively reserved for your event.',
-  'Rescheduling: Date changes are accommodated subject to studio team availability with at least 14 days prior notice.',
-  'Transport & Accommodation: For venues outside Sreemangal, client-arranged transport and accommodation apply for the assigned crew.',
-  'Customization: Every wedding and outdoor package can be customized with additional photographers, cinematographers, drone coverage, or extra hours.',
-];
 
 interface StoryPhotoEntry extends LightboxPhoto {
   id: number | string;
   caption: string;
-}
-
-function containsBengali(text: string): boolean {
-  return /[\u0980-\u09FF]/.test(text);
-}
-
-function cleanPkgPrice(raw: string): string {
-  return String(raw || '')
-    .replace(/^[^\d]+/, '')
-    .trim();
-}
-
-function buildPackageBookUrl(pkg: PackageItem): string {
-  const cleanedPrice = cleanPkgPrice(pkg.priceDisplay) || pkg.priceDisplay;
-  const isOutdoor = pkg.category === 'outdoor';
-  const categoryLabel = isOutdoor ? 'Outdoor' : 'Wedding Packages';
-  const displayName = isOutdoor ? pkg.title : `${pkg.subCategory} — ${pkg.title}`;
-  const wizardValue = isOutdoor
-    ? `${pkg.title} — ${cleanedPrice}`
-    : `${pkg.subCategory} — ${pkg.title} — ${cleanedPrice}`;
-
-  const params = new URLSearchParams({
-    fromPackage: '1',
-    category: categoryLabel,
-    packageId: String(pkg.id),
-    package: wizardValue,
-    displayName,
-    price: cleanedPrice,
-  });
-  return `/book?${params.toString()}`;
 }
 
 const CAMERA_NOISE_WORDS = new Set([
@@ -387,6 +357,9 @@ export function StoryDetailPage() {
   const [fallbackCoverMap, setFallbackCoverMap] = useState<Record<string, string>>({});
   const [featuredList, setFeaturedList] = useState<CmsAlbum[]>([]);
   const [allPackages, setAllPackages] = useState<PackageItem[]>([]);
+  const [packageAddons, setPackageAddons] = useState<PackageAddonItem[]>([]);
+  const [pkgCategoryCovers, setPkgCategoryCovers] = useState<{ wedding?: string; outdoor?: string }>({});
+  const { selectedPkg, openPlan, closePlan } = usePlanModalParam(allPackages);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
@@ -406,15 +379,32 @@ export function StoryDetailPage() {
         if (active) setFeaturedList([]);
       });
 
-    fetch('/api/packages', { cache: 'no-store' })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (active && Array.isArray(data?.packages)) {
-          setAllPackages(data.packages as PackageItem[]);
+    Promise.all([
+      fetch('/api/packages', { cache: 'no-store' }).then((res) => (res.ok ? res.json() : null)),
+      fetch('/api/package-addons', { cache: 'no-store' })
+        .then((res) => (res.ok ? res.json() : { addons: [] }))
+        .catch(() => ({ addons: [] })),
+    ])
+      .then(([pkgData, addonData]) => {
+        if (!active) return;
+        if (Array.isArray(pkgData?.packages)) {
+          setAllPackages(pkgData.packages as PackageItem[]);
         }
+        if (pkgData?.categoryCovers) {
+          setPkgCategoryCovers({
+            wedding: String(pkgData.categoryCovers.wedding || '').trim(),
+            outdoor: String(pkgData.categoryCovers.outdoor || '').trim(),
+          });
+        }
+        setPackageAddons(
+          Array.isArray(addonData?.addons) ? (addonData.addons as PackageAddonItem[]) : []
+        );
       })
       .catch(() => {
-        if (active) setAllPackages([]);
+        if (active) {
+          setAllPackages([]);
+          setPackageAddons([]);
+        }
       });
 
     return () => {
@@ -922,102 +912,25 @@ export function StoryDetailPage() {
               </div>
 
               <div
-                className={`grid grid-cols-1 gap-6 ${
+                className={`grid grid-cols-1 gap-6 items-stretch ${
                   suggestedPackages.length === 2
-                    ? 'md:grid-cols-2 max-w-[760px] mx-auto'
-                    : 'md:grid-cols-3'
+                    ? 'md:grid-cols-2 max-w-[780px] mx-auto'
+                    : 'md:grid-cols-2 lg:grid-cols-3'
                 }`}
               >
                 {suggestedPackages.map((pkg) => {
-                  const isBnTitle = containsBengali(pkg.title);
-                  const pkgTitleBn = (pkg.titleBn || '').trim();
-                  const hasDistinctBn =
-                    Boolean(pkgTitleBn) && pkgTitleBn !== pkg.title.trim();
-
-                  // Build spec lines strictly from existing data (no invented lines)
-                  const specLines: string[] = [];
-                  if (pkg.teamSummary?.trim()) specLines.push(pkg.teamSummary.trim());
-                  const dur = (pkg.duration || pkg.coverageHours || '').trim();
-                  if (dur && !specLines.includes(dur)) specLines.push(dur);
-
-                  const sourceHighlights =
-                    Array.isArray(pkg.highlights) && pkg.highlights.length > 0
-                      ? pkg.highlights
-                      : Array.isArray(pkg.deliverables)
-                      ? pkg.deliverables
-                      : [];
-                  for (const line of sourceHighlights) {
-                    const cleaned = String(line || '').trim();
-                    if (!cleaned) continue;
-                    const norm = cleaned.replace(/[।.]+$/, '');
-                    if (specLines.some((s) => s.replace(/[।.]+$/, '') === norm)) continue;
-                    specLines.push(cleaned);
-                    if (specLines.length >= 5) break;
-                  }
-
+                  const isOutdoor = pkg.category === 'outdoor';
+                  const fallbackCover = isOutdoor
+                    ? pkgCategoryCovers.outdoor || settings.pkg_cover_outdoor?.trim() || MEDIA.sreemangalTea
+                    : pkgCategoryCovers.wedding || settings.pkg_cover_wedding?.trim() || MEDIA.outdoorForest;
                   return (
-                    <article
+                    <CompactPackageCard
                       key={pkg.id}
-                      className="bg-white border border-[#E3E3DD] p-6 sm:p-7 flex flex-col justify-between"
-                    >
-                      <div>
-                        <div className="flex items-center justify-between gap-2 text-xs text-[#5F5F5A] mb-3">
-                          <span className="font-semibold text-[#A97A1D]">
-                            {pkg.subCategory}
-                            {pkg.tier && pkg.tier !== 'Custom' ? ` · ${pkg.tier}` : ''}
-                          </span>
-                          {(pkg.isPopular || pkg.isFeatured) && (
-                            <span className="font-semibold text-[#141414]">Highlighted</span>
-                          )}
-                        </div>
-
-                        <h3
-                          className={`text-lg sm:text-xl font-bold text-[#141414] leading-snug m-0 ${
-                            isBnTitle ? 'font-bn' : 'font-serif-en'
-                          }`}
-                        >
-                          {pkg.title}
-                        </h3>
-
-                        {hasDistinctBn && (
-                          <p className="font-bn text-sm text-[#5F5F5A] mt-1 mb-0">{pkg.titleBn}</p>
-                        )}
-
-                        {pkg.priceDisplay && (
-                          <p className="mt-3 mb-4 text-lg font-bold text-[#A97A1D] tabular-nums">
-                            {pkg.priceDisplay}
-                          </p>
-                        )}
-
-                        {specLines.length > 0 && (
-                          <ul className="list-none p-0 m-0 pt-3 border-t border-[#E3E3DD] space-y-2 text-sm text-[#5F5F5A]">
-                            {specLines.map((line, i) => (
-                              <li
-                                key={`${pkg.id}-spec-${i}`}
-                                className="flex items-start gap-2 leading-relaxed"
-                              >
-                                <span
-                                  className="text-[#A97A1D] font-bold select-none"
-                                  aria-hidden="true"
-                                >
-                                  —
-                                </span>
-                                <span>{line}</span>
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-                      </div>
-
-                      <div className="pt-5 mt-6 border-t border-[#E3E3DD]">
-                        <Link
-                          to={buildPackageBookUrl(pkg)}
-                          className="btn-outline !min-h-[44px] w-full !text-sm"
-                        >
-                          Select Package
-                        </Link>
-                      </div>
-                    </article>
+                      pkg={pkg}
+                      categoryKey={isOutdoor ? 'outdoor' : 'wedding'}
+                      fallbackCover={fallbackCover}
+                      onOpenDetails={openPlan}
+                    />
                   );
                 })}
               </div>
@@ -1081,6 +994,18 @@ export function StoryDetailPage() {
         currentIndex={lightboxIdx}
         onChangeIndex={setLightboxIdx}
         onClose={() => setLightboxIdx(null)}
+      />
+
+      <PackageDetailModal
+        pkg={selectedPkg}
+        categoryKey={selectedPkg?.category === 'outdoor' ? 'outdoor' : 'wedding'}
+        fallbackCover={
+          selectedPkg?.category === 'outdoor'
+            ? pkgCategoryCovers.outdoor || settings.pkg_cover_outdoor?.trim() || MEDIA.sreemangalTea
+            : pkgCategoryCovers.wedding || settings.pkg_cover_wedding?.trim() || MEDIA.outdoorForest
+        }
+        addons={packageAddons}
+        onClose={closePlan}
       />
     </div>
   );

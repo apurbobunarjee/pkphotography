@@ -1,7 +1,8 @@
-import { Camera, Film, Image as ImageIcon, Play } from 'lucide-react';
+import { Camera, Film, Image as ImageIcon } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AlbumLightboxModal } from '../components/AlbumLightboxModal';
+import { FilmCard, FilmPlayerModal } from '../components/FilmShowcase';
 import { ResilientImage } from '../components/ResilientImage';
 import { useSiteSettings } from '../context/SiteSettingsContext';
 import type { CmsAlbum, CmsCategory } from '../types/cms';
@@ -20,6 +21,7 @@ function LivePortfolioBrowser({
     slug: string;
     mediaId?: number | null;
   } | null>(null);
+  const [activeFilmAlbum, setActiveFilmAlbum] = useState<CmsAlbum | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -154,25 +156,57 @@ function LivePortfolioBrowser({
         </div>
       </div>
 
-      {/* Live Album / Media Grid */}
+      {/* Live Album / Film Grid */}
       {loading ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7">
           {[1, 2, 3].map((i) => (
-            <div key={i} className="aspect-[4/3] bg-[#F6F6F3] animate-pulse" />
+            <div
+              key={i}
+              className={`${
+                mediaType === 'film' ? 'aspect-video' : 'aspect-[4/3]'
+              } bg-[#F6F6F3] animate-pulse`}
+            />
           ))}
         </div>
       ) : albums.length === 0 ? (
-        <div className="py-16 text-center bg-[#F6F6F3] border border-[#E3E3DD] text-sm text-[#5F5F5A]">
-          No published {mediaType === 'film' ? 'films' : 'galleries'} in this category yet.
+        <div className="py-16 px-6 text-center bg-[#F6F6F3] border border-[#E3E3DD] space-y-3">
+          {mediaType === 'film' ? (
+            <>
+              <div className="w-12 h-12 mx-auto bg-white border border-[#E3E3DD] flex items-center justify-center text-[#A97A1D]">
+                <Film className="w-6 h-6" strokeWidth={1.6} aria-hidden="true" />
+              </div>
+              <h3 className="font-serif-en text-xl font-bold text-[#141414] m-0">
+                Wedding Films Coming Soon
+              </h3>
+              <p className="text-sm text-[#5F5F5A] max-w-md mx-auto m-0 leading-relaxed">
+                Our curated 4K wedding highlight films for this category are being prepared. Check back soon or reach out to preview recent studio reels.
+              </p>
+              <div className="pt-2">
+                <Link to="/book" className="btn-outline !min-h-[44px] !text-sm">
+                  Inquire for Cinema Reels
+                </Link>
+              </div>
+            </>
+          ) : (
+            <p className="text-sm text-[#5F5F5A] m-0">
+              No published galleries in this category yet.
+            </p>
+          )}
+        </div>
+      ) : mediaType === 'film' ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7 items-stretch">
+          {albums.map((album) => (
+            <FilmCard key={album.id} album={album} onPlay={setActiveFilmAlbum} />
+          ))}
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7 items-stretch">
           {albums.map((album) => {
             const firstExif = album.previewMedia?.[0]?.exif;
             return (
               <article
                 key={album.id}
-                className="group bg-white border border-[#E3E3DD] overflow-hidden flex flex-col"
+                className="group bg-white border border-[#E3E3DD] overflow-hidden flex flex-col h-full"
               >
                 <button
                   type="button"
@@ -186,13 +220,6 @@ function LivePortfolioBrowser({
                       loading="lazy"
                       className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
                     />
-                    {album.categoryType === 'film' && (
-                      <div className="absolute inset-0 bg-black/25 group-hover:bg-black/40 transition-colors flex items-center justify-center">
-                        <span className="w-12 h-12 rounded-full bg-black/75 border border-[#E9B949] text-[#E9B949] inline-flex items-center justify-center">
-                          <Play className="w-5 h-5 fill-[#E9B949] ml-0.5" />
-                        </span>
-                      </div>
-                    )}
                   </div>
 
                   <div className="p-5 space-y-2 flex-1 flex flex-col justify-between">
@@ -215,9 +242,7 @@ function LivePortfolioBrowser({
                     </div>
 
                     <div className="pt-2 border-t border-[#E3E3DD]/70 flex items-center justify-between gap-2 text-xs text-[#5F5F5A]">
-                      <span className="tabular-nums">
-                        {album.mediaCount} {album.categoryType === 'film' ? 'films' : 'photos'}
-                      </span>
+                      <span className="tabular-nums">{album.mediaCount} photos</span>
                       {firstExif?.camera && (
                         <span className="inline-flex items-center gap-1 truncate">
                           <Camera className="w-3 h-3 text-[#A97A1D] shrink-0" />
@@ -238,6 +263,8 @@ function LivePortfolioBrowser({
         initialMediaId={openLightbox?.mediaId ?? null}
         onClose={() => setOpenLightbox(null)}
       />
+
+      <FilmPlayerModal album={activeFilmAlbum} onClose={() => setActiveFilmAlbum(null)} />
     </div>
   );
 }
