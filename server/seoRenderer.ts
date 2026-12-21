@@ -188,6 +188,7 @@ async function loadStudioSeoContext(db: DbClient): Promise<StudioSeoContext> {
     normalizeHttpUrl(settings.flickr_url || ''),
     normalizeWhatsAppUrl(settings.whatsapp_url || '', settings.whatsapp_number || ''),
     normalizeHttpUrl(settings.youtube_url || ''),
+    normalizeHttpUrl(settings.tiktok_url || ''),
   ].filter(Boolean);
 
   const sameAs = Array.from(new Set(sameAsCandidates));

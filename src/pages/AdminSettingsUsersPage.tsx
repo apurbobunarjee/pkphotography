@@ -679,7 +679,7 @@ export function AdminSettingsUsersPage() {
                 </div>
               </div>
 
-              {/* Social Links (6 Platforms — 3x2 Responsive Grid) */}
+              {/* Social Links (7 Platforms — Responsive Grid) */}
               <div className="border-t border-[#E3E3DD] pt-5 space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-1">
                   <h2 className="font-serif-en text-xl text-[#141414]">Social Media Links</h2>
@@ -731,6 +731,13 @@ export function AdminSettingsUsersPage() {
                         label: 'YouTube URL',
                         type: 'url',
                         placeholder: 'https://www.youtube.com/@...',
+                      },
+                      {
+                        platform: 'tiktok' as SocialPlatformKey,
+                        key: 'tiktok_url',
+                        label: 'TikTok URL',
+                        type: 'url',
+                        placeholder: 'https://www.tiktok.com/@...',
                       },
                     ] as const
                   ).map((item) => (

@@ -53,6 +53,7 @@ const PUBLIC_SETTING_KEYS = [
   'flickr_url',
   'whatsapp_url',
   'youtube_url',
+  'tiktok_url',
   'whatsapp_number',
   'logo_url',
   'favicon_url',
@@ -1355,6 +1356,7 @@ export function registerSeoAndAdminRoutes(app: Express, db: DbClient): void {
           linkedin_url: 'LinkedIn URL',
           flickr_url: 'Flickr URL',
           youtube_url: 'YouTube URL',
+          tiktok_url: 'TikTok URL',
         };
         if (key in standardSocialUrlLabels) {
           if (val) {

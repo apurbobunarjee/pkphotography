@@ -9,10 +9,11 @@ import {
   FacebookIcon,
   InstagramIcon,
   SocialLinks,
+  TikTokIcon,
   YouTubeIcon,
 } from './SocialLinks';
 
-export { FacebookIcon, InstagramIcon, YouTubeIcon };
+export { FacebookIcon, InstagramIcon, TikTokIcon, YouTubeIcon };
 
 export function BrandBoxLogo({
   variant = 'dark',
@@ -134,7 +135,7 @@ export function OfficeBlock({
   );
 }
 
-const HEADER_SOCIAL_PLATFORMS = ['facebook', 'instagram', 'youtube'] as const;
+const HEADER_SOCIAL_PLATFORMS = ['facebook', 'instagram', 'youtube', 'tiktok'] as const;
 
 const MENU_PRIMARY_LINKS = [
   { label: 'Home', to: '/' },

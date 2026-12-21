@@ -7,7 +7,8 @@ export type SocialPlatformKey =
   | 'linkedin'
   | 'flickr'
   | 'whatsapp'
-  | 'youtube';
+  | 'youtube'
+  | 'tiktok';
 
 export interface ActiveSocialLink {
   key: SocialPlatformKey;
@@ -65,6 +66,14 @@ export function YouTubeIcon({ className }: { className?: string }) {
   );
 }
 
+export function TikTokIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" className={className} fill="currentColor">
+      <path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-5.2 1.74 2.89 2.89 0 0 1 2.31-4.64c.298 0 .594.047.88.14V9.4a6.33 6.33 0 0 0-.88-.06A6.34 6.34 0 0 0 3.15 15.7a6.34 6.34 0 0 0 10.86 4.43 6.27 6.27 0 0 0 1.81-4.44V8.87a8.16 8.16 0 0 0 4.77 1.52V6.94a4.85 4.85 0 0 1-1-.25Z" />
+    </svg>
+  );
+}
+
 export function SocialPlatformIcon({
   platform,
   className,
@@ -85,6 +94,8 @@ export function SocialPlatformIcon({
       return <WhatsAppIcon className={className} />;
     case 'youtube':
       return <YouTubeIcon className={className} />;
+    case 'tiktok':
+      return <TikTokIcon className={className} />;
   }
 }
 
@@ -117,6 +128,27 @@ export function normalizeWhatsAppSocialUrl(raw: string | undefined | null): stri
   return `https://wa.me/${normalizedDigits}`;
 }
 
+export function normalizeTikTokSocialUrl(raw: string | undefined | null): string {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return '';
+  const candidate = /^(?:www\.|vm\.|vt\.|m\.)?tiktok\.com(?:\/|$)/i.test(trimmed)
+    ? `https://${trimmed}`
+    : trimmed;
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return '';
+    }
+    const host = parsed.hostname.toLowerCase();
+    if (host !== 'tiktok.com' && !host.endsWith('.tiktok.com')) {
+      return '';
+    }
+    return parsed.toString();
+  } catch {
+    return '';
+  }
+}
+
 export function getActiveSocialLinks(
   settings: SiteSettingsMap,
   brandName?: string
@@ -141,6 +173,7 @@ export function getActiveSocialLinks(
   const rawYouTube = hasLoadedSettings
     ? settings.youtube_url ?? ''
     : BRAND.socials.youtube;
+  const rawTikTok = settings.tiktok_url ?? '';
 
   const candidates: Array<{
     key: SocialPlatformKey;
@@ -153,6 +186,7 @@ export function getActiveSocialLinks(
     { key: 'flickr', label: 'Flickr', url: normalizeSafeHttpUrl(rawFlickr) },
     { key: 'whatsapp', label: 'WhatsApp', url: normalizeWhatsAppSocialUrl(rawWhatsApp) },
     { key: 'youtube', label: 'YouTube', url: normalizeSafeHttpUrl(rawYouTube) },
+    { key: 'tiktok', label: 'TikTok', url: normalizeTikTokSocialUrl(rawTikTok) },
   ];
 
   return candidates
