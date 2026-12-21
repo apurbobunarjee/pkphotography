@@ -4,6 +4,23 @@ import { Link, useParams } from 'react-router-dom';
 import { ResilientImage } from '../components/ResilientImage';
 import { useSiteSettings } from '../context/SiteSettingsContext';
 import type { BlogPostRecord } from '../types/cms';
+import { formatCount } from '../utils/formatCount';
+
+function extractNormalizedCategories(post: BlogPostRecord): string[] {
+  const rawList: string[] = [];
+  const maybeCat = (post as BlogPostRecord & { category?: string | null }).category;
+  if (typeof maybeCat === 'string' && maybeCat.trim()) {
+    rawList.push(maybeCat.trim());
+  }
+  if (Array.isArray(post.tags)) {
+    for (const t of post.tags) {
+      if (typeof t === 'string' && t.trim()) {
+        rawList.push(t.trim());
+      }
+    }
+  }
+  return rawList;
+}
 
 function formatPublishedDate(raw: string | null): string {
   if (!raw) return '';
@@ -44,24 +61,29 @@ export function JournalPage() {
     };
   }, []);
 
-  const allTags = useMemo(() => {
-    const set = new Set<string>();
+  const allCategories = useMemo(() => {
+    const seen = new Map<string, string>();
     for (const p of posts) {
-      for (const t of p.tags) set.add(t);
+      for (const raw of extractNormalizedCategories(p)) {
+        const key = raw.toLowerCase();
+        if (!seen.has(key)) seen.set(key, raw);
+      }
     }
-    return Array.from(set);
+    return Array.from(seen.entries()).map(([key, label]) => ({ key, label }));
   }, [posts]);
 
   const filteredPosts = useMemo(() => {
     const q = query.trim().toLowerCase();
     return posts.filter((p) => {
-      if (activeTag !== 'all' && !p.tags.includes(activeTag)) return false;
+      if (activeTag !== 'all') {
+        const postCats = extractNormalizedCategories(p).map((c) => c.toLowerCase());
+        if (!postCats.includes(activeTag)) return false;
+      }
       if (!q) return true;
-      return (
-        p.title.toLowerCase().includes(q) ||
-        p.titleBn.toLowerCase().includes(q) ||
-        p.excerpt.toLowerCase().includes(q)
-      );
+      const title = (p.title || '').toLowerCase();
+      const titleBn = (p.titleBn || '').toLowerCase();
+      const excerpt = (p.excerpt || '').toLowerCase();
+      return title.includes(q) || titleBn.includes(q) || excerpt.includes(q);
     });
   }, [posts, activeTag, query]);
 
@@ -86,32 +108,43 @@ export function JournalPage() {
       {/* Filter & Search Bar */}
       <section className="border-b border-[#E3E3DD] bg-[#F6F6F3]">
         <div className="max-w-[1160px] mx-auto px-4 sm:px-8 py-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+          <div
+            className="flex flex-wrap items-center gap-2"
+            role="tablist"
+            aria-label="Filter journal by category"
+          >
             <button
               type="button"
+              role="tab"
+              aria-selected={activeTag === 'all'}
               onClick={() => setActiveTag('all')}
-              className={`py-1 text-xs uppercase tracking-[0.16em] border-b-2 transition-colors cursor-pointer ${
+              className={`px-3.5 py-2 min-h-[40px] text-xs font-semibold border transition-colors whitespace-nowrap cursor-pointer ${
                 activeTag === 'all'
-                  ? 'border-[#A97A1D] text-[#141414] font-semibold'
-                  : 'border-transparent text-[#5F5F5A] hover:text-[#141414]'
+                  ? 'bg-[#141414] text-white border-[#141414]'
+                  : 'bg-white text-[#5F5F5A] border-[#E3E3DD] hover:border-[#141414] hover:text-[#141414]'
               }`}
             >
-              All Articles
+              All
             </button>
-            {allTags.map((tag) => (
-              <button
-                key={tag}
-                type="button"
-                onClick={() => setActiveTag(tag)}
-                className={`py-1 text-xs tracking-wide border-b-2 transition-colors cursor-pointer ${
-                  activeTag === tag
-                    ? 'border-[#A97A1D] text-[#141414] font-semibold'
-                    : 'border-transparent text-[#5F5F5A] hover:text-[#141414]'
-                }`}
-              >
-                {tag}
-              </button>
-            ))}
+            {allCategories.map((cat) => {
+              const isSelected = activeTag === cat.key;
+              return (
+                <button
+                  key={cat.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={isSelected}
+                  onClick={() => setActiveTag(cat.key)}
+                  className={`px-3.5 py-2 min-h-[40px] text-xs font-medium border transition-colors whitespace-nowrap cursor-pointer ${
+                    isSelected
+                      ? 'bg-[#141414] text-white border-[#141414]'
+                      : 'bg-white text-[#5F5F5A] border-[#E3E3DD] hover:border-[#141414] hover:text-[#141414]'
+                  }`}
+                >
+                  {cat.label}
+                </button>
+              );
+            })}
           </div>
 
           <div className="relative w-full md:w-72">
@@ -130,27 +163,45 @@ export function JournalPage() {
       {/* Articles Grid */}
       <section className="max-w-[1160px] mx-auto px-4 sm:px-8 py-14 sm:py-18">
         {loading ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-10">
+          <div className="min-h-[520px] grid grid-cols-1 md:grid-cols-2 gap-10" aria-busy="true">
             {[1, 2].map((n) => (
-              <div key={n} className="border border-[#E3E3DD] p-6 animate-pulse space-y-4">
-                <div className="aspect-[16/10] bg-[#F6F6F3]" />
-                <div className="h-6 bg-[#F6F6F3] w-3/4" />
-                <div className="h-4 bg-[#F6F6F3] w-full" />
+              <div
+                key={n}
+                className="border border-[#E3E3DD] bg-white min-h-[480px] flex flex-col justify-between animate-pulse"
+              >
+                <div>
+                  <div className="aspect-[16/10] bg-[#F6F6F3]" />
+                  <div className="p-6 sm:p-8 space-y-3.5">
+                    <div className="h-3.5 bg-[#F6F6F3] w-1/2" />
+                    <div className="h-6 bg-[#F6F6F3] w-5/6" />
+                    <div className="h-4 bg-[#F6F6F3] w-full" />
+                    <div className="h-4 bg-[#F6F6F3] w-2/3" />
+                  </div>
+                </div>
+                <div className="px-6 sm:px-8 pb-6 pt-4 border-t border-[#E3E3DD]/70 flex items-center justify-between">
+                  <div className="h-3.5 bg-[#F6F6F3] w-1/3" />
+                  <div className="h-3.5 bg-[#F6F6F3] w-24" />
+                </div>
               </div>
             ))}
           </div>
         ) : filteredPosts.length === 0 ? (
-          <div className="text-center py-20 border border-[#E3E3DD] bg-[#F6F6F3]">
-            <p className="font-serif-en text-2xl text-[#141414]">No matching journal articles</p>
+          <div className="text-center py-20 px-6 border border-[#E3E3DD] bg-[#F6F6F3] space-y-3">
+            <p className="font-serif-en text-2xl text-[#141414] m-0">
+              No matching journal articles
+            </p>
+            <p className="text-sm text-[#5F5F5A] m-0">
+              Try selecting another category or view all published articles.
+            </p>
             <button
               type="button"
               onClick={() => {
                 setActiveTag('all');
                 setQuery('');
               }}
-              className="mt-4 px-5 py-2.5 bg-[#101010] text-white text-xs uppercase tracking-[0.16em] hover:bg-[#A97A1D] cursor-pointer"
+              className="mt-2 px-5 py-2.5 bg-[#101010] text-white text-xs uppercase tracking-[0.16em] hover:bg-[#A97A1D] cursor-pointer"
             >
-              Reset Filter
+              Show All Articles
             </button>
           </div>
         ) : (
@@ -208,7 +259,7 @@ export function JournalPage() {
 
                 <div className="px-6 sm:px-8 pb-6 sm:pb-7 pt-3 border-t border-[#E3E3DD]/70 flex items-center justify-between gap-4">
                   <div className="flex flex-wrap gap-2 text-[11px] text-[#5F5F5A]">
-                    {post.tags.slice(0, 3).map((t) => (
+                    {(Array.isArray(post.tags) ? post.tags : []).slice(0, 3).map((t) => (
                       <span key={t} className="inline-flex items-center gap-1">
                         <Tag className="w-3 h-3 text-[#A97A1D]" />
                         {t}
@@ -299,8 +350,20 @@ export function JournalPostPage() {
 
   if (loading) {
     return (
-      <div className="max-w-[820px] mx-auto px-4 sm:px-8 py-24 text-center text-sm text-[#5F5F5A]">
-        Loading article...
+      <div className="bg-white min-h-[640px]" aria-busy="true">
+        <div className="bg-[#101010] py-16 px-4 sm:px-8">
+          <div className="max-w-[880px] mx-auto space-y-4 animate-pulse">
+            <div className="h-3.5 w-40 bg-white/15" />
+            <div className="h-10 w-3/4 bg-white/15" />
+            <div className="h-4 w-1/3 bg-white/10" />
+          </div>
+        </div>
+        <div className="max-w-[780px] mx-auto px-4 sm:px-8 py-12 space-y-5 animate-pulse">
+          <div className="aspect-[16/9] bg-[#F6F6F3]" />
+          <div className="h-4 bg-[#F6F6F3] w-full" />
+          <div className="h-4 bg-[#F6F6F3] w-5/6" />
+          <div className="h-4 bg-[#F6F6F3] w-4/5" />
+        </div>
       </div>
     );
   }
@@ -355,7 +418,7 @@ export function JournalPostPage() {
             </span>
             <span className="inline-flex items-center gap-1.5 tabular-nums">
               <Eye className="w-3.5 h-3.5 text-[#E9B949]" />
-              {post.viewCount} views
+              {formatCount(post.viewCount, 'view')}
             </span>
           </div>
         </div>

@@ -6,6 +6,7 @@ import { FilmCard, FilmPlayerModal } from '../components/FilmShowcase';
 import { ResilientImage } from '../components/ResilientImage';
 import { useSiteSettings } from '../context/SiteSettingsContext';
 import type { CmsAlbum, CmsCategory } from '../types/cms';
+import { formatCount } from '../utils/formatCount';
 
 function LivePortfolioBrowser({
   initialType = 'photo',
@@ -158,14 +159,23 @@ function LivePortfolioBrowser({
 
       {/* Live Album / Film Grid */}
       {loading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7">
+        <div
+          className="min-h-[420px] grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7"
+          aria-busy="true"
+        >
           {[1, 2, 3].map((i) => (
-            <div
-              key={i}
-              className={`${
-                mediaType === 'film' ? 'aspect-video' : 'aspect-[4/3]'
-              } bg-[#F6F6F3] animate-pulse`}
-            />
+            <div key={i} className="border border-[#E3E3DD] bg-white overflow-hidden">
+              <div
+                className={`${
+                  mediaType === 'film' ? 'aspect-video' : 'aspect-[4/3]'
+                } bg-[#F6F6F3] animate-pulse`}
+              />
+              <div className="p-5 space-y-2.5">
+                <div className="h-3 w-1/3 bg-[#F6F6F3] animate-pulse" />
+                <div className="h-5 w-3/4 bg-[#F6F6F3] animate-pulse" />
+                <div className="h-3.5 w-1/2 bg-[#F6F6F3] animate-pulse" />
+              </div>
+            </div>
           ))}
         </div>
       ) : albums.length === 0 ? (
@@ -242,7 +252,7 @@ function LivePortfolioBrowser({
                     </div>
 
                     <div className="pt-2 border-t border-[#E3E3DD]/70 flex items-center justify-between gap-2 text-xs text-[#5F5F5A]">
-                      <span className="tabular-nums">{album.mediaCount} photos</span>
+                      <span className="tabular-nums">{formatCount(album.mediaCount, 'photo')}</span>
                       {firstExif?.camera && (
                         <span className="inline-flex items-center gap-1 truncate">
                           <Camera className="w-3 h-3 text-[#A97A1D] shrink-0" />
@@ -359,7 +369,10 @@ export function StoriesPage() {
       <section className="py-16 sm:py-20 px-6">
         <div className="max-w-[1160px] mx-auto space-y-20">
           {loading ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-12" aria-busy="true">
+            <div
+              className="min-h-[680px] grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-12"
+              aria-busy="true"
+            >
               {[1, 2, 3, 4].map((i) => (
                 <div key={i} className="space-y-3">
                   <div className="aspect-[3/2] bg-[#F6F6F3] animate-pulse" />
@@ -433,7 +446,9 @@ export function StoriesPage() {
                         {album.subAlbums && album.subAlbums.length > 0 && (
                           <>
                             <span aria-hidden="true">·</span>
-                            <span className="tabular-nums">{album.subAlbums.length} chapters</span>
+                            <span className="tabular-nums">
+                              {formatCount(album.subAlbums.length, 'chapter')}
+                            </span>
                           </>
                         )}
                         {album.eventDate && (

@@ -210,7 +210,11 @@ export function CompactPackageCard({
         <div className="flex items-center justify-between gap-2 text-xs text-[#5F5F5A] mb-1.5">
           <span className="font-semibold text-[#A97A1D] truncate">
             {pkg.subCategory}
-            {pkg.tier && pkg.tier !== 'Custom' ? ` · ${pkg.tier}` : ''}
+            {pkg.tier &&
+            pkg.tier.toLowerCase() !== 'custom' &&
+            pkg.tier.trim().toLowerCase() !== (pkg.subCategory || '').trim().toLowerCase()
+              ? ` · ${pkg.tier}`
+              : ''}
           </span>
         </div>
 

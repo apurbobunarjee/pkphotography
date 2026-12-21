@@ -14,6 +14,7 @@ import { Reveal } from '../components/Reveal';
 import { useSiteSettings } from '../context/SiteSettingsContext';
 import { BRAND, HERO_SLIDES, MEDIA, type PackageItem } from '../data/brand';
 import type { CmsAlbum, CmsHeroSlide, CmsPackageTab, FaqItemRecord } from '../types/cms';
+import { formatCount } from '../utils/formatCount';
 
 interface DisplayHeroSlide {
   id: number | string;
@@ -465,7 +466,10 @@ export function HomePage() {
           </div>
 
           {loadingStories ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-12" aria-busy="true">
+            <div
+              className="min-h-[620px] grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-12"
+              aria-busy="true"
+            >
               {[1, 2, 3, 4].map((n) => (
                 <div key={n} className="space-y-3">
                   <div className="aspect-[3/2] bg-[#F6F6F3] animate-pulse" />
@@ -536,7 +540,9 @@ export function HomePage() {
                         {story.subAlbumCount > 0 && (
                           <>
                             <span aria-hidden="true">·</span>
-                            <span className="tabular-nums">{story.subAlbumCount} chapters</span>
+                            <span className="tabular-nums">
+                              {formatCount(story.subAlbumCount, 'chapter')}
+                            </span>
                           </>
                         )}
                       </div>
@@ -629,7 +635,7 @@ export function HomePage() {
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
             <div className="lg:col-span-5 space-y-3">
               <p className="text-xs font-semibold tracking-[0.18em] text-[#A97A1D] m-0">
-                Est. {BRAND.foundedYear} · {BRAND.city}
+                {`Est. ${BRAND.foundedYear} · ${BRAND.city}`}
               </p>
               <h2 className="font-serif-en font-extrabold text-[clamp(1.85rem,3.6vw,2.5rem)] leading-tight text-[#141414] m-0">
                 {whyUsTitle}
@@ -659,7 +665,7 @@ export function HomePage() {
 
               <div className="border-t border-[#141414] pt-4 space-y-1.5">
                 <p className="font-serif-en text-2xl font-extrabold text-[#141414] tabular-nums m-0">
-                  {packages.length > 0 ? `${packages.length} Plans` : 'Clear Plans'}
+                  {packages.length > 0 ? formatCount(packages.length, 'Plan') : 'Clear Plans'}
                 </p>
                 <p className="text-sm font-semibold text-[#141414] m-0">Transparent Pricing</p>
                 <p className="text-sm text-[#5F5F5A] leading-relaxed m-0">

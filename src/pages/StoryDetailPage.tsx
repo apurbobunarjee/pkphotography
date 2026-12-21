@@ -14,6 +14,7 @@ import { ResilientImage } from '../components/ResilientImage';
 import { useSiteSettings } from '../context/SiteSettingsContext';
 import { MEDIA, type PackageItem } from '../data/brand';
 import type { CmsAlbum, CmsAlbumSummaryRef, CmsMediaItem } from '../types/cms';
+import { formatCount } from '../utils/formatCount';
 
 interface StoryPhotoEntry extends LightboxPhoto {
   id: number | string;
@@ -332,7 +333,7 @@ function StoryCategoryCard({
           </p>
         )}
         <p className="m-0 text-xs sm:text-sm text-[#5F5F5A] tabular-nums">
-          {photoCount} {photoCount === 1 ? 'Photo' : 'Photos'}
+          {formatCount(photoCount, 'Photo')}
         </p>
       </div>
     </Link>
@@ -624,7 +625,9 @@ export function StoryDetailPage() {
     return () => setPageSeoOverride(null);
   }, [album, parentAlbum, subSlug, notFound, settings.brand_name, directPhotos, parentCoverUrl, setPageSeoOverride]);
 
-  // Cap suggested packages at 2–3 relevant packages from existing DB packages (no invented data)
+  // Cap suggested packages at 2–3 relevant packages from existing DB packages (no invented data).
+  // Dedupe by tier + cover, prefer distinct tiers (never two Diamond cards side-by-side),
+  // and assign distinct fallback covers when individual packages lack custom coverImageUrl.
   const suggestedPackages = useMemo(() => {
     if (allPackages.length === 0) return [];
     const preferCategory = isOutdoorStory(album) ? 'outdoor' : 'wedding';
@@ -636,12 +639,87 @@ export function StoryDetailPage() {
         const popDiff =
           Number(Boolean(b.isPopular || b.isFeatured)) -
           Number(Boolean(a.isPopular || a.isFeatured));
-        return popDiff;
+        if (popDiff !== 0) return popDiff;
+        return a.id - b.id;
       });
 
-    const combined = [...sortByRelevance(matching), ...sortByRelevance(others)];
-    return combined.slice(0, 3);
-  }, [allPackages, album]);
+    const candidates = [...sortByRelevance(matching), ...sortByRelevance(others)];
+    const picked: PackageItem[] = [];
+    const seenTiers = new Set<string>();
+    const seenCustomCovers = new Set<string>();
+    const seenTierCover = new Set<string>();
+    const seenTitles = new Set<string>();
+
+    const normalizeTierKey = (pkg: PackageItem): string => {
+      const rawTier = String(pkg.tier || '').trim().toLowerCase();
+      if (rawTier && rawTier !== 'custom') return rawTier;
+      const m = pkg.title.match(/\(([^)]+)\)/);
+      if (m && m[1]) return m[1].trim().toLowerCase();
+      return `${pkg.subCategory || ''}:${pkg.title}`.trim().toLowerCase();
+    };
+
+    // Pass 1: Strictly distinct tiers AND distinct custom covers (and distinct titles)
+    for (const pkg of candidates) {
+      if (picked.length >= 3) break;
+      const tierKey = normalizeTierKey(pkg);
+      const coverKey = (pkg.coverImageUrl || '').trim();
+      const titleKey = pkg.title.trim().toLowerCase();
+      const tierCoverKey = `${tierKey}|${coverKey}`;
+      if (seenTiers.has(tierKey)) continue;
+      if (coverKey && seenCustomCovers.has(coverKey)) continue;
+      if (seenTierCover.has(tierCoverKey)) continue;
+      if (seenTitles.has(titleKey)) continue;
+      picked.push(pkg);
+      seenTiers.add(tierKey);
+      if (coverKey) seenCustomCovers.add(coverKey);
+      seenTierCover.add(tierCoverKey);
+      seenTitles.add(titleKey);
+    }
+
+    // Pass 2: If fewer than 3 distinct tiers had unique custom covers, still prefer distinct tiers
+    if (picked.length < 3) {
+      for (const pkg of candidates) {
+        if (picked.length >= 3) break;
+        if (picked.some((p) => p.id === pkg.id)) continue;
+        const tierKey = normalizeTierKey(pkg);
+        const titleKey = pkg.title.trim().toLowerCase();
+        if (seenTiers.has(tierKey) || seenTitles.has(titleKey)) continue;
+        picked.push(pkg);
+        seenTiers.add(tierKey);
+        seenTitles.add(titleKey);
+      }
+    }
+
+    // Build distinct fallback cover per card so different tiers do not reuse the same fallback image
+    const weddingPool = [
+      pkgCategoryCovers.wedding || settings.pkg_cover_wedding?.trim() || '',
+      MEDIA.heroBride,
+      MEDIA.heroMandap,
+      MEDIA.heroHolud,
+      MEDIA.outdoorForest,
+    ].filter(Boolean);
+    const outdoorPool = [
+      pkgCategoryCovers.outdoor || settings.pkg_cover_outdoor?.trim() || '',
+      MEDIA.sreemangalTea,
+      MEDIA.outdoorForest,
+      MEDIA.portraitCouple,
+    ].filter(Boolean);
+
+    const usedCovers = new Set<string>(
+      picked.map((p) => (p.coverImageUrl || '').trim()).filter(Boolean)
+    );
+
+    return picked.map((pkg) => {
+      const customCover = (pkg.coverImageUrl || '').trim();
+      if (customCover) {
+        return { pkg, fallbackCover: customCover };
+      }
+      const pool = pkg.category === 'outdoor' ? outdoorPool : weddingPool;
+      const distinct = pool.find((src) => !usedCovers.has(src)) || pool[0] || MEDIA.heroBride;
+      usedCovers.add(distinct);
+      return { pkg, fallbackCover: distinct };
+    });
+  }, [allPackages, album, pkgCategoryCovers.wedding, pkgCategoryCovers.outdoor, settings.pkg_cover_wedding, settings.pkg_cover_outdoor]);
 
   // CMS Terms & Conditions (same CMS keys & defaults as PackagesPage)
   const termsHeading = getBlock('packages.terms.heading', 'Terms & Conditions');
@@ -739,7 +817,7 @@ export function StoryDetailPage() {
   if (album.location?.trim()) subtitleParts.push(album.location.trim());
   if (album.eventDate?.trim()) subtitleParts.push(album.eventDate.trim());
   if (isSubAlbumView && directPhotos.length > 0) {
-    subtitleParts.push(`${directPhotos.length} ${directPhotos.length === 1 ? 'Photo' : 'Photos'}`);
+    subtitleParts.push(formatCount(directPhotos.length, 'Photo'));
   } else if (!isSubAlbumView && parentSubAlbums.length > 0 && subtitleParts.length === 0) {
     subtitleParts.push(parentSubAlbums.map((s) => s.title).join(' · '));
   }
@@ -918,11 +996,8 @@ export function StoryDetailPage() {
                     : 'md:grid-cols-2 lg:grid-cols-3'
                 }`}
               >
-                {suggestedPackages.map((pkg) => {
+                {suggestedPackages.map(({ pkg, fallbackCover }) => {
                   const isOutdoor = pkg.category === 'outdoor';
-                  const fallbackCover = isOutdoor
-                    ? pkgCategoryCovers.outdoor || settings.pkg_cover_outdoor?.trim() || MEDIA.sreemangalTea
-                    : pkgCategoryCovers.wedding || settings.pkg_cover_wedding?.trim() || MEDIA.outdoorForest;
                   return (
                     <CompactPackageCard
                       key={pkg.id}

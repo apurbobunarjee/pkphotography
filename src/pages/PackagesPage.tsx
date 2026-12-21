@@ -13,6 +13,7 @@ import { Reveal } from '../components/Reveal';
 import { useSiteSettings } from '../context/SiteSettingsContext';
 import { MEDIA, type PackageItem } from '../data/brand';
 import type { CmsPackageTab } from '../types/cms';
+import { formatCount } from '../utils/formatCount';
 
 const TIER_RANK: Record<string, number> = {
   diamond: 1,
@@ -177,7 +178,7 @@ function GroupedPlansGrid({
               </h2>
               <div className="h-px flex-1 bg-[#E3E3DD]" aria-hidden="true" />
               <span className="text-xs font-semibold text-[#5F5F5A] tabular-nums whitespace-nowrap">
-                {grp.items.length} {grp.items.length === 1 ? 'plan' : 'plans'}
+                {formatCount(grp.items.length, 'plan')}
               </span>
             </div>
           )}
@@ -204,14 +205,29 @@ function GroupedPlansGrid({
 
 function PackagesSkeletonGrid() {
   return (
-    <div className="max-w-[1160px] mx-auto px-5 mt-10 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+    <div
+      className="max-w-[1160px] mx-auto px-5 mt-10 min-h-[540px] grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 items-stretch"
+      aria-busy="true"
+    >
       {[1, 2, 3].map((n) => (
-        <div key={n} className="border border-[#E3E3DD] bg-white">
+        <div
+          key={n}
+          className="border border-[#E3E3DD] bg-white flex flex-col min-h-[480px] overflow-hidden"
+        >
           <div className="aspect-[16/10] bg-[#F6F6F3] animate-pulse" />
-          <div className="p-5 space-y-3">
-            <div className="h-5 w-2/3 bg-[#F6F6F3] animate-pulse" />
+          <div className="p-5 sm:p-6 flex flex-col flex-1 space-y-3">
+            <div className="h-3.5 w-1/3 bg-[#F6F6F3] animate-pulse" />
+            <div className="h-6 w-3/4 bg-[#F6F6F3] animate-pulse" />
             <div className="h-5 w-1/3 bg-[#F6F6F3] animate-pulse" />
-            <div className="h-16 bg-[#F6F6F3] animate-pulse" />
+            <div className="pt-2 space-y-2">
+              <div className="h-3.5 w-full bg-[#F6F6F3] animate-pulse" />
+              <div className="h-3.5 w-5/6 bg-[#F6F6F3] animate-pulse" />
+              <div className="h-3.5 w-4/5 bg-[#F6F6F3] animate-pulse" />
+            </div>
+            <div className="mt-auto pt-5 grid grid-cols-2 gap-2.5">
+              <div className="h-11 bg-[#F6F6F3] animate-pulse" />
+              <div className="h-11 bg-[#F6F6F3] animate-pulse" />
+            </div>
           </div>
         </div>
       ))}

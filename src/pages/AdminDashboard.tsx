@@ -36,6 +36,7 @@ import { formatBdtAmount } from '../context/CartContext';
 import { useSiteSettings } from '../context/SiteSettingsContext';
 import { BRAND, type PackageItem } from '../data/brand';
 import type { AdminAnalyticsPayload, StudioNotificationItem } from '../types/cms';
+import { formatCount } from '../utils/formatCount';
 
 interface BookingRecord {
   id: number;
@@ -514,13 +515,13 @@ export function AdminOverviewPage() {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         <div className="bg-white border border-[#E3E3DD] p-5 space-y-1.5">
           <p className="text-[11px] uppercase tracking-[0.14em] text-[#5F5F5A]">
-            Published Albums
+            Albums &amp; Stories
           </p>
           <p className="font-serif-en text-3xl text-[#141414] tabular-nums">
             {loading ? '—' : kpis?.publishedAlbums ?? 0}
           </p>
           <p className="text-xs text-[#5F5F5A] tabular-nums">
-            {kpis?.publishedJournalPosts ?? 0} Journal posts
+            {formatCount(kpis?.publishedJournalPosts ?? 0, 'Journal post')}
           </p>
         </div>
 

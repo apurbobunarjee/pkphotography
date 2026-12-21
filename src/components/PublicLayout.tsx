@@ -368,19 +368,12 @@ export function PublicLayout() {
             />
           </div>
           <p className="m-0">
-            {brandName} · {BRAND.city}
+            {`${brandName} · ${BRAND.city}`}
           </p>
           <p className="mt-1 mb-0">
             Call us — <a href={phoneHref}>{phoneDisplay}</a>
           </p>
-          <div className="mt-4 pt-3 border-t border-white/10 flex items-center justify-between text-xs">
-            <Link
-              to="/admin/login"
-              onClick={() => setDrawerOpen(false)}
-              className="!text-white/55 hover:!text-[#e8c877] !font-normal transition-colors min-h-[44px] inline-flex items-center"
-            >
-              Studio Admin Portal
-            </Link>
+          <div className="mt-4 pt-3 border-t border-white/10 flex items-center justify-end text-xs">
             <button
               type="button"
               onClick={() => {
@@ -389,7 +382,7 @@ export function PublicLayout() {
               }}
               className="text-white/65 hover:text-[#e8c877] transition-colors cursor-pointer bg-transparent border-0 p-0 text-xs min-h-[44px] inline-flex items-center"
             >
-              Cart ({itemCount})
+              {`Cart (${itemCount})`}
             </button>
           </div>
         </div>
@@ -466,7 +459,6 @@ export function PublicLayout() {
                     {item.label}
                   </Link>
                 ))}
-                <Link to="/admin/login">Admin</Link>
               </nav>
             </div>
 
@@ -506,7 +498,7 @@ export function PublicLayout() {
           <div className="pt-6 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-3 text-center sm:text-left">
             <p className="foot-copy">{footerCopyright}</p>
             <p className="text-xs text-white/45 m-0 tracking-wide">
-              {BRAND.city} · Est. {BRAND.foundedYear}
+              {`${BRAND.city} · Est. ${BRAND.foundedYear}`}
             </p>
           </div>
         </div>

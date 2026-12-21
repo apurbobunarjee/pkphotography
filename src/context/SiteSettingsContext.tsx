@@ -60,6 +60,38 @@ function upsertLink(rel: string, href: string): void {
 
 const CANONICAL_SITE_ORIGIN = 'https://pkphotographybd.com';
 
+function getRouteDefaultTitle(
+  pathname: string,
+  brandName: string,
+  brandNameBn: string
+): string {
+  const normalized = pathname.length > 1 ? pathname.replace(/\/+$/, '') : '/';
+  if (normalized === '/') {
+    return `${brandName} (${brandNameBn}) — Wedding Photography & Cinematography`;
+  }
+  if (normalized === '/portfolio') return `Portfolio — ${brandName}`;
+  if (normalized === '/stories') return `Wedding Stories — ${brandName}`;
+  if (normalized.startsWith('/story/')) return `Wedding Story — ${brandName}`;
+  if (normalized === '/packages') return `Wedding & Outdoor Packages — ${brandName}`;
+  if (normalized === '/packages/wedding') return `Wedding Packages — ${brandName}`;
+  if (normalized === '/packages/outdoor') return `Outdoor & Pre-Wedding Packages — ${brandName}`;
+  if (normalized === '/store') return `Fine Art Print & Digital Store — ${brandName}`;
+  if (normalized === '/checkout') return `Checkout — ${brandName}`;
+  if (normalized.startsWith('/order/')) return `Order Confirmation — ${brandName}`;
+  if (normalized === '/journal') return `Journal & Wedding Guides — ${brandName}`;
+  if (normalized.startsWith('/journal/')) return `Journal Article — ${brandName}`;
+  if (normalized === '/about') return `About Us — ${brandName}`;
+  if (normalized === '/why-us') return `Why Us & FAQs — ${brandName}`;
+  if (normalized === '/book') return `Book Your Date — ${brandName}`;
+  if (normalized === '/career') return `Careers — ${brandName}`;
+  if (normalized === '/admin/login') return `Admin Sign In — ${brandName}`;
+  if (normalized === '/admin' || normalized.startsWith('/admin/')) {
+    return `Studio Admin — ${brandName}`;
+  }
+  if (normalized.startsWith('/client/')) return `Client Gallery — ${brandName}`;
+  return `${brandName} — Wedding Photography & Cinematography`;
+}
+
 function toAbsoluteUrl(urlOrPath: string): string {
   const trimmed = (urlOrPath || '').trim();
   if (!trimmed) return '';
@@ -160,9 +192,10 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
     void refreshContentBlocks();
   }, [refreshSettings, refreshContentBlocks]);
 
-  // Clear route-specific SEO override on navigation and load route SEO meta from DB (no-store)
+  // Clear route-specific SEO override & stale routeMeta on navigation, then load route SEO meta from DB (no-store)
   useEffect(() => {
     setOverrideSeo(null);
+    setRouteMeta(null);
     if (location.pathname.startsWith('/admin')) return;
     let cancelled = false;
     fetch(`/api/seo/meta?path=${encodeURIComponent(location.pathname)}`, { cache: 'no-store' })
@@ -212,7 +245,8 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
   // Dynamic <title>, OpenGraph, Twitter, Canonical, Favicon & JSON-LD injection
   useEffect(() => {
     const brandName = settings.brand_name || BRAND.nameEn;
-    const defaultTitle = `${brandName} (${settings.brand_name_bn || BRAND.nameBn}) — Wedding Photography & Cinematography`;
+    const brandNameBn = settings.brand_name_bn || BRAND.nameBn;
+    const defaultTitle = getRouteDefaultTitle(location.pathname, brandName, brandNameBn);
     const defaultDesc =
       'Luxury wedding photography and 4K cinematography brand based in Sreemangal, Bangladesh. Others capture images, we capture emotions.';
 

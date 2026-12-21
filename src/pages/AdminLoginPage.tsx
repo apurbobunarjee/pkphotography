@@ -11,7 +11,7 @@ export function AdminLoginPage() {
   const { settings } = useSiteSettings();
   const navigate = useNavigate();
 
-  const [email, setEmail] = useState('admin@pkphotography.com');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -118,6 +118,7 @@ export function AdminLoginPage() {
                 autoComplete="username"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
+                placeholder="Enter admin email"
                 className="w-full px-3.5 py-2.5 border border-[#E3E3DD] text-sm text-[#141414] bg-white focus:outline-none focus:border-[#A97A1D]"
               />
             </label>

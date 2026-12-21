@@ -6,6 +6,7 @@ import {
   STORE_FREE_SHIPPING_THRESHOLD_BDT,
   useCart,
 } from '../context/CartContext';
+import { formatCount } from '../utils/formatCount';
 import { ResilientImage } from './ResilientImage';
 
 export function CartDrawer() {
@@ -106,7 +107,7 @@ export function CartDrawer() {
             <div>
               <h2 className="font-serif-en text-lg tracking-wide">Your Cart</h2>
               <p className="text-[11px] uppercase tracking-[0.16em] text-white/60 tabular-nums">
-                {itemCount} {itemCount === 1 ? 'Item' : 'Items'}
+                {formatCount(itemCount, 'Item')}
               </p>
             </div>
           </div>

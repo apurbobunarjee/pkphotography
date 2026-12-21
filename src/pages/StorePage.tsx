@@ -33,6 +33,7 @@ import type {
   StoreProduct,
   StoreProductType,
 } from '../types/cms';
+import { formatCount } from '../utils/formatCount';
 import { validateAndNormalizeBdPhone } from '../utils/phoneValidation';
 
 const PRODUCT_TYPE_FILTERS: Array<{ key: 'all' | StoreProductType; label: string }> = [
@@ -523,7 +524,7 @@ export function StorePage() {
             })}
           </div>
           <p className="text-xs text-[#5F5F5A] tabular-nums">
-            {loading ? 'Loading...' : `${products.length} editions`}
+            {loading ? 'Loading...' : formatCount(products.length, 'edition')}
           </p>
         </div>
       </section>
@@ -537,12 +538,27 @@ export function StorePage() {
         )}
 
         {loading ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-10">
+          <div
+            className="min-h-[760px] grid grid-cols-1 md:grid-cols-2 gap-10"
+            aria-busy="true"
+          >
             {[1, 2, 3, 4].map((i) => (
-              <div key={i} className="border border-[#E3E3DD] p-6 animate-pulse space-y-4">
-                <div className="aspect-[4/3] bg-[#F6F6F3]" />
-                <div className="h-5 bg-[#F6F6F3] w-2/3" />
-                <div className="h-4 bg-[#F6F6F3] w-1/2" />
+              <div
+                key={i}
+                className="border border-[#E3E3DD] bg-white flex flex-col justify-between min-h-[540px] animate-pulse"
+              >
+                <div>
+                  <div className="aspect-[4/3] bg-[#F6F6F3]" />
+                  <div className="p-6 sm:p-7 space-y-3">
+                    <div className="h-3.5 bg-[#F6F6F3] w-1/3" />
+                    <div className="h-6 bg-[#F6F6F3] w-3/4" />
+                    <div className="h-4 bg-[#F6F6F3] w-full" />
+                  </div>
+                </div>
+                <div className="px-6 sm:px-7 pb-6 pt-4 border-t border-[#E3E3DD]/70 flex items-center justify-between gap-4">
+                  <div className="h-6 bg-[#F6F6F3] w-1/4" />
+                  <div className="h-11 bg-[#F6F6F3] w-32" />
+                </div>
               </div>
             ))}
           </div>
