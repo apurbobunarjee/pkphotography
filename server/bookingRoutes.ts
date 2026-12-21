@@ -2122,4 +2122,67 @@ export function registerBookingRoutes(app: Express, db: DbClient): void {
       res.status(500).json({ error: 'Failed to update application.' });
     }
   });
+
+  // Admin: Permanently delete a single career application (super_admin only)
+  app.delete(
+    '/api/admin/careers/:id',
+    requireAuth,
+    requireRole('super_admin'),
+    async (req, res) => {
+      try {
+        const rawId = String(req.params.id ?? '').trim();
+        if (!/^\d+$/.test(rawId)) {
+          res.status(400).json({ error: 'Invalid application ID.' });
+          return;
+        }
+        const id = Number(rawId);
+        if (!Number.isSafeInteger(id) || id <= 0) {
+          res.status(400).json({ error: 'Invalid application ID.' });
+          return;
+        }
+
+        const existing = await db.queryOne<Record<string, unknown>>(
+          'SELECT * FROM careers WHERE id = ? LIMIT 1',
+          [id]
+        );
+        if (!existing) {
+          res.status(404).json({ error: 'Application not found.' });
+          return;
+        }
+
+        const delResult = await db.execute('DELETE FROM careers WHERE id = ?', [id]);
+        if (Number(delResult.affectedRows || 0) === 0) {
+          res.status(404).json({ error: 'Application not found.' });
+          return;
+        }
+
+        // Clean up only uploaded CV/portfolio files in /uploads/ or media_blobs referenced by this row
+        const uploadCandidates = [
+          existing.portfolio_url,
+          existing.cv_url,
+          existing.resume_url,
+          existing.attachment_url,
+        ];
+        const cleanedUploads = new Set<string>();
+        for (const candidate of uploadCandidates) {
+          if (typeof candidate !== 'string') continue;
+          const trimmed = candidate.trim();
+          if (trimmed.startsWith('/uploads/') && !cleanedUploads.has(trimmed)) {
+            cleanedUploads.add(trimmed);
+            safeDeleteUploadUrl(trimmed);
+          }
+        }
+
+        res.json({
+          ok: true,
+          id,
+          applicantName: String(existing.applicant_name || ''),
+          roles: safeParseJsonArray(existing.roles_json),
+        });
+      } catch (err) {
+        console.error('DELETE /api/admin/careers/:id error:', err);
+        res.status(500).json({ error: 'Failed to delete application.' });
+      }
+    }
+  );
 }
