@@ -11,6 +11,7 @@ interface ResilientImageProps {
   decoding?: 'async' | 'sync' | 'auto';
   width?: number;
   height?: number;
+  onLoad?: React.ReactEventHandler<HTMLImageElement>;
 }
 
 export function ResilientImage({
@@ -23,6 +24,7 @@ export function ResilientImage({
   decoding = 'async',
   width,
   height,
+  onLoad,
 }: ResilientImageProps) {
   const [failed, setFailed] = useState(false);
 
@@ -55,6 +57,7 @@ export function ResilientImage({
       loading={loading}
       decoding={decoding}
       referrerPolicy="no-referrer"
+      onLoad={onLoad}
       onError={() => setFailed(true)}
       className={className}
       style={style}

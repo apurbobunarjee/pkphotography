@@ -55,37 +55,147 @@ function buildPackageBookUrl(pkg: PackageItem): string {
   return `/book?${params.toString()}`;
 }
 
+const CAMERA_NOISE_WORDS = new Set([
+  'img',
+  'dsc',
+  'dscn',
+  'dscf',
+  'pxl',
+  'mvimg',
+  'vid',
+  'pkg',
+  'pkz',
+  'pk',
+  'mg',
+  'wa',
+  'cr',
+  'cr2',
+  'nef',
+  'arw',
+  'dng',
+  'raw',
+  'hdr',
+  'jpg',
+  'jpeg',
+  'png',
+  'webp',
+  'heic',
+  'copy',
+  'edit',
+  'edited',
+  'final',
+  'web',
+  'hd',
+  'small',
+  'large',
+  'thumb',
+  'file',
+  'scan',
+  'untitled',
+  'screenshot',
+  'whatsapp',
+  'photo',
+  'image',
+  'pic',
+  'shot',
+  'frame',
+]);
+
+function matchesFilenameStem(candidate: string, originalFilename?: string | null): boolean {
+  const stem = String(originalFilename || '')
+    .replace(/\.[^.]+$/, '')
+    .trim()
+    .toLowerCase();
+  if (!stem) return false;
+  const norm = (s: string) => s.toLowerCase().replace(/[\s_-]+/g, '');
+  return norm(candidate) === norm(stem);
+}
+
 /**
- * Returns a clean editorial caption ONLY when the media item has a genuine human caption.
- * Suppresses blank strings, raw filenames (e.g. img_001.webp, DSC_0421.jpg), timestamps/hashes,
- * and boilerplate auto-generated upload alt/frame strings.
+ * Returns true when a caption/alt string is blank, a raw camera filename/code
+ * (e.g. "PKG7986", "PKG6861", "PKZ 5572", "IMG_1234", "DSC01234", "_MG_1234"),
+ * a single token with digits, an alphanumeric code, or auto-generated boilerplate.
+ * Only genuine human sentences/phrases (containing spaces and real words) pass.
  */
 function isRawOrBoilerplateCaption(raw: string, albumTitle: string): boolean {
   const trimmed = raw.trim();
   if (!trimmed || trimmed.length < 3) return true;
 
-  // Raw filename with extension
+  // Raw filename with media extension
   if (/\.(jpe?g|png|webp|avif|gif|heic|raw|cr2|nef|arw|dng|bmp|tiff?|mp4|mov|webm)$/i.test(trimmed)) {
     return true;
   }
 
-  // Camera / WhatsApp / upload default identifiers without spaces
+  // Any single token with no spaces that contains digits (e.g. PKG7986, DSC01234, _MG_1234, IMG_1234)
+  if (!/\s/.test(trimmed) && /\d/.test(trimmed)) {
+    return true;
+  }
+
+  // Must read like a real human phrase: must contain whitespace and real letters (Latin or Bengali)
+  if (!/\s/.test(trimmed)) return true;
+  if (!/[a-zA-Z\u0980-\u09FF]/.test(trimmed)) return true;
+
+  // Strip optional extension-like suffix before checking code patterns
+  const noExt = trimmed.replace(/\.[a-z0-9]{2,5}$/i, '').trim();
+
+  // Camera filename patterns with optional space/underscore/hyphen (e.g. "PKZ 5572", "PKG 7986", "_MG 1234", "DSC 01234", "PKZ 5572 copy")
+  if (
+    /^[_\-]?[a-z]{1,6}(?:[_\-\s]+[a-z]{1,3})?[_\-\s]*\d+(?:[_\-\s]*(?:\d+|copy|edit(?:ed)?|final|web|hd|raw|hdr|small|large|thumb|v\d+|\(\d+\)))*$/i.test(
+      noExt
+    )
+  ) {
+    return true;
+  }
+
+  // Camera / WhatsApp / upload default identifiers
   if (
     /^(img|dsc|dscn|dscf|pxl|mvimg|vid|photo|image|pic|whatsapp|wa|screenshot|screen\s*shot|frame|untitled|file|copy|scan)[_\-\s]*\d*([_\-\s]*\d+)*$/i.test(
-      trimmed
+      noExt
     )
   ) {
     return true;
   }
 
   // Pure numbers, dates, timestamps, or hex/uuid hashes
-  if (/^\d{3,}(?:[_\-\s]\d+)*$/.test(trimmed)) return true;
-  if (/^[a-f0-9-]{8,}$/i.test(trimmed)) return true;
+  if (/^\d{2,}(?:[_\-\s/:.]\d+)*$/.test(noExt)) return true;
+  if (/^[a-f0-9_\-\s]{8,}$/i.test(noExt) && /\d/.test(noExt)) return true;
 
-  // Auto-generated frame / photo boilerplate (e.g. "Wedding Story — Frame 1", "... — photo 2, by PK Photography")
-  if (/(?:—|-|\|)\s*frame\s*\d+$/i.test(trimmed)) return true;
-  if (/\bphoto\s*\d+\b/i.test(trimmed) && /pk\s*photography/i.test(trimmed)) return true;
-  if (/^.+—\s*by\s+pk\s+photography$/i.test(trimmed)) return true;
+  // Auto-generated frame / photo / studio credit boilerplate
+  if (/(?:—|–|-|\|)\s*frame\s*\d+$/i.test(noExt)) return true;
+  if (/\bphoto(?:graph)?\s*\d+\b/i.test(noExt) && /pk\s*photography/i.test(noExt)) return true;
+  if (/\bby\s+pk\s+photography\b/i.test(noExt)) return true;
+
+  // Token-level check: reject alphanumeric codes and require real human words
+  const tokens = noExt.split(/\s+/).filter(Boolean);
+  let humanWordCount = 0;
+
+  for (const token of tokens) {
+    const stripped = token.replace(/^[("'“‘\[_—–\-]+|[)"'”’\].,!?;:_—–\-]+$/g, '');
+    if (!stripped) continue;
+
+    // Embedded camera/alphanumeric code token like PKG7986, _MG_1234, IMG001, A7R3 (excluding ordinals like 1st/2nd/3rd/4th)
+    const isOrdinal = /^\d+(?:st|nd|rd|th)$/i.test(stripped);
+    if (/[a-zA-Z]/.test(stripped) && /\d/.test(stripped) && !isOrdinal) {
+      return true;
+    }
+
+    // Count genuine human words: no digits, contains real letters (Bengali or >=2 Latin letters), not camera noise
+    if (!/\d/.test(stripped)) {
+      const hasBengali = /[\u0980-\u09FF]/.test(stripped);
+      const latinLetters = stripped.replace(/[^a-zA-Z]/g, '');
+      const lower = stripped.toLowerCase();
+      if (hasBengali) {
+        humanWordCount += 1;
+      } else if (latinLetters.length >= 2 && !CAMERA_NOISE_WORDS.has(lower)) {
+        humanWordCount += 1;
+      }
+    }
+  }
+
+  // Must have at least 2 genuine human words so codes like "PKZ 5572", "Photo 01", "A 1234" never pass
+  if (humanWordCount < 2) {
+    return true;
+  }
 
   // Identical to the album title alone
   if (albumTitle && trimmed.toLowerCase() === albumTitle.trim().toLowerCase()) {
@@ -101,12 +211,7 @@ function extractRealCaption(item: CmsMediaItem, albumTitle: string): string {
     if (typeof candidate !== 'string') continue;
     const cleaned = candidate.trim();
     if (!cleaned) continue;
-    // Also suppress if it matches originalFilename stem
-    const stem = String(item.originalFilename || '')
-      .replace(/\.[^.]+$/, '')
-      .trim()
-      .toLowerCase();
-    if (stem && cleaned.toLowerCase() === stem) continue;
+    if (matchesFilenameStem(cleaned, item.originalFilename)) continue;
     if (!isRawOrBoilerplateCaption(cleaned, albumTitle)) {
       return cleaned;
     }
@@ -127,11 +232,75 @@ function mapMediaToStoryPhotos(items: CmsMediaItem[] | undefined, albumTitle: st
         id: item.id ?? `${src}-${index}`,
         src,
         thumb,
-        alt: caption || (item.altText && !isRawOrBoilerplateCaption(item.altText, albumTitle) ? item.altText.trim() : fallbackAlt),
+        alt: caption || fallbackAlt,
         caption,
       };
     })
     .filter((p) => Boolean(p.src));
+}
+
+function StoryPhotoFigure({
+  photo,
+  isFirst,
+  ariaLabel,
+  onOpen,
+}: {
+  photo: StoryPhotoEntry;
+  isFirst: boolean;
+  ariaLabel: string;
+  onOpen: () => void;
+}) {
+  const [dims, setDims] = useState<{ w: number; h: number } | null>(null);
+  const isPortrait = dims ? dims.h > dims.w : false;
+
+  return (
+    <figure className="m-0">
+      <button
+        type="button"
+        onClick={onOpen}
+        aria-label={ariaLabel}
+        className={
+          isPortrait
+            ? 'flex justify-center w-full p-0 border-0 bg-transparent cursor-zoom-in group focus-visible:outline-2 focus-visible:outline-[#A97A1D]'
+            : 'block w-full p-0 border-0 bg-[#F6F6F3] overflow-hidden cursor-zoom-in group focus-visible:outline-2 focus-visible:outline-[#A97A1D]'
+        }
+      >
+        <span
+          className={
+            isPortrait
+              ? 'inline-block max-w-full overflow-hidden bg-[#F6F6F3]'
+              : 'block w-full overflow-hidden'
+          }
+        >
+          <ResilientImage
+            src={photo.src}
+            alt={photo.alt}
+            width={dims ? dims.w : 1600}
+            height={dims ? dims.h : 1067}
+            loading={isFirst ? 'eager' : 'lazy'}
+            decoding="async"
+            onLoad={(e) => {
+              const nw = e.currentTarget.naturalWidth;
+              const nh = e.currentTarget.naturalHeight;
+              if (nw > 0 && nh > 0) {
+                setDims((prev) => (prev && prev.w === nw && prev.h === nh ? prev : { w: nw, h: nh }));
+              }
+            }}
+            className={
+              isPortrait
+                ? 'block w-auto max-w-full h-auto max-h-[86vh] sm:max-h-[88vh] mx-auto transition-transform duration-500 ease-out group-hover:scale-[1.008]'
+                : 'w-full h-auto block transition-transform duration-500 ease-out group-hover:scale-[1.008]'
+            }
+          />
+        </span>
+      </button>
+      {photo.caption && (
+        <figcaption className="mt-3 text-center text-sm text-[#5F5F5A] leading-relaxed max-w-[64ch] mx-auto px-2">
+          {photo.caption}
+        </figcaption>
+      )}
+    </figure>
+  );
 }
 
 function isOutdoorStory(album: CmsAlbum | null): boolean {
@@ -360,7 +529,7 @@ export function StoryDetailPage() {
             Photographed by {brandName}
           </p>
         </div>
-        <div className="max-w-[980px] mx-auto px-4 sm:px-6 py-12 space-y-6" aria-busy="true">
+        <div className="w-full max-w-[1440px] mx-auto px-3 sm:px-5 lg:px-8 py-12 space-y-6" aria-busy="true">
           <div className="aspect-[3/2] bg-[#F6F6F3] animate-pulse" />
           <div className="aspect-[3/2] bg-[#F6F6F3] animate-pulse" />
         </div>
@@ -453,7 +622,7 @@ export function StoryDetailPage() {
       </header>
 
       {/* ================= 2. BACK LINK, CENTERED INTRO & CREDIT ================= */}
-      <div className="max-w-[980px] mx-auto px-4 sm:px-6 pt-5">
+      <div className="w-full max-w-[1440px] mx-auto px-3 sm:px-5 lg:px-8 pt-5">
         <Link
           to={isSubAlbumView ? parentRoute : '/#featured'}
           className="inline-flex items-center min-h-[44px] font-serif-en font-bold text-sm sm:text-base text-[#141414] hover:text-[#A97A1D] no-underline transition-colors"
@@ -507,39 +676,23 @@ export function StoryDetailPage() {
         </section>
       )}
 
-      {/* ================= 3. FULL-WIDTH STACKED LARGE PHOTOS ================= */}
-      <div className="max-w-[980px] mx-auto px-4 sm:px-6 space-y-14 sm:space-y-16">
+      {/* ================= 3. NEAR FULL-WIDTH STACKED LARGE PHOTOS ================= */}
+      <div className="w-full max-w-[1440px] mx-auto px-3 sm:px-5 lg:px-8 space-y-14 sm:space-y-16">
         {/* Direct album photos (full story without sub-albums, sub-album view, or parent highlight frames) */}
         {directPhotos.length > 0 && (
           <section aria-label={subSections.length > 0 ? 'Story Highlights' : 'Story Photographs'}>
-            <div className="space-y-6 sm:space-y-8">
+            <div className="space-y-5 sm:space-y-8">
               {directPhotos.map((photo, idx) => {
                 const isFirst = renderedPhotoCounter === 0;
                 renderedPhotoCounter += 1;
                 return (
-                  <figure key={photo.id} className="m-0">
-                    <button
-                      type="button"
-                      onClick={() => setLightboxIdx(idx)}
-                      aria-label={`View photograph ${idx + 1} of ${allLightboxPhotos.length} full screen`}
-                      className="block w-full p-0 border-0 bg-[#F6F6F3] overflow-hidden cursor-zoom-in group focus-visible:outline-2 focus-visible:outline-[#A97A1D]"
-                    >
-                      <ResilientImage
-                        src={photo.src}
-                        alt={photo.alt}
-                        width={1600}
-                        height={1067}
-                        loading={isFirst ? 'eager' : 'lazy'}
-                        decoding="async"
-                        className="w-full h-auto block transition-transform duration-500 ease-out group-hover:scale-[1.01]"
-                      />
-                    </button>
-                    {photo.caption && (
-                      <figcaption className="mt-3 text-center text-sm text-[#5F5F5A] leading-relaxed max-w-[64ch] mx-auto px-2">
-                        {photo.caption}
-                      </figcaption>
-                    )}
-                  </figure>
+                  <StoryPhotoFigure
+                    key={photo.id}
+                    photo={photo}
+                    isFirst={isFirst}
+                    ariaLabel={`View photograph ${idx + 1} of ${allLightboxPhotos.length} full screen`}
+                    onOpen={() => setLightboxIdx(idx)}
+                  />
                 );
               })}
             </div>
@@ -601,35 +754,19 @@ export function StoryDetailPage() {
                   <div className="aspect-[3/2] bg-[#F6F6F3] animate-pulse" />
                 </div>
               ) : subPhotos.length > 0 ? (
-                <div className="space-y-6 sm:space-y-8">
+                <div className="space-y-5 sm:space-y-8">
                   {subPhotos.map((photo, localIdx) => {
                     const globalIdx = baseOffset + localIdx;
                     const isFirst = renderedPhotoCounter === 0;
                     renderedPhotoCounter += 1;
                     return (
-                      <figure key={photo.id} className="m-0">
-                        <button
-                          type="button"
-                          onClick={() => setLightboxIdx(globalIdx)}
-                          aria-label={`View ${subAlbum.title} photograph ${localIdx + 1} full screen`}
-                          className="block w-full p-0 border-0 bg-[#F6F6F3] overflow-hidden cursor-zoom-in group focus-visible:outline-2 focus-visible:outline-[#A97A1D]"
-                        >
-                          <ResilientImage
-                            src={photo.src}
-                            alt={photo.alt}
-                            width={1600}
-                            height={1067}
-                            loading={isFirst ? 'eager' : 'lazy'}
-                            decoding="async"
-                            className="w-full h-auto block transition-transform duration-500 ease-out group-hover:scale-[1.01]"
-                          />
-                        </button>
-                        {photo.caption && (
-                          <figcaption className="mt-3 text-center text-sm text-[#5F5F5A] leading-relaxed max-w-[64ch] mx-auto px-2">
-                            {photo.caption}
-                          </figcaption>
-                        )}
-                      </figure>
+                      <StoryPhotoFigure
+                        key={photo.id}
+                        photo={photo}
+                        isFirst={isFirst}
+                        ariaLabel={`View ${subAlbum.title} photograph ${localIdx + 1} full screen`}
+                        onOpen={() => setLightboxIdx(globalIdx)}
+                      />
                     );
                   })}
                 </div>
@@ -667,7 +804,7 @@ export function StoryDetailPage() {
       {/* ================= 4. PREV / NEXT STORY NAVIGATION ================= */}
       {prevStory && nextStory && (
         <nav
-          className="max-w-[980px] mx-auto mt-16 px-4 sm:px-6 pt-7 border-t border-[#E3E3DD] flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4"
+          className="w-full max-w-[1440px] mx-auto mt-16 px-3 sm:px-5 lg:px-8 pt-7 border-t border-[#E3E3DD] flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4"
           aria-label="More stories"
         >
           <Link
