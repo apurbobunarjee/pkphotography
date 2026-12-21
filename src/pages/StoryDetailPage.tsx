@@ -20,11 +20,6 @@ interface StoryPhotoEntry extends LightboxPhoto {
   caption: string;
 }
 
-interface GroupedSubAlbumSection {
-  subAlbum: CmsAlbum;
-  photos: StoryPhotoEntry[];
-}
-
 function containsBengali(text: string): boolean {
   return /[\u0980-\u09FF]/.test(text);
 }
@@ -303,6 +298,77 @@ function StoryPhotoFigure({
   );
 }
 
+function StoryCategoryCard({
+  parentSlug,
+  subAlbum,
+  fallbackCoverUrl,
+  parentCoverUrl,
+  eager = false,
+}: {
+  parentSlug: string;
+  subAlbum: CmsAlbum;
+  fallbackCoverUrl?: string;
+  parentCoverUrl?: string;
+  eager?: boolean;
+}) {
+  const coverUrl =
+    subAlbum.coverLargeUrl ||
+    subAlbum.coverMediumUrl ||
+    subAlbum.coverThumbUrl ||
+    fallbackCoverUrl ||
+    parentCoverUrl ||
+    '';
+  const primaryTitle = subAlbum.titleBn?.trim() || subAlbum.title;
+  const primaryIsBn = containsBengali(primaryTitle);
+  const secondaryEnglish =
+    subAlbum.titleBn?.trim() && subAlbum.titleBn.trim() !== subAlbum.title.trim()
+      ? subAlbum.title.trim()
+      : '';
+  const photoCount =
+    typeof subAlbum.mediaCount === 'number'
+      ? subAlbum.mediaCount
+      : Array.isArray(subAlbum.mediaItems)
+      ? subAlbum.mediaItems.length
+      : 0;
+
+  return (
+    <Link
+      to={`/story/${parentSlug}/${subAlbum.slug}`}
+      className="group block no-underline focus-visible:outline-2 focus-visible:outline-[#A97A1D]"
+    >
+      <div className="overflow-hidden bg-[#F6F6F3] aspect-[3/2]">
+        <ResilientImage
+          src={coverUrl}
+          alt={secondaryEnglish ? `${primaryTitle} — ${secondaryEnglish}` : primaryTitle}
+          fallbackTitle={subAlbum.title}
+          width={1200}
+          height={800}
+          loading={eager ? 'eager' : 'lazy'}
+          decoding="async"
+          className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
+        />
+      </div>
+      <div className="pt-4 text-center space-y-1">
+        <h3
+          className={`m-0 text-xl sm:text-2xl leading-snug text-[#1d5fa7] group-hover:text-[#13447c] transition-colors ${
+            primaryIsBn ? 'font-bn font-bold' : 'font-serif-en font-extrabold'
+          }`}
+        >
+          {primaryTitle}
+        </h3>
+        {secondaryEnglish && (
+          <p className="m-0 font-serif-en text-sm sm:text-[0.95rem] font-medium text-[#141414]">
+            {secondaryEnglish}
+          </p>
+        )}
+        <p className="m-0 text-xs sm:text-sm text-[#5F5F5A] tabular-nums">
+          {photoCount} {photoCount === 1 ? 'Photo' : 'Photos'}
+        </p>
+      </div>
+    </Link>
+  );
+}
+
 function isOutdoorStory(album: CmsAlbum | null): boolean {
   if (!album) return false;
   const combined = `${album.categorySlug || ''} ${album.categoryName || ''} ${album.title || ''} ${album.titleBn || ''}`.toLowerCase();
@@ -313,11 +379,12 @@ function isOutdoorStory(album: CmsAlbum | null): boolean {
 
 export function StoryDetailPage() {
   const { slug = '', subSlug = '' } = useParams<{ slug: string; subSlug?: string }>();
-  const { settings, getBlock } = useSiteSettings();
+  const { settings, getBlock, setPageSeoOverride } = useSiteSettings();
   const [album, setAlbum] = useState<CmsAlbum | null>(null);
   const [parentAlbum, setParentAlbum] = useState<CmsAlbumSummaryRef | null>(null);
-  const [subAlbumDetails, setSubAlbumDetails] = useState<Record<string, CmsAlbum>>({});
-  const [loadingSubAlbums, setLoadingSubAlbums] = useState(false);
+  const [parentCoverUrl, setParentCoverUrl] = useState<string>('');
+  const [siblingSubAlbums, setSiblingSubAlbums] = useState<CmsAlbum[]>([]);
+  const [fallbackCoverMap, setFallbackCoverMap] = useState<Record<string, string>>({});
   const [featuredList, setFeaturedList] = useState<CmsAlbum[]>([]);
   const [allPackages, setAllPackages] = useState<PackageItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -362,9 +429,47 @@ export function StoryDetailPage() {
     setNotFound(false);
     setAlbum(null);
     setParentAlbum(null);
-    setSubAlbumDetails({});
-    setLoadingSubAlbums(false);
+    setParentCoverUrl('');
+    setSiblingSubAlbums([]);
+    setFallbackCoverMap({});
     setLightboxIdx(null);
+    window.scrollTo({ top: 0, behavior: 'auto' });
+
+    const resolveMissingSubCovers = async (parentSlugValue: string, subs: CmsAlbum[]) => {
+      const missing = subs.filter(
+        (sub) => !sub.coverLargeUrl && !sub.coverMediumUrl && !sub.coverThumbUrl
+      );
+      if (missing.length === 0) return;
+
+      const entries = await Promise.all(
+        missing.map(async (sub) => {
+          try {
+            const res = await fetch(
+              `/api/albums/${encodeURIComponent(parentSlugValue)}/${encodeURIComponent(sub.slug)}`,
+              { cache: 'no-store' }
+            );
+            if (!res.ok) return null;
+            const d = await res.json();
+            const items = Array.isArray(d?.album?.mediaItems)
+              ? (d.album.mediaItems as CmsMediaItem[])
+              : [];
+            const firstPhoto = items.find((m) => m.type !== 'video' && m.type !== 'audio');
+            const firstUrl = firstPhoto?.largeUrl || firstPhoto?.mediumUrl || firstPhoto?.thumbUrl || '';
+            return firstUrl ? ([sub.slug, firstUrl] as const) : null;
+          } catch {
+            return null;
+          }
+        })
+      );
+      if (!active) return;
+      const nextMap: Record<string, string> = {};
+      for (const entry of entries) {
+        if (entry) nextMap[entry[0]] = entry[1];
+      }
+      if (Object.keys(nextMap).length > 0) {
+        setFallbackCoverMap(nextMap);
+      }
+    };
 
     const endpoint = subSlug
       ? `/api/albums/${encodeURIComponent(slug)}/${encodeURIComponent(subSlug)}`
@@ -382,37 +487,49 @@ export function StoryDetailPage() {
           return;
         }
         const loadedAlbum = data.album as CmsAlbum;
+        const resolvedParent = (data.parentAlbum ||
+          loadedAlbum.parentAlbum ||
+          null) as CmsAlbumSummaryRef | null;
         setAlbum(loadedAlbum);
-        setParentAlbum(
-          (data.parentAlbum || loadedAlbum.parentAlbum || null) as CmsAlbumSummaryRef | null
-        );
+        setParentAlbum(resolvedParent);
 
-        // If this is a parent story with grouped sub-albums, fetch each sub-album's photos from the existing API
-        const subs = Array.isArray(loadedAlbum.subAlbums) ? loadedAlbum.subAlbums : [];
-        if (!subSlug && subs.length > 0) {
-          setLoadingSubAlbums(true);
-          const entries = await Promise.all(
-            subs.map(async (sub) => {
-              try {
-                const subRes = await fetch(
-                  `/api/albums/${encodeURIComponent(loadedAlbum.slug)}/${encodeURIComponent(sub.slug)}`,
-                  { cache: 'no-store' }
-                );
-                if (!subRes.ok) return null;
-                const subData = await subRes.json();
-                return subData?.album ? ([sub.slug, subData.album as CmsAlbum] as const) : null;
-              } catch {
-                return null;
+        if (subSlug) {
+          // Fetch parent story to populate sibling category cards & parent cover fallback
+          try {
+            const pSlug = resolvedParent?.slug || slug;
+            const parentRes = await fetch(`/api/albums/${encodeURIComponent(pSlug)}`, {
+              cache: 'no-store',
+            });
+            if (parentRes.ok) {
+              const parentData = await parentRes.json();
+              const fullParent = parentData?.album as CmsAlbum | undefined;
+              if (active && fullParent) {
+                const pCover =
+                  fullParent.coverLargeUrl ||
+                  fullParent.coverMediumUrl ||
+                  fullParent.coverThumbUrl ||
+                  '';
+                setParentCoverUrl(pCover);
+                const allSubs = Array.isArray(fullParent.subAlbums) ? fullParent.subAlbums : [];
+                const siblings = allSubs.filter((s) => s.slug !== loadedAlbum.slug);
+                setSiblingSubAlbums(siblings);
+                void resolveMissingSubCovers(fullParent.slug, siblings);
               }
-            })
-          );
-          if (!active) return;
-          const map: Record<string, CmsAlbum> = {};
-          for (const entry of entries) {
-            if (entry) map[entry[0]] = entry[1];
+            }
+          } catch {
+            // Non-blocking sibling enhancement
           }
-          setSubAlbumDetails(map);
-          setLoadingSubAlbums(false);
+        } else {
+          const pCover =
+            loadedAlbum.coverLargeUrl ||
+            loadedAlbum.coverMediumUrl ||
+            loadedAlbum.coverThumbUrl ||
+            '';
+          setParentCoverUrl(pCover);
+          const subs = Array.isArray(loadedAlbum.subAlbums) ? loadedAlbum.subAlbums : [];
+          if (subs.length > 0) {
+            void resolveMissingSubCovers(loadedAlbum.slug, subs);
+          }
         }
       })
       .catch(() => {
@@ -441,41 +558,81 @@ export function StoryDetailPage() {
     };
   }, [featuredList, parentAlbum, slug]);
 
-  // Build direct photos & grouped sub-album sections + unified lightbox list
-  const { directPhotos, subSections, allLightboxPhotos, sectionOffsets } = useMemo(() => {
+  // Build scoped photo list:
+  // - Parent story WITH sub-albums: no inline gallery (category cards only)
+  // - Sub-album page (/story/:slug/:subSlug): ONLY this category's photos
+  // - Story WITHOUT sub-albums: direct story photos inline as before
+  const { directPhotos, parentSubAlbums, isParentWithCategories, allLightboxPhotos } = useMemo(() => {
     if (!album) {
       return {
         directPhotos: [] as StoryPhotoEntry[],
-        subSections: [] as GroupedSubAlbumSection[],
+        parentSubAlbums: [] as CmsAlbum[],
+        isParentWithCategories: false,
         allLightboxPhotos: [] as StoryPhotoEntry[],
-        sectionOffsets: new Map<string, number>(),
       };
     }
 
-    const direct = mapMediaToStoryPhotos(album.mediaItems, album.title);
-    const subs = !subSlug && Array.isArray(album.subAlbums) ? album.subAlbums : [];
-    const grouped: GroupedSubAlbumSection[] = subs.map((sub) => {
-      const detailed = subAlbumDetails[sub.slug] || sub;
-      return {
-        subAlbum: detailed,
-        photos: mapMediaToStoryPhotos(detailed.mediaItems, detailed.title),
-      };
-    });
-
-    const unified: StoryPhotoEntry[] = [...direct];
-    const offsets = new Map<string, number>();
-    for (const sec of grouped) {
-      offsets.set(sec.subAlbum.slug, unified.length);
-      unified.push(...sec.photos);
-    }
+    const isSub = Boolean(subSlug || album.parentAlbumId !== null);
+    const subs = !isSub && Array.isArray(album.subAlbums) ? album.subAlbums : [];
+    const hasCategoryCards = !isSub && subs.length > 0;
+    const direct = hasCategoryCards ? [] : mapMediaToStoryPhotos(album.mediaItems, album.title);
 
     return {
       directPhotos: direct,
-      subSections: grouped,
-      allLightboxPhotos: unified,
-      sectionOffsets: offsets,
+      parentSubAlbums: subs,
+      isParentWithCategories: hasCategoryCards,
+      allLightboxPhotos: direct,
     };
-  }, [album, subSlug, subAlbumDetails]);
+  }, [album, subSlug]);
+
+  // Keep client-side <title>, <meta name="description">, and OpenGraph synced uniquely per story / sub-album
+  // (SiteSettingsContext automatically sets <link rel="canonical"> to https://pkphotographybd.com + location.pathname)
+  useEffect(() => {
+    const brand = settings.brand_name?.trim() || 'PK Photography';
+
+    if (notFound) {
+      setPageSeoOverride({
+        title: `${subSlug ? 'Sub-Album' : 'Story'} Not Found | ${brand}`,
+        description: `This story or album is no longer available on ${brand}.`,
+      });
+      return () => setPageSeoOverride(null);
+    }
+
+    if (!album) return;
+
+    const isSub = Boolean(subSlug || album.parentAlbumId !== null);
+    const titleEn = album.title.trim();
+    const titleBn = album.titleBn?.trim() || '';
+    const parentName = parentAlbum?.title?.trim() || '';
+
+    const docTitle = isSub
+      ? `${titleEn}${parentName ? ` — ${parentName}` : ''} | ${brand}`
+      : `${titleEn}${titleBn && titleBn !== titleEn ? ` (${titleBn})` : ''} | ${brand}`;
+
+    const fallbackDesc = isSub
+      ? `${titleBn ? `${titleBn} (${titleEn})` : titleEn}${parentName ? ` — ${parentName}` : ''} wedding photography gallery by ${brand}.`
+      : `${titleBn ? `${titleBn} — ${titleEn}` : titleEn} photography story by ${brand}.`;
+
+    const description = album.description?.trim() || fallbackDesc;
+    const ogImageUrl =
+      album.coverLargeUrl ||
+      album.coverMediumUrl ||
+      album.coverThumbUrl ||
+      directPhotos[0]?.src ||
+      parentCoverUrl ||
+      '';
+
+    setPageSeoOverride({
+      title: docTitle,
+      description,
+      ogTitle: docTitle,
+      ogDescription: description,
+      ogImageUrl,
+      ogType: 'article',
+    });
+
+    return () => setPageSeoOverride(null);
+  }, [album, parentAlbum, subSlug, notFound, settings.brand_name, directPhotos, parentCoverUrl, setPageSeoOverride]);
 
   // Cap suggested packages at 2–3 relevant packages from existing DB packages (no invented data)
   const suggestedPackages = useMemo(() => {
@@ -571,13 +728,16 @@ export function StoryDetailPage() {
 
   const isSubAlbumView = Boolean(subSlug || album.parentAlbumId !== null);
   const parentTitle = parentAlbum?.titleBn?.trim() || parentAlbum?.title || 'Story';
-  const parentRoute = parentAlbum ? `/story/${parentAlbum.slug}` : '/#featured';
+  const parentSlugForLinks = parentAlbum?.slug || slug;
+  const parentRoute = parentAlbum ? `/story/${parentAlbum.slug}` : `/story/${slug}`;
 
   // Hero Display: Big Bangla title first (fallback gracefully to English title) + crisp subtitle
   const heroTitle = album.titleBn?.trim() || album.title;
   const heroTitleIsBn = containsBengali(heroTitle);
   const heroEyebrow = isSubAlbumView
-    ? parentAlbum?.title || 'Wedding Story'
+    ? parentAlbum?.titleBn?.trim() && parentAlbum?.title?.trim() && parentAlbum.titleBn.trim() !== parentAlbum.title.trim()
+      ? `${parentAlbum.title.trim()} · ${parentAlbum.titleBn.trim()}`
+      : parentAlbum?.title || 'Wedding Story'
     : album.categoryName
     ? `${album.categoryName}`
     : 'Wedding Story';
@@ -588,22 +748,21 @@ export function StoryDetailPage() {
   }
   if (album.location?.trim()) subtitleParts.push(album.location.trim());
   if (album.eventDate?.trim()) subtitleParts.push(album.eventDate.trim());
-  if (subtitleParts.length === 0 && subSections.length > 0) {
-    subtitleParts.push(subSections.map((s) => s.subAlbum.title).join(' · '));
+  if (isSubAlbumView && directPhotos.length > 0) {
+    subtitleParts.push(`${directPhotos.length} ${directPhotos.length === 1 ? 'Photo' : 'Photos'}`);
+  } else if (!isSubAlbumView && parentSubAlbums.length > 0 && subtitleParts.length === 0) {
+    subtitleParts.push(parentSubAlbums.map((s) => s.title).join(' · '));
   }
 
   const introParagraph = album.description?.trim() || '';
-  const hasAnyPhotos = allLightboxPhotos.length > 0;
-  const showCreditLine = Boolean(introParagraph || hasAnyPhotos);
-
-  let renderedPhotoCounter = 0;
+  const showCreditLine = Boolean(introParagraph || isParentWithCategories || directPhotos.length > 0);
 
   return (
     <div className="pk-page-animate bg-white">
       {/* ================= 1. DARK HERO BAND ================= */}
       <header className="bg-[#0b0b0b] text-white text-center py-16 sm:py-24 px-5">
         <div className="max-w-[920px] mx-auto">
-          <p className="text-xs uppercase tracking-[0.24em] text-[#e8c877] font-semibold m-0 mb-3.5">
+          <p className="text-xs uppercase tracking-[0.2em] text-[#e8c877] font-semibold m-0 mb-3.5">
             {heroEyebrow}
           </p>
           <h1
@@ -631,7 +790,7 @@ export function StoryDetailPage() {
         </Link>
       </div>
 
-      {(introParagraph || showCreditLine || subSections.length > 0) && (
+      {(introParagraph || showCreditLine) && (
         <section className="max-w-[760px] mx-auto px-5 pt-4 pb-10 sm:pb-12 text-center space-y-4">
           {introParagraph && (
             <p className="text-base sm:text-[1.06rem] leading-[1.85] text-[#33322e] m-0">
@@ -644,162 +803,84 @@ export function StoryDetailPage() {
               {album.location?.trim() ? ` · ${album.location.trim()}` : ''}
             </p>
           )}
-
-          {/* Quick chapter jump & direct links for stories with sub-albums (e.g. Purnima Full Story) */}
-          {subSections.length > 0 && (
-            <nav
-              aria-label="Story chapters"
-              className="pt-3 flex flex-wrap items-center justify-center gap-2.5"
-            >
-              {subSections.map(({ subAlbum }) => {
-                const label = subAlbum.titleBn?.trim() || subAlbum.title;
-                const isBn = containsBengali(label);
-                return (
-                  <a
-                    key={subAlbum.id}
-                    href={`#chapter-${subAlbum.slug}`}
-                    className={`inline-flex items-center justify-center min-h-[44px] px-5 py-2 border border-[#E3E3DD] bg-[#F6F6F3] hover:border-[#141414] hover:bg-[#141414] hover:text-white text-[#141414] text-sm font-medium no-underline transition-colors ${
-                      isBn ? 'font-bn' : 'font-serif-en'
-                    }`}
-                  >
-                    {label}
-                    {subAlbum.titleBn?.trim() && subAlbum.titleBn.trim() !== subAlbum.title.trim() && (
-                      <span className="ml-1.5 text-xs opacity-75 font-serif-en">
-                        ({subAlbum.title})
-                      </span>
-                    )}
-                  </a>
-                );
-              })}
-            </nav>
-          )}
         </section>
       )}
 
-      {/* ================= 3. NEAR FULL-WIDTH STACKED LARGE PHOTOS ================= */}
-      <div className="w-full max-w-[1440px] mx-auto px-3 sm:px-5 lg:px-8 space-y-14 sm:space-y-16">
-        {/* Direct album photos (full story without sub-albums, sub-album view, or parent highlight frames) */}
-        {directPhotos.length > 0 && (
-          <section aria-label={subSections.length > 0 ? 'Story Highlights' : 'Story Photographs'}>
-            <div className="space-y-5 sm:space-y-8">
-              {directPhotos.map((photo, idx) => {
-                const isFirst = renderedPhotoCounter === 0;
-                renderedPhotoCounter += 1;
-                return (
+      {/* ================= 3. CATEGORY CARDS (PARENT WITH SUB-ALBUMS) OR SERIAL PHOTOS ================= */}
+      {isParentWithCategories ? (
+        <section
+          aria-label="Story Categories"
+          className="w-full max-w-[1160px] mx-auto px-4 sm:px-6 pb-4"
+        >
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-12">
+            {parentSubAlbums.map((sub, idx) => (
+              <StoryCategoryCard
+                key={sub.id}
+                parentSlug={album.slug}
+                subAlbum={sub}
+                fallbackCoverUrl={fallbackCoverMap[sub.slug]}
+                parentCoverUrl={parentCoverUrl}
+                eager={idx < 2}
+              />
+            ))}
+          </div>
+        </section>
+      ) : (
+        <div className="w-full max-w-[1440px] mx-auto px-3 sm:px-5 lg:px-8 space-y-14 sm:space-y-16">
+          {directPhotos.length > 0 ? (
+            <section aria-label="Story Photographs">
+              <div className="space-y-5 sm:space-y-8">
+                {directPhotos.map((photo, idx) => (
                   <StoryPhotoFigure
                     key={photo.id}
                     photo={photo}
-                    isFirst={isFirst}
+                    isFirst={idx === 0}
                     ariaLabel={`View photograph ${idx + 1} of ${allLightboxPhotos.length} full screen`}
                     onOpen={() => setLightboxIdx(idx)}
                   />
-                );
-              })}
-            </div>
-          </section>
-        )}
+                ))}
+              </div>
+            </section>
+          ) : (
+            <p className="album-empty">No photos in this album yet.</p>
+          )}
 
-        {/* Grouped Sub-Albums (e.g. Purnima Full Story -> Wedding Story, Alta) */}
-        {subSections.map(({ subAlbum, photos: subPhotos }) => {
-          const baseOffset = sectionOffsets.get(subAlbum.slug) ?? 0;
-          const chapterPrimary = subAlbum.titleBn?.trim() || subAlbum.title;
-          const chapterSecondary =
-            subAlbum.titleBn?.trim() && subAlbum.titleBn.trim() !== subAlbum.title.trim()
-              ? subAlbum.title
-              : '';
-          const chapterIsBn = containsBengali(chapterPrimary);
-          const subCover =
-            subAlbum.coverLargeUrl || subAlbum.coverMediumUrl || subAlbum.coverThumbUrl || '';
-
-          return (
+          {/* Other Categories of the Same Parent Story (Sub-Album Page Only) */}
+          {isSubAlbumView && siblingSubAlbums.length > 0 && (
             <section
-              key={subAlbum.id}
-              id={`chapter-${subAlbum.slug}`}
-              className="pt-8 sm:pt-10 border-t border-[#E3E3DD] scroll-mt-24 space-y-6 sm:space-y-8"
+              aria-label="Other Categories in This Story"
+              className="max-w-[1160px] mx-auto pt-12 sm:pt-14 border-t border-[#E3E3DD] space-y-8"
             >
-              <div className="text-center max-w-[700px] mx-auto space-y-2">
-                <h2
-                  className={`${
-                    chapterIsBn ? 'font-bn font-bold' : 'font-serif-en font-extrabold'
-                  } text-[clamp(1.6rem,3.6vw,2.35rem)] text-[#141414] leading-snug m-0`}
-                >
-                  {chapterPrimary}
+              <div className="text-center max-w-[660px] mx-auto space-y-1.5">
+                <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#A97A1D] m-0">
+                  Explore More Chapters
+                </p>
+                <h2 className="font-serif-en font-extrabold text-[clamp(1.6rem,3.4vw,2.2rem)] text-[#141414] m-0 [text-wrap:balance]">
+                  More from {parentAlbum?.title || parentTitle}
                 </h2>
-                {chapterSecondary && (
-                  <p className="font-serif-en text-base text-[#5F5F5A] m-0">{chapterSecondary}</p>
-                )}
-                {subAlbum.description?.trim() && (
-                  <p className="text-sm sm:text-[0.98rem] text-[#5F5F5A] leading-relaxed max-w-[62ch] mx-auto pt-1 m-0">
-                    {subAlbum.description.trim()}
-                  </p>
-                )}
-                <div className="pt-1 flex flex-wrap items-center justify-center gap-3 text-xs text-[#5F5F5A]">
-                  <span className="tabular-nums">
-                    {subPhotos.length || subAlbum.mediaCount || 0}{' '}
-                    {(subPhotos.length || subAlbum.mediaCount || 0) === 1 ? 'photo' : 'photos'}
-                  </span>
-                  <span aria-hidden="true">·</span>
-                  <Link
-                    to={`/story/${album.slug}/${subAlbum.slug}`}
-                    className="inline-flex items-center gap-1 min-h-[44px] font-semibold text-[#1d5fa7] hover:text-[#13447c] no-underline transition-colors"
-                  >
-                    Open {subAlbum.title}
-                    <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-                  </Link>
-                </div>
               </div>
 
-              {loadingSubAlbums && subPhotos.length === 0 ? (
-                <div className="space-y-6" aria-busy="true">
-                  <div className="aspect-[3/2] bg-[#F6F6F3] animate-pulse" />
-                </div>
-              ) : subPhotos.length > 0 ? (
-                <div className="space-y-5 sm:space-y-8">
-                  {subPhotos.map((photo, localIdx) => {
-                    const globalIdx = baseOffset + localIdx;
-                    const isFirst = renderedPhotoCounter === 0;
-                    renderedPhotoCounter += 1;
-                    return (
-                      <StoryPhotoFigure
-                        key={photo.id}
-                        photo={photo}
-                        isFirst={isFirst}
-                        ariaLabel={`View ${subAlbum.title} photograph ${localIdx + 1} full screen`}
-                        onOpen={() => setLightboxIdx(globalIdx)}
-                      />
-                    );
-                  })}
-                </div>
-              ) : subCover ? (
-                <figure className="m-0">
-                  <Link
-                    to={`/story/${album.slug}/${subAlbum.slug}`}
-                    className="block overflow-hidden bg-[#F6F6F3] aspect-[3/2]"
-                  >
-                    <ResilientImage
-                      src={subCover}
-                      alt={`${album.title} — ${subAlbum.title}`}
-                      width={1600}
-                      height={1067}
-                      loading="lazy"
-                      decoding="async"
-                      className="w-full h-full object-cover"
-                    />
-                  </Link>
-                </figure>
-              ) : (
-                <p className="text-center text-sm text-[#5F5F5A] py-8 m-0">
-                  Photographs for {subAlbum.title} are coming soon.
-                </p>
-              )}
+              <div
+                className={`grid grid-cols-1 gap-x-8 gap-y-10 ${
+                  siblingSubAlbums.length === 1
+                    ? 'max-w-[580px] mx-auto'
+                    : 'md:grid-cols-2'
+                }`}
+              >
+                {siblingSubAlbums.map((sib) => (
+                  <StoryCategoryCard
+                    key={sib.id}
+                    parentSlug={parentSlugForLinks}
+                    subAlbum={sib}
+                    fallbackCoverUrl={fallbackCoverMap[sib.slug]}
+                    parentCoverUrl={parentCoverUrl}
+                  />
+                ))}
+              </div>
             </section>
-          );
-        })}
-
-        {!loadingSubAlbums && directPhotos.length === 0 && subSections.length === 0 && (
-          <p className="album-empty">No photos in this album yet.</p>
-        )}
-      </div>
+          )}
+        </div>
+      )}
 
       {/* ================= 4. PREV / NEXT STORY NAVIGATION ================= */}
       {prevStory && nextStory && (
