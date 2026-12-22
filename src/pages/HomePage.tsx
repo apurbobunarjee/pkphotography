@@ -11,6 +11,7 @@ import {
 import { BrandLogo } from '../components/PublicLayout';
 import { ResilientImage } from '../components/ResilientImage';
 import { Reveal } from '../components/Reveal';
+import { ReviewsSection } from '../components/ReviewsSection';
 import { useSiteSettings } from '../context/SiteSettingsContext';
 import { BRAND, HERO_SLIDES, MEDIA, type PackageItem } from '../data/brand';
 import type { CmsAlbum, CmsHeroSlide, CmsPackageTab, FaqItemRecord } from '../types/cms';
@@ -739,6 +740,9 @@ export function HomePage() {
           </div>
         </Reveal>
       )}
+
+      {/* ================= 7B. CLIENT REVIEWS ================= */}
+      <ReviewsSection />
 
       {/* ================= 8. BOOKING CTA BAND ================= */}
       <Reveal as="section" className="bg-[#101010] text-white py-16 sm:py-20 px-5">
