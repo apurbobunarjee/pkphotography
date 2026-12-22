@@ -37,6 +37,7 @@ import { registerCmsRoutes } from './server/cmsRoutes.ts';
 import { createStudioNotification } from './server/notifications.ts';
 import { registerPortfolioRoutes } from './server/portfolioRoutes.ts';
 import { registerProofingRoutes } from './server/proofingRoutes.ts';
+import { registerReviewRoutes } from './server/reviewRoutes.ts';
 import { createRedirectMiddleware, registerSeoAndAdminRoutes } from './server/seoAdminRoutes.ts';
 import { injectSeoIntoHtml, resolvePageSeoForRequest } from './server/seoRenderer.ts';
 import { registerStoreRoutes } from './server/storeRoutes.ts';
@@ -134,6 +135,7 @@ const KNOWN_STATIC_FRONTEND_PATHS = new Set<string>([
   '/admin/users',
   '/admin/team',
   '/admin/careers',
+  '/admin/reviews',
 ]);
 
 function safeDecodeSegment(raw: string): string | null {
@@ -416,6 +418,7 @@ async function startServer() {
     '/api/admin/package-tabs',
     '/api/admin/content-blocks',
     '/api/admin/faqs',
+    '/api/admin/reviews',
   ];
 
   app.use(
@@ -462,6 +465,7 @@ async function startServer() {
   registerSeoAndAdminRoutes(app, db);
   registerTeamRoutes(app, db);
   registerCmsRoutes(app, db);
+  registerReviewRoutes(app, db);
 
   // Health check
   app.get('/api/health', (_req, res) => {

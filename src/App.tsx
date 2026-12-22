@@ -14,6 +14,7 @@ import { AdminLoginPage } from './pages/AdminLoginPage';
 import { AdminPackagesPage } from './pages/AdminPackagesPage';
 import { AdminPortfolioPage } from './pages/AdminPortfolioPage';
 import { AdminProofingPage, AdminProofingReviewPage } from './pages/AdminProofingPage';
+import { AdminReviewsPage } from './pages/AdminReviewsPage';
 import { AdminSeoBlogPage } from './pages/AdminSeoBlogPage';
 import { AdminSettingsUsersPage } from './pages/AdminSettingsUsersPage';
 import { AdminStorePage } from './pages/AdminStorePage';
@@ -79,6 +80,7 @@ export default function App() {
                 <Route path="store" element={<AdminStorePage />} />
                 <Route path="content" element={<AdminContentPage />} />
                 <Route path="faqs" element={<AdminFaqPage />} />
+                <Route path="reviews" element={<AdminReviewsPage />} />
                 <Route path="blog" element={<AdminSeoBlogPage />} />
                 <Route path="seo" element={<AdminSeoBlogPage />} />
               </Route>

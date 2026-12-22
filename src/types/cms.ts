@@ -599,3 +599,29 @@ export interface FaqPackageToken {
   label: string;
   currentValue: string;
 }
+
+export type ReviewStatus = 'pending' | 'approved' | 'rejected';
+
+export interface PublicReviewRecord {
+  id: number;
+  name: string;
+  rating: number;
+  review_text: string;
+  event_type: string;
+  is_featured: boolean;
+  created_at: string;
+  approved_at: string | null;
+}
+
+export interface AdminReviewRecord extends PublicReviewRecord {
+  contact: string | null;
+  status: ReviewStatus;
+}
+
+export interface AdminReviewCounts {
+  pending: number;
+  approved: number;
+  rejected: number;
+  all: number;
+}
+

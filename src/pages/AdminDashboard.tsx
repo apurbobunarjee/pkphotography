@@ -15,6 +15,7 @@ import {
   Package,
   Settings,
   ShoppingBag,
+  Star,
   Type,
   Users,
   X,
@@ -79,6 +80,7 @@ const ADMIN_NAV = [
   { label: 'Store & Orders', to: '/admin/store', icon: ShoppingBag, editorAllowed: false },
   { label: 'Site Content', to: '/admin/content', icon: Type, editorAllowed: true },
   { label: 'FAQs', to: '/admin/faqs', icon: HelpCircle, editorAllowed: true },
+  { label: 'Reviews', to: '/admin/reviews', icon: Star, editorAllowed: true },
   { label: 'Blog & SEO', to: '/admin/blog', icon: FileText, editorAllowed: true },
   { label: 'Careers', to: '/admin/careers', icon: Briefcase, editorAllowed: false },
   { label: 'Users & Settings', to: '/admin/settings', icon: Settings, editorAllowed: true },
@@ -141,9 +143,39 @@ export function AdminLayout() {
     }
   }, [authFetch, isAuthenticated]);
 
+  // Pending reviews count for sidebar badge (hidden when 0)
+  const [pendingReviewsCount, setPendingReviewsCount] = useState(0);
+
+  const loadPendingReviewsCount = useCallback(async () => {
+    if (!isAuthenticated) return;
+    try {
+      const res = await authFetch('/api/admin/reviews?status=pending');
+      const data = await res.json();
+      if (res.ok && data?.counts && typeof data.counts.pending === 'number') {
+        setPendingReviewsCount(data.counts.pending);
+      }
+    } catch {
+      // ignore transient errors
+    }
+  }, [authFetch, isAuthenticated]);
+
   useEffect(() => {
     void loadNotifications();
-  }, [loadNotifications]);
+    void loadPendingReviewsCount();
+  }, [loadNotifications, loadPendingReviewsCount]);
+
+  useEffect(() => {
+    const onReviewsUpdated = (event: Event) => {
+      const custom = event as CustomEvent<{ pending?: number }>;
+      if (typeof custom.detail?.pending === 'number') {
+        setPendingReviewsCount(custom.detail.pending);
+      } else {
+        void loadPendingReviewsCount();
+      }
+    };
+    window.addEventListener('pk-reviews-updated', onReviewsUpdated);
+    return () => window.removeEventListener('pk-reviews-updated', onReviewsUpdated);
+  }, [loadPendingReviewsCount]);
 
   const visibleNav = useMemo(() => {
     if (user?.role === 'super_admin') return ADMIN_NAV;
@@ -273,11 +305,19 @@ export function AdminLayout() {
                   }
                 >
                   <Icon className="w-4 h-4 shrink-0" />
-                  <span className="truncate">
+                  <span className="truncate flex-1">
                     {item.to === '/admin/settings' && user?.role !== 'super_admin'
                       ? 'Account Security'
                       : item.label}
                   </span>
+                  {item.to === '/admin/reviews' && pendingReviewsCount > 0 && (
+                    <span
+                      className="ml-auto inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 text-[11px] font-bold bg-[#E9B949] text-[#101010] tabular-nums shrink-0"
+                      aria-label={`${pendingReviewsCount} pending reviews`}
+                    >
+                      {pendingReviewsCount}
+                    </span>
+                  )}
                 </NavLink>
               );
             })}
