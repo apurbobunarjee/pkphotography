@@ -14,7 +14,7 @@ import {
   Unlock,
   X,
 } from 'lucide-react';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import type {
@@ -27,6 +27,21 @@ type ViewMode = 'list' | 'calendar';
 type StatusFilter = 'All' | AdminBookingStatus;
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const BOOKING_STATUS_OPTIONS: readonly AdminBookingStatus[] = [
+  'Pending',
+  'Confirmed',
+  'Completed',
+  'Cancelled',
+] as const;
+
+function normalizeBookingStatusValue(raw: unknown): AdminBookingStatus | null {
+  const normalized = String(raw ?? '').trim().toLowerCase();
+  if (normalized === 'pending') return 'Pending';
+  if (normalized === 'confirmed') return 'Confirmed';
+  if (normalized === 'completed') return 'Completed';
+  if (normalized === 'cancelled' || normalized === 'canceled') return 'Cancelled';
+  return null;
+}
 
 function formatBdt(amount: number): string {
   return `${Math.max(0, Math.round(amount || 0)).toLocaleString('en-IN')} BDT`;
@@ -85,27 +100,42 @@ export function AdminBookingsPage() {
   const [pendingDelete, setPendingDelete] = useState<AdminBookingRecord | null>(null);
   const [deletingBooking, setDeletingBooking] = useState(false);
 
+  // Per-row inline status update tracking (prevents concurrent PATCH races & disables active row dropdown)
+  const [updatingStatusIds, setUpdatingStatusIds] = useState<Record<number, boolean>>({});
+  const [pendingStatusById, setPendingStatusById] = useState<Record<number, AdminBookingStatus>>({});
+  const updatingStatusRef = useRef<Set<number>>(new Set());
+
   const monthKey = useMemo(() => getMonthKey(calYear, calMonth), [calYear, calMonth]);
 
-  const loadBookingsAndDates = useCallback(async () => {
-    setLoading(true);
-    setError('');
-    try {
-      const [bRes, dRes] = await Promise.all([
-        authFetch('/api/admin/bookings'),
-        authFetch(`/api/admin/blocked-dates?month=${monthKey}`),
-      ]);
-      const bData = await bRes.json();
-      const dData = await dRes.json();
-      if (!bRes.ok) throw new Error(bData?.error || 'Failed to load bookings.');
-      setBookings(bData.bookings || []);
-      if (dRes.ok) setBlockedDates(dData.blockedDates || []);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load bookings.');
-    } finally {
-      setLoading(false);
-    }
-  }, [authFetch, monthKey]);
+  const loadBookingsAndDates = useCallback(
+    async (options?: { silent?: boolean }) => {
+      const silent = Boolean(options?.silent);
+      if (!silent) {
+        setLoading(true);
+        setError('');
+      }
+      try {
+        const [bRes, dRes] = await Promise.all([
+          authFetch('/api/admin/bookings', { cache: 'no-store' }),
+          authFetch(`/api/admin/blocked-dates?month=${monthKey}`, { cache: 'no-store' }),
+        ]);
+        const bData = await bRes.json();
+        const dData = await dRes.json();
+        if (!bRes.ok) throw new Error(bData?.error || 'Failed to load bookings.');
+        setBookings(bData.bookings || []);
+        if (dRes.ok) setBlockedDates(dData.blockedDates || []);
+      } catch (err) {
+        if (!silent) {
+          setError(err instanceof Error ? err.message : 'Unable to load bookings.');
+        }
+      } finally {
+        if (!silent) {
+          setLoading(false);
+        }
+      }
+    },
+    [authFetch, monthKey]
+  );
 
   useEffect(() => {
     loadBookingsAndDates();
@@ -160,31 +190,100 @@ export function AdminBookingsPage() {
     return { total: bookings.length, pending, confirmed, confirmedRev };
   }, [bookings]);
 
-  const handleQuickStatusChange = async (b: AdminBookingRecord, nextStatus: AdminBookingStatus) => {
+  const handleQuickStatusChange = async (b: AdminBookingRecord, rawNextStatus: string) => {
+    const nextStatus = BOOKING_STATUS_OPTIONS.find((opt) => opt === rawNextStatus);
+    if (!nextStatus) return;
+
+    const currentStatus = normalizeBookingStatusValue(b.status) ?? 'Pending';
+    if (nextStatus === currentStatus) return;
+    if (updatingStatusRef.current.has(b.id)) return;
+
+    updatingStatusRef.current.add(b.id);
+    setUpdatingStatusIds((prev) => ({ ...prev, [b.id]: true }));
+    setPendingStatusById((prev) => ({ ...prev, [b.id]: nextStatus }));
     setError('');
     setNotice('');
+
     try {
       const res = await authFetch(`/api/admin/bookings/${b.id}`, {
         method: 'PATCH',
+        cache: 'no-store',
         body: JSON.stringify({ status: nextStatus }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(data?.error || 'Could not update booking status.');
         return;
       }
-      if (nextStatus === 'Confirmed' && data.invoice) {
-        setNotice(
-          `Booking ${b.bookingCode} confirmed & date blocked. ${data.invoice.previewNote || `Invoice ${data.invoice.invoiceNumber} generated.`}`
-        );
-      } else if (nextStatus === 'Cancelled') {
-        setNotice(`Booking ${b.bookingCode} cancelled — event date freed on availability calendar.`);
-      } else {
-        setNotice(`Updated ${b.bookingCode} status to ${nextStatus}.`);
+
+      const confirmedStatus = normalizeBookingStatusValue(data?.status);
+      if (!confirmedStatus) {
+        setError('Server returned an unexpected booking status. No changes were applied.');
+        return;
       }
-      await loadBookingsAndDates();
+
+      setBookings((prev) =>
+        prev.map((item) => {
+          if (item.id !== b.id) return item;
+          const totalAmountBdt =
+            typeof data.totalAmountBdt === 'number' ? data.totalAmountBdt : item.totalAmountBdt;
+          const advanceAmountBdt =
+            typeof data.advanceAmountBdt === 'number'
+              ? data.advanceAmountBdt
+              : item.advanceAmountBdt;
+          return {
+            ...item,
+            status: confirmedStatus,
+            eventDate: typeof data.eventDate === 'string' ? data.eventDate : item.eventDate,
+            totalAmountBdt,
+            advanceAmountBdt,
+            dueAmountBdt: Math.max(0, totalAmountBdt - advanceAmountBdt),
+            paymentStatus:
+              typeof data.paymentStatus === 'string' ? data.paymentStatus : item.paymentStatus,
+            adminNotes: typeof data.adminNotes === 'string' ? data.adminNotes : item.adminNotes,
+            invoiceNumber: data.invoice?.invoiceNumber ?? item.invoiceNumber,
+            invoiceEmailStatus: data.invoice?.emailStatus ?? item.invoiceEmailStatus,
+          };
+        })
+      );
+
+      if (activeBookingId === b.id) {
+        setEditStatus(confirmedStatus);
+      }
+
+      if (confirmedStatus === 'Confirmed' && data.invoice) {
+        setNotice(
+          `Booking ${b.bookingCode} confirmed & date blocked. ${
+            data.invoice.previewNote || `Invoice ${data.invoice.invoiceNumber} generated.`
+          }`
+        );
+      } else if (confirmedStatus === 'Confirmed') {
+        setNotice(`Booking ${b.bookingCode} confirmed.`);
+      } else if (confirmedStatus === 'Cancelled') {
+        setNotice(
+          `Booking ${b.bookingCode} cancelled — event date freed on availability calendar.`
+        );
+      } else {
+        setNotice(`Updated ${b.bookingCode} status to ${confirmedStatus}.`);
+      }
+
+      await loadBookingsAndDates({ silent: true });
     } catch {
       setError('Network error while updating booking status.');
+    } finally {
+      updatingStatusRef.current.delete(b.id);
+      setPendingStatusById((prev) => {
+        if (!(b.id in prev)) return prev;
+        const next = { ...prev };
+        delete next[b.id];
+        return next;
+      });
+      setUpdatingStatusIds((prev) => {
+        if (!(b.id in prev)) return prev;
+        const next = { ...prev };
+        delete next[b.id];
+        return next;
+      });
     }
   };
 
@@ -564,16 +663,24 @@ export function AdminBookingsPage() {
 
                         <td className="py-4 px-4">
                           <select
-                            value={b.status}
-                            onChange={(e) =>
-                              handleQuickStatusChange(b, e.target.value as AdminBookingStatus)
+                            aria-label={`Booking status for ${b.bookingCode}`}
+                            value={
+                              pendingStatusById[b.id] ??
+                              normalizeBookingStatusValue(b.status) ??
+                              'Pending'
                             }
-                            className="border border-[#E3E3DD] bg-white px-2.5 py-1.5 text-xs text-[#141414] focus:outline-none focus:border-[#141414]"
+                            disabled={Boolean(updatingStatusIds[b.id])}
+                            onChange={(e) => {
+                              const selectedStatus = e.target.value;
+                              void handleQuickStatusChange(b, selectedStatus);
+                            }}
+                            className="border border-[#E3E3DD] bg-white px-2.5 py-1.5 text-xs text-[#141414] focus:outline-none focus:border-[#141414] disabled:opacity-50 disabled:cursor-wait"
                           >
-                            <option value="Pending">Pending</option>
-                            <option value="Confirmed">Confirmed</option>
-                            <option value="Completed">Completed</option>
-                            <option value="Cancelled">Cancelled</option>
+                            {BOOKING_STATUS_OPTIONS.map((statusOption) => (
+                              <option key={statusOption} value={statusOption}>
+                                {statusOption}
+                              </option>
+                            ))}
                           </select>
                         </td>
 
