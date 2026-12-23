@@ -1,37 +1,17 @@
 import { ArrowRight, MessageCircle, Phone } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { FacebookIcon, InstagramIcon } from '../components/PublicLayout';
-import { ResilientImage } from '../components/ResilientImage';
 import { Reveal } from '../components/Reveal';
 import { normalizeWhatsAppSocialUrl } from '../components/SocialLinks';
 import { useSiteSettings } from '../context/SiteSettingsContext';
 import { BRAND, WHY_US_FAQS } from '../data/brand';
-import type { FaqItemRecord, TeamMemberRecord } from '../types/cms';
-import { formatCount } from '../utils/formatCount';
-
-function isSafeHttpUrl(url: string | null | undefined): boolean {
-  if (!url) return false;
-  try {
-    const parsed = new URL(url);
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
-  } catch {
-    return false;
-  }
-}
-
-function getInitials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return 'PK';
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
-}
+import type { FaqItemRecord } from '../types/cms';
 
 export function WhyUsPage() {
   const { settings, getBlock } = useSiteSettings();
   const [openIndex, setOpenIndex] = useState<number | null>(0);
   const [liveFaqs, setLiveFaqs] = useState<FaqItemRecord[] | null>(null);
-  const [teamMembers, setTeamMembers] = useState<TeamMemberRecord[]>([]);
+  const [teamCount, setTeamCount] = useState<number>(0);
   const [storyCount, setStoryCount] = useState<number>(0);
   const [packageCount, setPackageCount] = useState<number>(0);
   const [statsLoaded, setStatsLoaded] = useState(false);
@@ -68,7 +48,7 @@ export function WhyUsPage() {
         setPackageCount(pkgData.packages.length);
       }
       if (Array.isArray(teamData?.members)) {
-        setTeamMembers(teamData.members as TeamMemberRecord[]);
+        setTeamCount(teamData.members.length);
       }
       setStatsLoaded(true);
     });
@@ -87,11 +67,6 @@ export function WhyUsPage() {
   const studioTagline = getBlock(
     'home.intro.tagline',
     'Others Capture Images, We Capture Emotions'
-  );
-  const teamHeading = getBlock('about.founders.heading', 'The People Behind the Camera');
-  const teamSubtext = getBlock(
-    'about.founders.subtext',
-    'Meet the studio team who lead every wedding and outdoor shoot.'
   );
   const bookTitle = getBlock('book.page.title', 'Ready to Reserve Your Date?');
   const bookIntro = getBlock(
@@ -139,15 +114,15 @@ export function WhyUsPage() {
         detail: 'Published wedding and outdoor tiers with clear BDT pricing.',
       });
     }
-    if (teamMembers.length > 0) {
+    if (teamCount > 0) {
       items.push({
-        value: String(teamMembers.length),
-        label: teamMembers.length === 1 ? 'Lead Studio Member' : 'Lead Studio Members',
+        value: String(teamCount),
+        label: teamCount === 1 ? 'Lead Studio Member' : 'Lead Studio Members',
         detail: 'Dedicated photographers and directors leading every shoot.',
       });
     }
     return items;
-  }, [storyCount, packageCount, teamMembers.length]);
+  }, [storyCount, packageCount, teamCount]);
 
   const whatsappBase = normalizeWhatsAppSocialUrl(
     settings.whatsapp_url || settings.whatsapp_number || ''
@@ -222,99 +197,7 @@ export function WhyUsPage() {
         </div>
       </section>
 
-      {/* ================= 3. LIVE STUDIO TEAM (Hidden cleanly if empty) ================= */}
-      {statsLoaded && teamMembers.length > 0 && (
-        <Reveal
-          as="section"
-          aria-label="Studio Team"
-          className="bg-[#F6F6F3] border-b border-[#E3E3DD] py-16 sm:py-20 px-5"
-        >
-          <div className="max-w-[1060px] mx-auto">
-            <div className="text-center max-w-[660px] mx-auto mb-12">
-              <p className="text-xs font-semibold tracking-[0.18em] text-[#A97A1D] m-0 mb-2">
-                {formatCount(teamMembers.length, 'Team Member')}
-              </p>
-              <h2 className="sec-title">{teamHeading}</h2>
-              <p className="sec-intro">{teamSubtext}</p>
-            </div>
-
-            <div
-              className={`grid grid-cols-1 gap-8 ${
-                teamMembers.length === 1
-                  ? 'max-w-[420px] mx-auto'
-                  : teamMembers.length === 2
-                  ? 'md:grid-cols-2 max-w-[820px] mx-auto'
-                  : 'md:grid-cols-2 lg:grid-cols-3'
-              }`}
-            >
-              {teamMembers.map((member) => (
-                <article
-                  key={member.id}
-                  className="bg-white border border-[#E3E3DD] p-6 sm:p-7 text-center flex flex-col items-center"
-                >
-                  {member.photoUrl ? (
-                    <ResilientImage
-                      src={member.photoUrl}
-                      alt={`${member.name} — ${member.role} at ${brandName}`}
-                      fallbackTitle={member.name}
-                      loading="lazy"
-                      className="w-28 h-28 rounded-full object-cover object-top mb-4 border border-[#E3E3DD]"
-                    />
-                  ) : (
-                    <div
-                      className="w-28 h-28 rounded-full bg-[#101010] text-[#E9B949] font-serif-en text-2xl font-bold flex items-center justify-center mb-4"
-                      aria-hidden="true"
-                    >
-                      {getInitials(member.name)}
-                    </div>
-                  )}
-
-                  <h3 className="font-serif-en text-xl font-bold text-[#141414] m-0">
-                    {member.name}
-                  </h3>
-                  <p className="text-xs font-semibold tracking-[0.12em] text-[#A97A1D] mt-1 mb-0">
-                    {member.role}
-                  </p>
-                  {member.bio && member.bio.trim() && (
-                    <p className="text-sm text-[#5F5F5A] leading-relaxed mt-3 mb-0 max-w-[34ch]">
-                      {member.bio.trim()}
-                    </p>
-                  )}
-
-                  {(isSafeHttpUrl(member.facebookUrl) || isSafeHttpUrl(member.instagramUrl)) && (
-                    <div className="mt-auto pt-5 flex flex-wrap items-center justify-center gap-2">
-                      {isSafeHttpUrl(member.facebookUrl) && (
-                        <a
-                          href={member.facebookUrl!}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="fb-btn !min-h-[38px] !py-1.5 !px-3.5 !text-xs"
-                        >
-                          <FacebookIcon />
-                          Facebook
-                        </a>
-                      )}
-                      {isSafeHttpUrl(member.instagramUrl) && (
-                        <a
-                          href={member.instagramUrl!}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="fb-btn !min-h-[38px] !py-1.5 !px-3.5 !text-xs"
-                        >
-                          <InstagramIcon />
-                          Instagram
-                        </a>
-                      )}
-                    </div>
-                  )}
-                </article>
-              ))}
-            </div>
-          </div>
-        </Reveal>
-      )}
-
-      {/* ================= 4. EXISTING LIVE FAQ ACCORDION ================= */}
+      {/* ================= 3. EXISTING LIVE FAQ ACCORDION ================= */}
       {displayItems.length > 0 && (
         <section className="py-16 sm:py-20 px-5" aria-label="Frequently Asked Questions">
           <div className="max-w-[820px] mx-auto text-center mb-10">

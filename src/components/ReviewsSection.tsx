@@ -1,4 +1,4 @@
-import { CheckCircle2, Lock, PenLine, Star, X } from 'lucide-react';
+import { CheckCircle2, Lock, PenLine, RefreshCw, Star, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import type { PublicReviewRecord } from '../types/cms';
@@ -300,7 +300,7 @@ function WriteReviewModal({ open, onClose }: WriteReviewModalProps) {
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[100] bg-black/75 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-6 overflow-y-auto"
+      className="fixed inset-0 z-[100] bg-black/75 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-6"
       role="dialog"
       aria-modal="true"
       aria-labelledby="write-review-modal-title"
@@ -308,11 +308,11 @@ function WriteReviewModal({ open, onClose }: WriteReviewModalProps) {
     >
       <div
         ref={dialogRef}
-        className="bg-white border border-[#E3E3DD] w-full max-w-[560px] max-h-[92vh] overflow-y-auto shadow-2xl my-auto"
+        className="bg-white border border-[#E3E3DD] w-full max-w-[560px] max-h-[90dvh] flex flex-col shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}
-        <div className="bg-[#101010] text-white px-5 sm:px-7 py-5 flex items-start justify-between gap-4">
+        <div className="shrink-0 bg-[#101010] text-white px-5 sm:px-7 py-5 flex items-start justify-between gap-4">
           <div className="min-w-0">
             <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#E9B949] m-0">
               Client Feedback
@@ -336,9 +336,9 @@ function WriteReviewModal({ open, onClose }: WriteReviewModalProps) {
           </button>
         </div>
 
-        {/* Modal Body */}
-        <div className="p-5 sm:p-7">
-          {successMessage ? (
+        {/* Modal Body & Sticky Footer */}
+        {successMessage ? (
+          <div className="flex-1 overflow-y-auto p-5 sm:p-7">
             <div className="py-6 text-center space-y-4">
               <div className="w-12 h-12 mx-auto bg-[#F6F6F3] border border-[#E3E3DD] flex items-center justify-center">
                 <CheckCircle2 className="w-6 h-6 text-[#A97A1D]" aria-hidden="true" />
@@ -359,8 +359,10 @@ function WriteReviewModal({ open, onClose }: WriteReviewModalProps) {
                 </button>
               </div>
             </div>
-          ) : (
-            <form onSubmit={handleSubmit} className="space-y-5" noValidate>
+          </div>
+        ) : (
+          <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0" noValidate>
+            <div className="flex-1 overflow-y-auto p-5 sm:p-7 space-y-5">
               {error && (
                 <div
                   role="alert"
@@ -536,27 +538,28 @@ function WriteReviewModal({ open, onClose }: WriteReviewModalProps) {
                 </p>
               </div>
 
-              {/* Actions */}
-              <div className="pt-3 border-t border-[#E3E3DD] flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5">
-                <button
-                  type="button"
-                  disabled={submitting}
-                  onClick={handleClose}
-                  className="px-5 py-2.5 min-h-[44px] text-xs font-semibold uppercase tracking-[0.14em] border border-[#E3E3DD] text-[#141414] hover:border-[#141414] bg-white cursor-pointer disabled:opacity-50"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="btn-solid !min-h-[44px] !px-6 disabled:opacity-60"
-                >
-                  {submitting ? 'Submitting...' : 'Submit Review'}
-                </button>
-              </div>
-            </form>
-          )}
-        </div>
+            </div>
+
+            {/* Sticky / Always-Visible Footer */}
+            <div className="shrink-0 bg-white border-t border-[#E3E3DD] px-5 sm:px-7 py-4 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5">
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={handleClose}
+                className="px-5 py-2.5 min-h-[44px] text-xs font-semibold uppercase tracking-[0.14em] border border-[#E3E3DD] text-[#141414] hover:border-[#141414] bg-white cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={submitting}
+                className="btn-solid !min-h-[44px] !px-6 disabled:opacity-60"
+              >
+                {submitting ? 'Submitting...' : 'Submit Review'}
+              </button>
+            </div>
+          </form>
+        )}
       </div>
     </div>,
     document.body
@@ -564,80 +567,67 @@ function WriteReviewModal({ open, onClose }: WriteReviewModalProps) {
 }
 
 export function ReviewsSection() {
-  const sectionRef = useRef<HTMLElement | null>(null);
-  const [shouldFetch, setShouldFetch] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [fetchError, setFetchError] = useState(false);
   const [reviews, setReviews] = useState<PublicReviewRecord[]>([]);
   const [averageRating, setAverageRating] = useState(0);
   const [approvedCount, setApprovedCount] = useState(0);
   const [showAll, setShowAll] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
+  const activeAbortRef = useRef<AbortController | null>(null);
 
-  // Lazy trigger when section approaches viewport (below-fold)
-  useEffect(() => {
-    if (shouldFetch) return;
-    const node = sectionRef.current;
-    if (!node || typeof IntersectionObserver === 'undefined') {
-      setShouldFetch(true);
-      return;
-    }
+  const loadReviews = useCallback(() => {
+    activeAbortRef.current?.abort();
+    const controller = new AbortController();
+    activeAbortRef.current = controller;
 
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          setShouldFetch(true);
-          observer.disconnect();
-        }
-      },
-      { rootMargin: '260px 0px' }
-    );
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [shouldFetch]);
-
-  useEffect(() => {
-    if (!shouldFetch) return;
-    let active = true;
     setLoading(true);
+    setFetchError(false);
 
-    fetch('/api/reviews?limit=50', { cache: 'no-store' })
-      .then((res) => (res.ok ? res.json() : null))
+    fetch('/api/reviews?limit=50', {
+      cache: 'no-store',
+      signal: controller.signal,
+    })
+      .then((res) => {
+        if (!res.ok) throw new Error('Failed to fetch reviews');
+        return res.json();
+      })
       .then((data) => {
-        if (!active || !data) return;
-        const list: PublicReviewRecord[] = Array.isArray(data.reviews) ? data.reviews : [];
-        const avg = typeof data.averageRating === 'number' ? data.averageRating : 0;
-        const cnt = typeof data.approvedCount === 'number' ? data.approvedCount : list.length;
+        if (controller.signal.aborted) return;
+        const list: PublicReviewRecord[] = Array.isArray(data?.reviews) ? data.reviews : [];
+        const avg = typeof data?.averageRating === 'number' ? data.averageRating : 0;
+        const cnt = typeof data?.approvedCount === 'number' ? data.approvedCount : list.length;
         setReviews(list);
         setAverageRating(avg);
         setApprovedCount(cnt);
         syncAggregateRatingJsonLd(cnt, avg);
+        setLoading(false);
       })
-      .catch(() => {
-        if (!active) return;
+      .catch((err) => {
+        if (controller.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
+          return;
+        }
+        setFetchError(true);
         syncAggregateRatingJsonLd(0, 0);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
+        setLoading(false);
       });
+  }, []);
 
-    return () => {
-      active = false;
-    };
-  }, [shouldFetch]);
-
-  // Clean up aggregateRating on unmount so non-home routes remain untouched
+  // Fetch immediately on mount (page load) with AbortController cleanup on unmount
   useEffect(() => {
+    loadReviews();
     return () => {
+      activeAbortRef.current?.abort();
       syncAggregateRatingJsonLd(0, 0);
     };
-  }, []);
+  }, [loadReviews]);
 
   const visibleReviews = showAll ? reviews : reviews.slice(0, INITIAL_VISIBLE_COUNT);
   const hasMore = reviews.length > INITIAL_VISIBLE_COUNT;
+  const showEmptyState = !loading && !fetchError && (approvedCount === 0 || reviews.length === 0);
 
   return (
     <section
-      ref={sectionRef}
       id="reviews"
       aria-labelledby="client-reviews-heading"
       className="bg-[#F6F6F3] border-t border-[#E3E3DD] py-16 sm:py-24 px-5 overflow-x-hidden"
@@ -660,18 +650,20 @@ export function ReviewsSection() {
           </p>
         </div>
 
-        {/* Summary Bar (ONLY when approvedCount >= 1 — NEVER renders 0.0 badge) */}
-        {!loading && approvedCount >= 1 && (
+        {/* Summary & Write a Review Action (rendered immediately on load/error/populated; empty state carries the CTA button directly) */}
+        {!showEmptyState && (
           <div className="mt-8 flex flex-col sm:flex-row items-center justify-center gap-4 sm:gap-6">
-            <div className="inline-flex flex-wrap items-center justify-center gap-2.5 bg-white border border-[#E3E3DD] px-5 py-2.5">
-              <StaticStars rating={averageRating} size="md" />
-              <span className="font-serif-en text-xl font-extrabold text-[#141414] tabular-nums">
-                {averageRating.toFixed(1)}
-              </span>
-              <span className="text-xs text-[#5F5F5A] tabular-nums">
-                ({formatCount(approvedCount, 'Verified Review')})
-              </span>
-            </div>
+            {!loading && !fetchError && approvedCount >= 1 && (
+              <div className="inline-flex flex-wrap items-center justify-center gap-2.5 bg-white border border-[#E3E3DD] px-5 py-2.5">
+                <StaticStars rating={averageRating} size="md" />
+                <span className="font-serif-en text-xl font-extrabold text-[#141414] tabular-nums">
+                  {averageRating.toFixed(1)}
+                </span>
+                <span className="text-xs text-[#5F5F5A] tabular-nums">
+                  ({formatCount(approvedCount, 'Verified Review')})
+                </span>
+              </div>
+            )}
 
             <button
               type="button"
@@ -710,7 +702,26 @@ export function ReviewsSection() {
                 </div>
               ))}
             </div>
-          ) : approvedCount === 0 || reviews.length === 0 ? (
+          ) : fetchError ? (
+            <div className="max-w-[560px] mx-auto bg-white border border-[#E3E3DD] px-6 py-10 sm:p-10 text-center space-y-4">
+              <p className="font-serif-en text-xl sm:text-2xl font-bold text-[#141414] m-0">
+                Could not load reviews right now
+              </p>
+              <p className="text-sm text-[#5F5F5A] leading-relaxed max-w-[44ch] mx-auto m-0">
+                Please try again in a moment, or share your experience using the button above.
+              </p>
+              <div className="pt-2">
+                <button
+                  type="button"
+                  onClick={loadReviews}
+                  className="btn-outline !min-h-[44px] !px-5"
+                >
+                  <RefreshCw className="w-4 h-4 text-[#A97A1D]" aria-hidden="true" />
+                  Retry
+                </button>
+              </div>
+            </div>
+          ) : showEmptyState ? (
             /* Clean Empty State — NO 0.0 badge, NO fake reviews */
             <div className="max-w-[560px] mx-auto bg-white border border-[#E3E3DD] px-6 py-10 sm:p-10 text-center space-y-4">
               <p className="font-serif-en text-xl sm:text-2xl font-bold text-[#141414] m-0">
