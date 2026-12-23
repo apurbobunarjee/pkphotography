@@ -1,5 +1,13 @@
 import { CheckCircle2, Lock, PenLine, RefreshCw, Star, X } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from 'react';
 import { createPortal } from 'react-dom';
 import type { PublicReviewRecord } from '../types/cms';
 import { formatCount } from '../utils/formatCount';
@@ -120,7 +128,7 @@ interface WriteReviewModalProps {
   onClose: () => void;
 }
 
-function WriteReviewModal({ open, onClose }: WriteReviewModalProps) {
+const WriteReviewModal = memo(function WriteReviewModal({ open, onClose }: WriteReviewModalProps) {
   const [name, setName] = useState('');
   const [rating, setRating] = useState<number>(5);
   const [hoverRating, setHoverRating] = useState<number>(0);
@@ -146,7 +154,11 @@ function WriteReviewModal({ open, onClose }: WriteReviewModalProps) {
     onClose();
   }, [submitting, onClose]);
 
-  // Body scroll lock, Escape close, focus entry & restoration, focus trap
+  const handleCloseRef = useRef(handleClose);
+  handleCloseRef.current = handleClose;
+
+  // Body scroll lock, Escape close, initial focus & restoration — runs ONLY when `open` toggles
+  // so parent re-renders (e.g. HomePage hero carousel ticks) never re-run cleanup or yank focus back to Your Name
   useEffect(() => {
     if (!open) return;
 
@@ -169,7 +181,7 @@ function WriteReviewModal({ open, onClose }: WriteReviewModalProps) {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        handleClose();
+        handleCloseRef.current();
         return;
       }
       if (e.key === 'Tab' && dialogRef.current) {
@@ -197,7 +209,7 @@ function WriteReviewModal({ open, onClose }: WriteReviewModalProps) {
       document.documentElement.style.overflow = prevHtmlOverflow;
       prevFocusedRef.current?.focus();
     };
-  }, [open, handleClose]);
+  }, [open]);
 
   if (!open || typeof document === 'undefined') return null;
 
@@ -377,13 +389,16 @@ function WriteReviewModal({ open, onClose }: WriteReviewModalProps) {
                 aria-hidden="true"
                 className="absolute -left-[9999px] w-px h-px overflow-hidden opacity-0 pointer-events-none"
               >
-                <label htmlFor="review-website-field">Website</label>
+                <label htmlFor="write-review-website">Website</label>
                 <input
-                  id="review-website-field"
+                  id="write-review-website"
                   name="website"
                   type="text"
                   tabIndex={-1}
                   autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="off"
+                  spellCheck={false}
                   value={website}
                   onChange={(e) => setWebsite(e.target.value)}
                 />
@@ -441,37 +456,41 @@ function WriteReviewModal({ open, onClose }: WriteReviewModalProps) {
               {/* Reviewer Name */}
               <div className="space-y-1.5">
                 <label
-                  htmlFor="review-name"
+                  htmlFor="write-review-name"
                   className="block text-xs font-semibold uppercase tracking-[0.14em] text-[#141414]"
                 >
                   Your Name <span className="text-[#A97A1D]">*</span>
                 </label>
                 <input
                   ref={nameInputRef}
-                  id="review-name"
-                  name="name"
+                  id="write-review-name"
+                  name="reviewer_name"
                   type="text"
+                  autoComplete="name"
                   required
                   minLength={2}
                   maxLength={80}
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="e.g. Tanvir & Nusrat"
-                  className="w-full bg-white border border-[#E3E3DD] px-3.5 py-2.5 text-sm text-[#141414] focus:outline-none focus:border-[#141414]"
+                  className={`w-full bg-white border border-[#E3E3DD] px-3.5 py-2.5 text-sm text-[#141414] focus:outline-none focus:border-[#141414] ${
+                    hasBengali(name) ? 'font-bn' : ''
+                  }`}
                 />
               </div>
 
               {/* Event Type */}
               <div className="space-y-1.5">
                 <label
-                  htmlFor="review-event-type"
+                  htmlFor="write-review-event-type"
                   className="block text-xs font-semibold uppercase tracking-[0.14em] text-[#141414]"
                 >
                   Event Type <span className="text-[#5F5F5A] font-normal">(Optional)</span>
                 </label>
                 <select
-                  id="review-event-type"
+                  id="write-review-event-type"
                   name="event_type"
+                  autoComplete="off"
                   value={eventType}
                   onChange={(e) => setEventType(e.target.value)}
                   className="w-full bg-white border border-[#E3E3DD] px-3.5 py-2.5 text-sm text-[#141414] focus:outline-none focus:border-[#141414]"
@@ -489,7 +508,7 @@ function WriteReviewModal({ open, onClose }: WriteReviewModalProps) {
               <div className="space-y-1.5">
                 <div className="flex items-baseline justify-between gap-2">
                   <label
-                    htmlFor="review-text"
+                    htmlFor="write-review-experience"
                     className="block text-xs font-semibold uppercase tracking-[0.14em] text-[#141414]"
                   >
                     Your Experience <span className="text-[#A97A1D]">*</span>
@@ -499,8 +518,9 @@ function WriteReviewModal({ open, onClose }: WriteReviewModalProps) {
                   </span>
                 </div>
                 <textarea
-                  id="review-text"
+                  id="write-review-experience"
                   name="review_text"
+                  autoComplete="off"
                   required
                   rows={4}
                   minLength={10}
@@ -517,16 +537,17 @@ function WriteReviewModal({ open, onClose }: WriteReviewModalProps) {
               {/* Optional Private Contact */}
               <div className="space-y-1.5">
                 <label
-                  htmlFor="review-contact"
+                  htmlFor="write-review-contact"
                   className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.14em] text-[#141414]"
                 >
                   <Lock className="w-3.5 h-3.5 text-[#A97A1D] shrink-0" aria-hidden="true" />
                   <span>Phone or Email (Optional — Private)</span>
                 </label>
                 <input
-                  id="review-contact"
-                  name="contact"
+                  id="write-review-contact"
+                  name="reviewer_contact"
                   type="text"
+                  autoComplete="off"
                   maxLength={120}
                   value={contact}
                   onChange={(e) => setContact(e.target.value)}
@@ -564,7 +585,7 @@ function WriteReviewModal({ open, onClose }: WriteReviewModalProps) {
     </div>,
     document.body
   );
-}
+});
 
 export function ReviewsSection() {
   const [loading, setLoading] = useState(true);
@@ -575,6 +596,7 @@ export function ReviewsSection() {
   const [showAll, setShowAll] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const activeAbortRef = useRef<AbortController | null>(null);
+  const handleCloseModal = useCallback(() => setModalOpen(false), []);
 
   const loadReviews = useCallback(() => {
     activeAbortRef.current?.abort();
@@ -814,7 +836,7 @@ export function ReviewsSection() {
         </div>
       </div>
 
-      <WriteReviewModal open={modalOpen} onClose={() => setModalOpen(false)} />
+      <WriteReviewModal open={modalOpen} onClose={handleCloseModal} />
     </section>
   );
 }
