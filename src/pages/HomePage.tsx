@@ -521,7 +521,7 @@ export function HomePage() {
                         to={`/story/${story.slug}`}
                         className={`${
                           isBnPrimary ? 'font-bn font-semibold' : 'font-serif-en font-bold'
-                        } text-[1.22rem] sm:text-[1.32rem] text-[#1d5fa7] group-hover:text-[#13447c] no-underline inline-flex items-center justify-center leading-snug transition-colors min-h-[44px] px-1`}
+                        } text-[1.22rem] sm:text-[1.32rem] text-[#141414] group-hover:text-[#A97A1D] no-underline inline-flex items-center justify-center leading-snug transition-colors min-h-[44px] px-1`}
                       >
                         {primaryTitle}
                       </Link>
