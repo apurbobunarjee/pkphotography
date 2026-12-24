@@ -1,5 +1,5 @@
 import { ArrowLeft, Calendar, Eye, Search, Tag, User } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ResilientImage } from '../components/ResilientImage';
 import { useSiteSettings } from '../context/SiteSettingsContext';
@@ -31,6 +31,194 @@ function formatPublishedDate(raw: string | null): string {
     month: 'long',
     year: 'numeric',
   });
+}
+
+const HTML_BLOCK_TAG_RE =
+  /<\s*\/?\s*(?:p|h[1-6]|div|ul|ol|li|blockquote|pre|table)(?:\s[^>]*)?>/i;
+const BENGALI_CHAR_RE = /[\u0980-\u09FF]/;
+const NUMBERED_HEADING_RE = /^(?:[0-9০-৯]+)[.)]\s+\S+/;
+const BULLET_LINE_RE = /^[-*]\s+(.+)$/;
+const SENTENCE_END_RE = /[.!?।]$/;
+
+type PlainTextBlock =
+  | { type: 'h2'; text: string }
+  | { type: 'h3'; text: string }
+  | { type: 'ul'; items: string[] }
+  | { type: 'p'; lines: string[] };
+
+function hasHtmlBlockTags(content: string): boolean {
+  return HTML_BLOCK_TAG_RE.test(content);
+}
+
+function isNumberedHeading(line: string): boolean {
+  return (
+    NUMBERED_HEADING_RE.test(line) &&
+    line.length <= 100 &&
+    !SENTENCE_END_RE.test(line)
+  );
+}
+
+function isStandaloneShortHeading(line: string): boolean {
+  return (
+    line.length > 0 &&
+    line.length <= 80 &&
+    !SENTENCE_END_RE.test(line) &&
+    !BULLET_LINE_RE.test(line)
+  );
+}
+
+function parsePlainTextArticle(raw: string): PlainTextBlock[] {
+  const normalized = raw.replace(/\r\n?/g, '\n').trim();
+  if (!normalized) return [];
+
+  const rawBlocks = normalized.split(/\n[ \t]*\n+/);
+  const parsed: PlainTextBlock[] = [];
+
+  const pushBlock = (block: PlainTextBlock) => {
+    const prev = parsed[parsed.length - 1];
+    if (block.type === 'ul' && prev && prev.type === 'ul') {
+      prev.items.push(...block.items);
+      return;
+    }
+    parsed.push(block);
+  };
+
+  for (const rawBlock of rawBlocks) {
+    const lines = rawBlock
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0);
+    if (lines.length === 0) continue;
+
+    if (lines.length === 1) {
+      const onlyLine = lines[0];
+      const bulletMatch = onlyLine.match(BULLET_LINE_RE);
+      if (bulletMatch) {
+        pushBlock({ type: 'ul', items: [bulletMatch[1].trim()] });
+      } else if (isNumberedHeading(onlyLine)) {
+        pushBlock({ type: 'h3', text: onlyLine });
+      } else if (isStandaloneShortHeading(onlyLine)) {
+        pushBlock({ type: 'h2', text: onlyLine });
+      } else {
+        pushBlock({ type: 'p', lines: [onlyLine] });
+      }
+      continue;
+    }
+
+    // Multi-line block: separate leading numbered heading and/or bullet runs while keeping prose lines with <br />
+    let startIdx = 0;
+    if (isNumberedHeading(lines[0])) {
+      pushBlock({ type: 'h3', text: lines[0] });
+      startIdx = 1;
+    }
+
+    let proseBuffer: string[] = [];
+    let bulletBuffer: string[] = [];
+
+    const flushProse = () => {
+      if (proseBuffer.length === 0) return;
+      if (proseBuffer.length === 1 && isNumberedHeading(proseBuffer[0])) {
+        pushBlock({ type: 'h3', text: proseBuffer[0] });
+      } else {
+        pushBlock({ type: 'p', lines: proseBuffer });
+      }
+      proseBuffer = [];
+    };
+
+    const flushBullets = () => {
+      if (bulletBuffer.length === 0) return;
+      pushBlock({ type: 'ul', items: bulletBuffer });
+      bulletBuffer = [];
+    };
+
+    for (let i = startIdx; i < lines.length; i++) {
+      const line = lines[i];
+      const bulletMatch = line.match(BULLET_LINE_RE);
+      if (bulletMatch) {
+        // Flush any prose before bullets (a short standalone lead-in before bullets renders as a paragraph unless numbered)
+        if (proseBuffer.length > 0) {
+          if (proseBuffer.length === 1 && isNumberedHeading(proseBuffer[0])) {
+            pushBlock({ type: 'h3', text: proseBuffer[0] });
+          } else {
+            pushBlock({ type: 'p', lines: proseBuffer });
+          }
+          proseBuffer = [];
+        }
+        bulletBuffer.push(bulletMatch[1].trim());
+      } else {
+        flushBullets();
+        proseBuffer.push(line);
+      }
+    }
+
+    flushBullets();
+    flushProse();
+  }
+
+  return parsed;
+}
+
+function PlainTextArticleBody({ content }: { content: string }) {
+  const blocks = useMemo(() => parsePlainTextArticle(content), [content]);
+
+  if (blocks.length === 0) return null;
+
+  return (
+    <div className="font-bn text-base sm:text-[17px] leading-[1.9] text-[#222220] space-y-5 break-words">
+      {blocks.map((block, index) => {
+        if (block.type === 'h2') {
+          const isBn = BENGALI_CHAR_RE.test(block.text);
+          return (
+            <h2
+              key={`h2-${index}`}
+              className={`${
+                isBn ? 'font-bn font-bold' : 'font-serif-en'
+              } text-2xl text-[#141414] ${
+                index === 0 ? 'pt-0' : 'pt-6'
+              } pb-1 border-b border-[#E3E3DD] leading-snug`}
+            >
+              {block.text}
+            </h2>
+          );
+        }
+
+        if (block.type === 'h3') {
+          const isBn = BENGALI_CHAR_RE.test(block.text);
+          return (
+            <h3
+              key={`h3-${index}`}
+              className={`${
+                isBn ? 'font-bn font-semibold' : 'font-serif-en'
+              } text-xl text-[#141414] ${index === 0 ? 'pt-0' : 'pt-4'} leading-snug`}
+            >
+              {block.text}
+            </h3>
+          );
+        }
+
+        if (block.type === 'ul') {
+          return (
+            <ul key={`ul-${index}`} className="list-disc pl-6 space-y-2">
+              {block.items.map((item, itemIdx) => (
+                <li key={`li-${index}-${itemIdx}`}>{item}</li>
+              ))}
+            </ul>
+          );
+        }
+
+        return (
+          <p key={`p-${index}`} className="m-0">
+            {block.lines.map((line, lineIdx) => (
+              <Fragment key={`l-${index}-${lineIdx}`}>
+                {lineIdx > 0 && <br />}
+                {line}
+              </Fragment>
+            ))}
+          </p>
+        );
+      })}
+    </div>
+  );
 }
 
 /* =========================================================
@@ -439,17 +627,21 @@ export function JournalPostPage() {
 
       {/* Sanitized Bilingual Editorial Body */}
       <div className="max-w-[780px] mx-auto px-4 sm:px-8 py-12 sm:py-16">
-        <div
-          className="font-bn text-base sm:text-[17px] leading-[1.9] text-[#222220] space-y-5
-            [&_h2]:font-serif-en [&_h2]:text-2xl [&_h2]:text-[#141414] [&_h2]:pt-6 [&_h2]:pb-1 [&_h2]:border-b [&_h2]:border-[#E3E3DD]
-            [&_h3]:font-serif-en [&_h3]:text-xl [&_h3]:text-[#141414] [&_h3]:pt-4
-            [&_ul]:list-disc [&_ul]:pl-6 [&_ul]:space-y-2
-            [&_ol]:list-decimal [&_ol]:pl-6 [&_ol]:space-y-2
-            [&_blockquote]:border-l-2 [&_blockquote]:border-[#A97A1D] [&_blockquote]:pl-5 [&_blockquote]:py-2 [&_blockquote]:italic [&_blockquote]:text-[#141414] [&_blockquote]:bg-[#F6F6F3]
-            [&_a]:text-[#A97A1D] [&_a]:underline [&_a:hover]:text-[#141414]
-            [&_img]:w-full [&_img]:border [&_img]:border-[#E3E3DD] [&_img]:my-6"
-          dangerouslySetInnerHTML={{ __html: post.contentHtml }}
-        />
+        {hasHtmlBlockTags(post.contentHtml || '') ? (
+          <div
+            className="font-bn text-base sm:text-[17px] leading-[1.9] text-[#222220] space-y-5
+              [&_h2]:font-serif-en [&_h2]:text-2xl [&_h2]:text-[#141414] [&_h2]:pt-6 [&_h2]:pb-1 [&_h2]:border-b [&_h2]:border-[#E3E3DD]
+              [&_h3]:font-serif-en [&_h3]:text-xl [&_h3]:text-[#141414] [&_h3]:pt-4
+              [&_ul]:list-disc [&_ul]:pl-6 [&_ul]:space-y-2
+              [&_ol]:list-decimal [&_ol]:pl-6 [&_ol]:space-y-2
+              [&_blockquote]:border-l-2 [&_blockquote]:border-[#A97A1D] [&_blockquote]:pl-5 [&_blockquote]:py-2 [&_blockquote]:italic [&_blockquote]:text-[#141414] [&_blockquote]:bg-[#F6F6F3]
+              [&_a]:text-[#A97A1D] [&_a]:underline [&_a:hover]:text-[#141414]
+              [&_img]:w-full [&_img]:border [&_img]:border-[#E3E3DD] [&_img]:my-6"
+            dangerouslySetInnerHTML={{ __html: post.contentHtml }}
+          />
+        ) : (
+          <PlainTextArticleBody content={post.contentHtml || ''} />
+        )}
 
         {post.tags.length > 0 && (
           <div className="mt-12 pt-6 border-t border-[#E3E3DD] flex flex-wrap items-center gap-3 text-xs text-[#5F5F5A]">
